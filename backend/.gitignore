@@ -1,0 +1,10 @@
+node_modules
+dist
+coverage
+
+# Variables de entorno
+.env
+
+# Cliente generado por Prisma
+/src/generated/prisma
+*.tsbuildinfo
