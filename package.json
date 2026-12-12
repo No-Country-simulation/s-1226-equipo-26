@@ -1,0 +1,16 @@
+{
+  "name": "ediflow",
+  "private": true,
+  "description": "EdiFlow — gestión de edificios. Equipo S-1226-26 (No Country).",
+  "scripts": {
+    "db:start": "supabase start",
+    "db:stop": "supabase stop",
+    "db:status": "supabase status"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "supabase": "^3.6.0"
+  }
+}

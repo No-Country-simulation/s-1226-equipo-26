@@ -1,0 +1,3 @@
+-- Seed del stack local de Supabase. Corre después de `supabase start` / `supabase db reset`.
+-- Solo para datos propios de Supabase (por ejemplo, usuarios de prueba en auth.users).
+-- Los datos de las tablas de la app van en backend/prisma/seed.ts: Prisma es dueño del esquema.
