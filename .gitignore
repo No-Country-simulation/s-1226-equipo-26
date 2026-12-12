@@ -16,3 +16,7 @@ Thumbs.db
 !.vscode/extensions.json
 .idea/
 *.log
+
+# Agentes de IA: skills y reglas personalizadas
+.agents/
+AGENTS.md

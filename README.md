@@ -19,6 +19,7 @@ Gestión de edificios con tres superficies: administración (desktop), portería
 ├── backend/    API NestJS + Prisma        → ver backend/README.md
 ├── frontend/   Next.js                    → ver frontend/README.md
 ├── supabase/   Configuración del stack local de Supabase
+├── docs/       Requerimientos, dominio y modelo de datos → ver docs/README.md
 ├── qa/         Plan de pruebas, casos y colecciones → ver qa/README.md
 └── package.json  Scripts de la base local (db:start, db:stop, db:status)
 ```
@@ -56,6 +57,7 @@ Guías completas de cada parte, con estructura, variables de entorno, scripts y 
 
 - [backend/README.md](backend/README.md)
 - [frontend/README.md](frontend/README.md)
+- [docs/README.md](docs/README.md)
 
 Studio de Supabase (explorador de la base): `http://localhost:54323`.
 
