@@ -20,3 +20,4 @@ Thumbs.db
 # Agentes de IA: skills y reglas personalizadas
 .agents/
 AGENTS.md
+output/

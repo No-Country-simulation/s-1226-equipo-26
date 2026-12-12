@@ -18,6 +18,7 @@ alcance: Sprint 1 detallado (Gate G1), Sprint 2 declarado, Sprint 3+ fuera
 | `03-arquitectura/` | Estrategia de solución, bloques, runtime, despliegue, ADR, riesgos | Vacía a propósito. Qué debe ir en cada archivo: [03-arquitectura/README.md](03-arquitectura/README.md) |
 | `qa/` | Plan de pruebas, casos de prueba y colecciones Postman | Existe, es de QA. Se enlaza, no se copia |
 | `backend/`, `frontend/` | Guías de operación y convenciones de código | Existen. La fuente del esquema es `backend/prisma/schema.prisma` |
+| `04-specs/` | Spec viva por área: criterios de aceptación testeables, cada `R-<ÁREA>-<nn>` citando su `RF-xx` | Empieza vacía. Convención y plantilla: [04-specs/README.md](04-specs/README.md) |
 
 Fuera de alcance de todo el proyecto (definido en el Backlog V3): WhatsApp, pagos de gastos comunes, hardware de acceso, app nativa.
 
@@ -30,6 +31,7 @@ Fuera de alcance de todo el proyecto (definido en el Backlog V3): WhatsApp, pago
 - **Esquema:** Prisma implementa, `02-dominio/03-modelo-datos.md` describe. Si cambia uno, cambia el otro en el mismo PR.
 - **Estado por documento:** `estado` (borrador / revisión / aprobado), `version`, `fecha`. El Gate G1 exige un ERD *firmado*: sin estado no se puede demostrar.
 - **Trazabilidad:** una fila por requerimiento en la tabla de §4. Nada de narrar el ciclo en prosa.
+- **Spec vs documentación:** `docs/` dice **qué** hace falta y **por qué**; `04-specs/<área>.md` dice **cómo se comprueba**. Ninguna copia a la otra: la spec cita el `RF-xx`. Los criterios de aceptación existen solo en la spec.
 
 ## 3. Actores y superficies
 
