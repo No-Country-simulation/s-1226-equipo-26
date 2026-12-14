@@ -4,7 +4,7 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
 
-// Requiere la base local levantada: `npm run db:start` en la raíz.
+// Requiere la base levantada: `docker compose up -d db` en la raíz.
 describe('Health (e2e)', () => {
   let app: INestApplication<App>;
 

@@ -8,74 +8,65 @@ Gestión de edificios con tres superficies: administración (desktop), portería
 | --- | --- |
 | Frontend | Next.js (App Router) + TypeScript + Tailwind 4 + shadcn/ui |
 | Backend | NestJS 12 + Prisma 7 |
-| Base de datos | PostgreSQL en Supabase (en local, con la CLI de Supabase sobre Docker) |
-| Auth / Storage | Supabase |
+| Base de datos | PostgreSQL (en local: imagen oficial de Supabase en Docker Compose; en deploy: Supabase) |
+| Auth / Storage | Supabase (proyecto de desarrollo) |
 | Deploy | Vercel (web) + Railway (API) + Supabase (DB) |
 
 ## Estructura
 
 ```
 /
-├── backend/    API NestJS + Prisma        → ver backend/README.md
-├── frontend/   Next.js                    → ver frontend/README.md
-├── supabase/   Configuración del stack local de Supabase
-├── docs/       Requerimientos, dominio y modelo de datos → ver docs/README.md
-├── qa/         Plan de pruebas, casos y colecciones → ver qa/README.md
-└── package.json  Scripts de la base local (db:start, db:stop, db:status)
+├── backend/             API NestJS + Prisma          → ver backend/README.md
+├── frontend/            Next.js                      → ver frontend/README.md
+├── docker/db/init/      Script de inicio de la base (extensiones)
+├── docs/                Requerimientos, dominio y modelo de datos → ver docs/README.md
+├── qa/                  Plan de pruebas, casos y colecciones → ver qa/README.md
+├── docker-compose.yml   Entorno local: db + api + web
+└── package.json         Atajos para el compose (up, down, reset, logs, seed)
 ```
 
-## Requisitos
+## Levantar todo en local
 
-- Node.js 22 (`nvm use` toma la versión de `.nvmrc`)
-- npm 11 recomendado. Con npm 10, `npm ci` funciona, pero agregar paquetes al backend (`npm install <paquete>`) puede fallar con `Cannot read properties of null (reading 'edgesOut')`, un bug de npm 10. Actualizar con `npm install -g npm@11`
-- Docker Desktop corriendo (la CLI de Supabase levanta el stack con Docker)
-
-## Setup local
+Requisitos: **Docker Desktop abierto** (Docker Compose 2.24 o superior) y **Node.js 22 con npm** para los atajos `npm run ...`. Sin Node, los equivalentes son `docker compose up -d --build --renew-anon-volumes`, `docker compose down`, etc.
 
 ```bash
-# 1. Base de datos (desde la raíz)
-npm install
-npm run db:start        # la primera vez descarga las imágenes, tarda unos minutos
-npm run db:status       # muestra URLs y claves locales para los .env
+# 1. Variables de entorno (una sola vez)
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env.local
+# completar en backend/.env las claves del proyecto Supabase de desarrollo
 
-# 2. Backend
-cd backend
-cp .env.example .env
-npm install
-npm run db:generate
-npm run db:migrate
-npm run start:dev       # http://localhost:3000/health
-
-# 3. Frontend (en otra terminal)
-cd frontend
-cp .env.example .env.local
-npm install
-npm run dev             # http://localhost:3001
+# 2. Levantar base, API y web
+npm run up            # = docker compose up -d --build
 ```
 
-Guías completas de cada parte, con estructura, variables de entorno, scripts y problemas frecuentes:
+| Servicio | URL | Verificación |
+| --- | --- | --- |
+| Web | http://localhost:3000 | Portada con links a las tres superficies |
+| API | http://localhost:3001/health | `{"status":"ok","database":"up"}` |
+| Base | `postgresql://postgres:postgres@localhost:5432/postgres` | Conectarse con cualquier cliente de Postgres |
 
-- [backend/README.md](backend/README.md)
-- [frontend/README.md](frontend/README.md)
-- [docs/README.md](docs/README.md)
+La primera vez tarda varios minutos (descarga imágenes e instala dependencias). Después, el código se recarga solo al guardar.
 
-Studio de Supabase (explorador de la base): `http://localhost:54323`.
+Verificar con `docker compose ps`: `db` y `api` tienen que figurar como `healthy`. Si la `api` se reinicia en bucle, ver `npm run logs` (lo más común: falta una variable en `backend/.env`).
 
-## Reglas del equipo
+**Puerto 5432 ocupado** (otro Postgres en tu máquina): crear un archivo `.env` en la raíz con `DB_PORT=5433` y volver a `npm run up`.
 
-### Ramas
+### Comandos
 
-```
-feature/* ──PR──► dev ──PR (release)──► main
-```
+| Comando | Qué hace |
+| --- | --- |
+| `npm run up` | Construye y levanta los tres servicios (reinstala dependencias si cambiaron) |
+| `npm run down` | Los detiene (los datos se conservan) |
+| `npm run reset` | Los detiene y **borra la base** (`docker compose down -v`) |
+| `npm run logs` | Muestra los logs en vivo |
+| `npm run seed` | Carga los datos de prueba en la base |
+| `docker compose ps` | Estado y salud de cada servicio |
 
-- Todo trabajo sale de `dev` en una rama `feature/<ticket>-<descripcion>` (o `fix/`, `chore/`).
-- Los PRs van siempre a `dev`. `main` solo recibe PRs desde `dev` al cerrar un release.
-- Commits con [Conventional Commits](https://www.conventionalcommits.org/es/): `feat:`, `fix:`, `chore:`, `docs:`, `test:`.
+Guías de cada parte: [backend/README.md](backend/README.md) · [frontend/README.md](frontend/README.md) · [docs/README.md](docs/README.md)
 
-### Base de datos
+## Reglas de base de datos
 
-- **Prisma es el único dueño del esquema.** Las tablas se crean con migraciones de Prisma (`backend/prisma/migrations`), nunca desde Supabase Studio ni con `supabase/migrations`.
-- Las políticas RLS se escriben como SQL dentro de una migración de Prisma (`npm run db:migrate -- --create-only`, editar el SQL y aplicar).
-- `npx supabase db reset` borra también las tablas de Prisma: después correr `npm run db:migrate` en `backend/`.
+- **Prisma es el único dueño del esquema.** Las tablas se crean con migraciones de Prisma (`backend/prisma/migrations`), nunca a mano.
+- Las políticas RLS se escriben como SQL dentro de una migración de Prisma.
+- La base local usa la imagen oficial de Supabase: los roles y el schema `auth` existen igual que en cloud, así que las mismas migraciones corren en los dos lados.
 - Nunca commitear `.env`. Solo las plantillas `.env.example`.

@@ -3,7 +3,7 @@ import { defineConfig } from 'prisma/config';
 
 // Las migraciones usan la conexión directa (DIRECT_URL).
 // En Supabase cloud el pooler (DATABASE_URL, puerto 6543) no soporta migraciones.
-// En local ambas apuntan al mismo Postgres de `supabase start`.
+// En local ambas apuntan al Postgres del docker-compose.
 export default defineConfig({
   schema: 'prisma/schema.prisma',
   migrations: {
