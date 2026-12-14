@@ -38,12 +38,11 @@ backend/
 │   └── migrations/            Migraciones de Prisma (se crea con la primera)
 ├── src/
 │   ├── main.ts                Valida las variables de entorno y levanta Nest
-│   ├── app.module.ts          Módulo raíz
-│   ├── config/env.ts          Variables de entorno requeridas
-│   ├── prisma/                PrismaService global (acceso a la base)
-│   ├── supabase/              Cliente de Supabase global (Auth y Storage)
-│   ├── health/                GET /health
-│   ├── modules/               Un módulo por feature
+│   ├── app.module.ts          Registra todos los controllers y services
+│   ├── controllers/           C: reciben la petición HTTP, validan la entrada y responden
+│   ├── services/              Lógica de negocio y acceso a la base (PrismaService)
+│   ├── models/                M: DTOs y tipos de cada recurso (las tablas viven en prisma/schema.prisma)
+│   ├── config/                Variables de entorno y cliente de Supabase (Auth y Storage)
 │   └── generated/prisma/      Cliente generado por Prisma (no se commitea)
 ├── test/                      Tests e2e
 ├── prisma.config.ts           Configuración de Prisma (migraciones, seed, URL)
@@ -93,15 +92,25 @@ Dentro del contenedor: `docker compose exec api <comando>`.
 
 **Resetear la base:** `npm run reset` y `npm run up` desde la raíz.
 
-## Agregar un módulo
+## Arquitectura: MVC por capas
 
-```bash
-npx nest g module modules/buildings
-npx nest g controller modules/buildings
-npx nest g service modules/buildings
-```
+El código se organiza en carpetas globales por capa. La "vista" de una API es la respuesta JSON, definida por los DTOs de `models/`.
 
-Para usar la base, inyectar `PrismaService`. Para Auth o Storage, inyectar el cliente con `@Inject(SUPABASE_CLIENT)`. Los dos módulos son globales.
+| Capa | Carpeta | Regla |
+| --- | --- | --- |
+| Controller | `controllers/` | Sin lógica de negocio ni consultas a la base: llama a un service y responde |
+| Service | `services/` | Toda la lógica y las consultas con `PrismaService` |
+| Model | `models/` | DTOs de entrada y salida, y tipos del recurso |
+
+### Agregar un recurso (ejemplo: buildings)
+
+1. `src/models/building.dto.ts`: DTOs de entrada y salida.
+2. `src/services/buildings.service.ts`: lógica, inyectando `PrismaService`.
+3. `src/controllers/buildings.controller.ts`: endpoints, inyectando `BuildingsService`.
+4. Registrar el controller en `controllers` y el service en `providers` de `app.module.ts`.
+5. Tests junto a cada archivo: `buildings.service.spec.ts` y `buildings.controller.spec.ts`.
+
+Para Auth o Storage, inyectar el cliente con `@Inject(SUPABASE_CLIENT)` (de `config/supabase.provider.ts`).
 
 ## Problemas frecuentes
 

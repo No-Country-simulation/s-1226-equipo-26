@@ -1,24 +1,24 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ServiceUnavailableException } from '@nestjs/common';
 import { HealthController } from './health.controller.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import { HealthService } from '../services/health.service.js';
 
 describe('HealthController', () => {
   let controller: HealthController;
-  const prisma = { $queryRaw: vi.fn() };
+  const healthService = { isDatabaseUp: vi.fn() };
 
   beforeEach(async () => {
-    prisma.$queryRaw.mockReset();
+    healthService.isDatabaseUp.mockReset();
     const moduleRef: TestingModule = await Test.createTestingModule({
       controllers: [HealthController],
-      providers: [{ provide: PrismaService, useValue: prisma }],
+      providers: [{ provide: HealthService, useValue: healthService }],
     }).compile();
 
     controller = moduleRef.get(HealthController);
   });
 
   it('responde ok cuando la base de datos contesta', async () => {
-    prisma.$queryRaw.mockResolvedValue([{ '?column?': 1 }]);
+    healthService.isDatabaseUp.mockResolvedValue(true);
 
     await expect(controller.check()).resolves.toEqual({
       status: 'ok',
@@ -27,7 +27,7 @@ describe('HealthController', () => {
   });
 
   it('responde 503 cuando la base de datos no contesta', async () => {
-    prisma.$queryRaw.mockRejectedValue(new Error('connection refused'));
+    healthService.isDatabaseUp.mockResolvedValue(false);
 
     await expect(controller.check()).rejects.toBeInstanceOf(
       ServiceUnavailableException,

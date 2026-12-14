@@ -1,8 +1,8 @@
 import { Test } from '@nestjs/testing';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { SUPABASE_CLIENT, SupabaseModule } from './supabase.module.js';
+import { SUPABASE_CLIENT, supabaseProvider } from './supabase.provider.js';
 
-describe('SupabaseModule', () => {
+describe('supabaseProvider', () => {
   const envOriginal = process.env;
 
   beforeEach(() => {
@@ -20,7 +20,7 @@ describe('SupabaseModule', () => {
 
   it('expone un cliente de Supabase con Auth y Storage', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [SupabaseModule],
+      providers: [supabaseProvider],
     }).compile();
 
     const client = moduleRef.get<SupabaseClient>(SUPABASE_CLIENT);

@@ -1,9 +1,13 @@
 import { Module } from '@nestjs/common';
-import { PrismaModule } from './prisma/prisma.module.js';
-import { SupabaseModule } from './supabase/supabase.module.js';
-import { HealthModule } from './health/health.module.js';
+import { supabaseProvider } from './config/supabase.provider.js';
+import { HealthController } from './controllers/health.controller.js';
+import { HealthService } from './services/health.service.js';
+import { PrismaService } from './services/prisma.service.js';
 
+// Estructura MVC por capas: cada controller nuevo se registra en `controllers`
+// y cada service en `providers`.
 @Module({
-  imports: [PrismaModule, SupabaseModule, HealthModule],
+  controllers: [HealthController],
+  providers: [PrismaService, supabaseProvider, HealthService],
 })
 export class AppModule {}
