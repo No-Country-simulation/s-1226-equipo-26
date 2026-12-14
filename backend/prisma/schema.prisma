@@ -1,0 +1,14 @@
+// Esquema de la base de datos de EdiFlow.
+// Prisma es el único dueño de las migraciones: no crear tablas desde Supabase Studio.
+// Las políticas RLS se agregan como SQL dentro de las migraciones de Prisma.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}

@@ -1,0 +1,77 @@
+# Entorno local de EdiFlow: base de datos, API y web.
+# Uso: `npm run up` (ver README.md). Requiere Docker Compose 2.24 o superior.
+# Variables opcionales en un .env de la raíz: DB_PORT, POSTGRES_PASSWORD.
+name: ediflow
+
+services:
+  db:
+    # Imagen oficial de Postgres de Supabase: trae los roles (anon, authenticated, service_role)
+    # y el schema auth, así las migraciones con RLS corren igual que en Supabase cloud.
+    # Mantener la misma versión mayor que el proyecto cloud.
+    image: public.ecr.aws/supabase/postgres:17.12.0.006
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./docker/db/init/zz-ediflow.sql:/docker-entrypoint-initdb.d/zz-ediflow.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      PORT: 3001
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/postgres
+      DIRECT_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/postgres
+      # Hot reload con bind mounts en Windows/macOS: los eventos de archivos no siempre llegan.
+      TSC_WATCHFILE: DynamicPriorityPolling
+      TSC_WATCHDIRECTORY: DynamicPriorityPolling
+    ports:
+      - "127.0.0.1:3001:3001"
+    volumes:
+      - ./backend:/app
+      # Volumen anónimo: `npm run up` lo recrea desde la imagen, así las dependencias
+      # nuevas que trae un pull quedan instaladas.
+      - /app/node_modules
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    env_file:
+      - path: ./frontend/.env.local
+        required: false
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:3001
+      WATCHPACK_POLLING: "true"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - /app/.next
+    depends_on:
+      api:
+        condition: service_started
+
+volumes:
+  db-data:

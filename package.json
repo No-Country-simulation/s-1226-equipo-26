@@ -1,0 +1,15 @@
+{
+  "name": "ediflow",
+  "private": true,
+  "description": "EdiFlow — gestión de edificios. Equipo S-1226-26 (No Country).",
+  "scripts": {
+    "up": "docker compose up -d --build --renew-anon-volumes",
+    "down": "docker compose down",
+    "reset": "docker compose down -v",
+    "logs": "docker compose logs -f",
+    "seed": "docker compose exec api npm run db:seed"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
