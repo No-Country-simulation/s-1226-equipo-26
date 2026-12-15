@@ -13,13 +13,15 @@ Aplicación web de EdiFlow en **Next.js 16 (App Router) + TypeScript + Tailwind 
 Desde la raíz del repo, con Docker Desktop abierto (ver [README de la raíz](../README.md)):
 
 ```bash
-cp frontend/.env.example frontend/.env.local
+cp frontend/.env.example frontend/.env.local   # completar la clave anon con `npx supabase status`
 npm run up
 ```
 
 Abrir `http://localhost:3000`. Los cambios se recargan solos al guardar.
 
 ### Sin Docker (opcional)
+
+Requiere el stack de Supabase corriendo (`npx supabase start` desde la raíz).
 
 ```bash
 cd frontend
@@ -61,8 +63,8 @@ frontend/
 | Variable | Local | Para qué |
 | --- | --- | --- |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:3001` | URL de la API |
-| `NEXT_PUBLIC_SUPABASE_URL` | URL del proyecto de desarrollo | Supabase Auth |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Clave pública del proyecto | Supabase Auth |
+| `NEXT_PUBLIC_SUPABASE_URL` | `http://localhost:54321` (Supabase CLI) | Supabase Auth |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Clave anon local: copiarla de `npx supabase status` | Supabase Auth |
 
 Todo lo que empieza con `NEXT_PUBLIC_` llega al navegador: nunca poner secretos.
 

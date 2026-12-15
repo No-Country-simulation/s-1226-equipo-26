@@ -7,7 +7,7 @@ API de EdiFlow en **NestJS 12 + Prisma 7** sobre **PostgreSQL**. Expone los endp
 Desde la raíz del repo, con Docker Desktop abierto (ver [README de la raíz](../README.md)):
 
 ```bash
-cp backend/.env.example backend/.env   # completar las claves de Supabase
+cp backend/.env.example backend/.env   # completar las claves con `npx supabase status`
 npm run up
 ```
 
@@ -17,7 +17,7 @@ Al arrancar, el contenedor `api` genera el cliente de Prisma, aplica las migraci
 
 ### Sin Docker para la API (opcional)
 
-Con la base del compose corriendo (`docker compose up -d db`):
+Con el stack de Supabase corriendo (`npx supabase start`, desde la raíz):
 
 ```bash
 cd backend
@@ -26,7 +26,7 @@ npm run db:generate
 npm run start:dev
 ```
 
-En `backend/.env`, `DATABASE_URL` tiene que apuntar a `localhost:5432`.
+En `backend/.env`, `DATABASE_URL` tiene que apuntar a `localhost:54322`.
 
 ## Estructura
 
@@ -54,10 +54,10 @@ backend/
 
 | Variable | Requerida | Local | Para qué |
 | --- | --- | --- | --- |
-| `DATABASE_URL` | Sí | `postgresql://postgres:postgres@localhost:5432/postgres` (en el compose se pisa con el host `db`) | Conexión de la app. En deploy: pooler de Supabase, puerto 6543 |
+| `DATABASE_URL` | Sí | `postgresql://postgres:postgres@localhost:54322/postgres` (en el compose se pisa con el host `host.docker.internal`) | Conexión de la app. En deploy: pooler de Supabase, puerto 6543 |
 | `DIRECT_URL` | No | Igual que `DATABASE_URL` | Migraciones. En deploy: conexión directa, puerto 5432 |
-| `SUPABASE_URL` | Sí | URL del proyecto de desarrollo | Auth y Storage |
-| `SUPABASE_SERVICE_ROLE_KEY` | Sí | Clave del proyecto de desarrollo | Cliente de servidor. Es secreta: solo backend |
+| `SUPABASE_URL` | Sí | `http://localhost:54321` (Supabase CLI; en el compose se pisa con `host.docker.internal`) | Auth y Storage |
+| `SUPABASE_SERVICE_ROLE_KEY` | Sí | Clave local: copiarla de `npx supabase status` | Cliente de servidor. Es secreta: solo backend |
 | `PORT` | No | `3001` | Puerto de la API |
 
 Si falta una variable requerida, la API no arranca y el error dice cuál falta.
@@ -90,7 +90,7 @@ Dentro del contenedor: `docker compose exec api <comando>`.
 
 **RLS:** crear la migración vacía con `npm run db:migrate -- --create-only --name rls_buildings`, escribir el SQL de las políticas y aplicar con `npm run db:migrate`.
 
-**Resetear la base:** `npm run reset` y `npm run up` desde la raíz.
+**Resetear la base:** `npm run reset` desde la raíz (borra la base, reaplica las migraciones y carga el seed). Nunca correr `supabase db reset` solo: borra las tablas de Prisma.
 
 ## Arquitectura: MVC por capas
 
@@ -117,9 +117,10 @@ Para Auth o Storage, inyectar el cliente con `@Inject(SUPABASE_CLIENT)` (de `con
 | Síntoma | Solución |
 | --- | --- |
 | La API no arranca: `Faltan variables de entorno requeridas` | Completar `backend/.env` |
-| `/health` responde 503 | La base no está sana: `docker compose ps` y `npm run logs` |
+| `/health` responde 503 | La base no responde: `npm run status` (Supabase) y `npm run logs` |
 | `failed to connect to the docker API` | Abrir Docker Desktop |
 | `npm install <paquete>` falla con `edgesOut` | Bug de npm 10: `npm install -g npm@11` |
 | `npx prisma migrate` se cuelga | Usar `npm run db:migrate` |
-| Puerto 5432 ocupado | `DB_PORT=5433` en un `.env` de la raíz. Si corrés la API fuera de Docker, ajustar también el puerto en `DATABASE_URL` |
+| Puerto 54322 ocupado | Cerrar el otro proceso, o cambiar `db.port` en `supabase/config.jsonc` y el puerto en `DATABASE_URL` |
+| `supabase start` o `npx supabase` no se encuentran | `npm install` en la raíz (el CLI es una dependencia del repo) |
 | `Cannot find module` después de un pull | `npm run up` (recrea `node_modules` desde la imagen) |

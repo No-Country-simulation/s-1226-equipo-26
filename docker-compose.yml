@@ -1,27 +1,10 @@
-# Entorno local de EdiFlow: base de datos, API y web.
-# Uso: `npm run up` (ver README.md). Requiere Docker Compose 2.24 o superior.
-# Variables opcionales en un .env de la raíz: DB_PORT, POSTGRES_PASSWORD.
+# Entorno local de EdiFlow: API y web.
+# La base, Auth, Realtime y Storage los levanta el Supabase CLI (`supabase start`),
+# fuera de este compose. `npm run up` ejecuta los dos (ver README.md).
+# Requiere Docker Compose 2.24 o superior.
 name: ediflow
 
 services:
-  db:
-    # Imagen oficial de Postgres de Supabase: trae los roles (anon, authenticated, service_role)
-    # y el schema auth, así las migraciones con RLS corren igual que en Supabase cloud.
-    # Mantener la misma versión mayor que el proyecto cloud.
-    image: public.ecr.aws/supabase/postgres:17.12.0.006
-    environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-    ports:
-      - "127.0.0.1:${DB_PORT:-5432}:5432"
-    volumes:
-      - db-data:/var/lib/postgresql/data
-      - ./docker/db/init/zz-ediflow.sql:/docker-entrypoint-initdb.d/zz-ediflow.sql:ro
-    healthcheck:
-      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "localhost"]
-      interval: 5s
-      timeout: 5s
-      retries: 30
-
   api:
     build:
       context: ./backend
@@ -31,8 +14,10 @@ services:
         required: false
     environment:
       PORT: 3001
-      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/postgres
-      DIRECT_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/postgres
+      # Supabase CLI corre en el host: desde el contenedor se llega vía host.docker.internal.
+      DATABASE_URL: postgresql://postgres:postgres@host.docker.internal:54322/postgres
+      DIRECT_URL: postgresql://postgres:postgres@host.docker.internal:54322/postgres
+      SUPABASE_URL: http://host.docker.internal:54321
       # Hot reload con bind mounts en Windows/macOS: los eventos de archivos no siempre llegan.
       TSC_WATCHFILE: DynamicPriorityPolling
       TSC_WATCHDIRECTORY: DynamicPriorityPolling
@@ -43,9 +28,8 @@ services:
       # Volumen anónimo: `npm run up` lo recrea desde la imagen, así las dependencias
       # nuevas que trae un pull quedan instaladas.
       - /app/node_modules
-    depends_on:
-      db:
-        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s
@@ -72,6 +56,3 @@ services:
     depends_on:
       api:
         condition: service_started
-
-volumes:
-  db-data:
