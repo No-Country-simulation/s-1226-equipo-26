@@ -3,6 +3,7 @@ import 'dotenv/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { MembershipRole } from '../src/generated/prisma/enums.js';
+import { assertLocalDatabase } from '../src/config/local-database.js';
 
 // ==========================================
 // CONFIGURACIÓN DE PRISMA
@@ -10,15 +11,7 @@ import { MembershipRole } from '../src/generated/prisma/enums.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 
-if (!databaseUrl) {
-  throw new Error('DATABASE_URL no está definida');
-}
-
-const url = new URL(databaseUrl);
-
-if (url.hostname !== 'db' || url.pathname !== '/postgres') {
-  throw new Error('Este seed solo debe ejecutarse en Docker local');
-}
+assertLocalDatabase(databaseUrl);
 
 const adapter = new PrismaPg({
   connectionString: databaseUrl,

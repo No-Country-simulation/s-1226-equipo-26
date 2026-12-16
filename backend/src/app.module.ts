@@ -9,6 +9,6 @@ import { AuditService } from './services/audit.service.js';
 // y cada service en `providers`.
 @Module({
   controllers: [HealthController],
-  providers: [PrismaService, supabaseProvider, HealthService, AuditService,],
+  providers: [PrismaService, supabaseProvider, HealthService, AuditService],
 })
 export class AppModule {}

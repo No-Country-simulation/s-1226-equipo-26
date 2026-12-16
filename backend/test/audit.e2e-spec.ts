@@ -10,6 +10,7 @@ import {
 import { ActorKind } from '../src/generated/prisma/enums.js';
 import { PrismaService } from '../src/services/prisma.service.js';
 import { AuditService } from '../src/services/audit.service.js';
+import { assertLocalDatabase } from '../src/config/local-database.js';
 
 describe('AuditService (integration)', () => {
   let prisma: PrismaService;
@@ -17,19 +18,7 @@ describe('AuditService (integration)', () => {
 
   // Conexión a PostgreSQL antes de ejecutar las pruebas.
   beforeAll(async () => {
-    const databaseUrl = process.env.DATABASE_URL;
-
-    if (!databaseUrl) {
-      throw new Error('DATABASE_URL no está definida');
-    }
-
-    const url = new URL(databaseUrl);
-
-    if (url.hostname !== 'db' || url.pathname !== '/postgres') {
-      throw new Error(
-        'Las pruebas deben ejecutarse en Docker local',
-      );
-    }
+    assertLocalDatabase(process.env.DATABASE_URL);
 
     prisma = new PrismaService();
     await prisma.$connect();
