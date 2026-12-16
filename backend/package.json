@@ -24,7 +24,8 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
-    "prebuild": "prisma generate"
+    "prebuild": "prisma generate",
+    "db:drift": "prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",
