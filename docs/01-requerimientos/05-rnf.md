@@ -44,8 +44,8 @@ Cada RNF lleva una **métrica verificable**. Sin métrica no es un RNF, es un de
 
 | ID | Requerimiento | Métrica | ED |
 | --- | --- | --- | --- |
-| RNF-17 | Entorno local reproducible | `docker compose up` deja API, base y web saludables; `/health` responde `{"status":"ok","database":"up"}` en menos de 60 s | ED-111, ED-122 |
-| RNF-18 | Paridad local/deploy | El mismo esquema y las mismas migraciones corren en Compose y en Supabase cloud sin pasos manuales | ED-408 |
+| RNF-17 | Entorno local reproducible | `npm run up` (Supabase CLI + Compose) deja Supabase, API y web saludables; `/health` responde `{"status":"ok","database":"up"}` en menos de 60 s | ED-111, ED-122 |
+| RNF-18 | Paridad local/deploy | El mismo esquema y las mismas migraciones corren en el entorno local (Supabase CLI) y en Supabase cloud sin pasos manuales | ED-408 |
 | RNF-19 | Validación de entrada en todas las fronteras | 100 % de los endpoints validan el cuerpo con DTO; una entrada inválida responde `400` con el campo afectado | ED-406 |
 | RNF-20 | Errores observables | Todo `5xx` deja traza con identificador de petición; los errores no se silencian ni se devuelven como `200` | ED-406, ED-408 |
 | RNF-21 | Reglas críticas con prueba automatizada | Hay test unitario para consumo de pase QR, reglas de reserva, transiciones de estado de ticket y aislamiento por rol | ED-410 |
