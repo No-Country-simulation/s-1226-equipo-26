@@ -75,6 +75,7 @@ Dentro del contenedor: `docker compose exec api <comando>`.
 | `npm run test:e2e` | Tests e2e (requiere la base) |
 | `npm run db:migrate` | Crea y aplica migraciones (`prisma migrate dev`) |
 | `npm run db:deploy` | Aplica migraciones pendientes sin crear nuevas |
+| `npm run db:drift` | Falla si la base y `schema.prisma` no coinciden. Correrlo antes de abrir un PR que toque el schema |
 | `npm run db:seed` | Ejecuta `prisma/seed.ts` |
 | `npm run db:studio` | Abre Prisma Studio |
 

@@ -111,3 +111,67 @@ Transiciones inválidas: `nuevo → cerrado`, cualquier salto que evite `resuelt
 | `ticket` | `created`, `assigned`, `status_changed` | UC-16 |
 
 Un hecho sin evento no aparece en la Ficha 360 y QA lo detecta en `ED-315`. Por eso la emisión vive en el servicio de dominio, no en el controlador: si se hace en el controlador, cualquier llamada interna se saltea la auditoría.
+
+
+## Contrato de emisión de eventos
+
+La emisión de acontecimientos se centraliza en `AuditService`,
+ubicado en `backend/src/services/audit.service.ts`.
+
+El contrato tipado se encuentra en
+`backend/src/models/audit-event.model.ts`.
+
+### Reglas de uso
+
+- Cada servicio de dominio debe emitir sus eventos mediante AuditService.
+- La operación de negocio y la emisión del evento deben ejecutarse
+  dentro de la misma transacción de Prisma.
+- Si falla la emisión, debe propagarse el error para revertir
+  la transacción completa.
+- El actor debe obtenerse del contexto autenticado del servidor.
+- Los eventos automáticos utilizan actorKind SYSTEM.
+- Los identificadores de organización, edificio y unidad deben
+  corresponder al recurso afectado.
+- El payload debe contener únicamente los datos necesarios
+  para reconstruir el hecho.
+- No almacenar contraseñas, JWT, códigos QR en claro ni secretos.
+- No se permite modificar ni eliminar acontecimientos existentes.
+
+### Ejemplo de uso
+
+```typescript
+await this.prisma.$transaction(async (tx) => {
+  const unit = await tx.unit.create({
+    data: unitData,
+  });
+
+  await this.audit.emit(tx, {
+    orgId: unit.orgId,
+    buildingId: unit.buildingId,
+    unitId: unit.id,
+    actorKind: ActorKind.USER,
+    actorPersonId: currentUser.personId,
+    entityType: 'unit',
+    entityId: unit.id,
+    action: 'created',
+    payload: {
+      code: unit.code,
+    },
+  });
+
+  return unit;
+});
+```
+
+### Pruebas
+
+Pruebas unitarias:
+
+`backend/src/services/audit.service.spec.ts`
+
+Pruebas de integración:
+
+`backend/test/audit.e2e-spec.ts`
+
+Las pruebas de integración utilizan PostgreSQL local y verifican
+la inserción de eventos y el rollback ante errores.

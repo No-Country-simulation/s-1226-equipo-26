@@ -1,73 +1,112 @@
 ---
 estado: borrador
-version: 0.1
-fecha: 2026-12-12
-fuente_de_verdad_del_esquema: backend/prisma/schema.prisma
+version: 0.2
+fecha: 2026-12-15
 ---
 
 # Modelo de datos
 
-Describe el modelo; lo implementa Prisma. Si cambia uno, cambia el otro en el mismo PR. Al 2026-12-12 `backend/prisma/schema.prisma` tiene **0 modelos**: este documento es la propuesta a implementar en `ED-112`.
+Fuente de verdad: `backend/prisma/schema.prisma`. Actualizar ambos en el mismo PR.
 
-## 1. ERD — Sprint 1
+Borrador reconstruido a partir del último schema compartido y los cambios indicados posteriormente. Contrastar con el archivo local antes del PR. La aprobación del ERD, RN-02 y los detalles de S2 siguen pendientes.
+
+## Sprint 1 — core, accesos y auditoría
 
 ```mermaid
 erDiagram
-    organizations ||--o{ buildings : agrupa
-    organizations ||--o{ people : registra
-    buildings ||--o{ units : contiene
-    buildings ||--o{ staff : asigna
-    buildings ||--o{ access_events : registra
-    people ||--o{ unit_memberships : tiene
-    units ||--o{ unit_memberships : recibe
-    people ||--o{ staff : ocupa
-    staff ||--o{ shifts : cumple
-    units ||--o{ visits : autoriza
-    people ||--o{ visits : preautoriza
-    visits ||--o{ qr_passes : emite
-    qr_passes ||--o{ access_events : consume
-    staff ||--o{ access_events : valida
-    units ||--o{ access_events : afecta
-    buildings ||--o{ events : audita
-
+    organizations ||--o{ buildings : organization
+    buildings ||--o{ towers : building
+    buildings ||--o{ units : building
+    towers |o--o{ units : tower
+    organizations ||--o{ people : organization
+    people ||--o| accounts : person
+    accounts ||--o{ account_roles : account
+    roles ||--o{ account_roles : role
+    units ||--o{ unit_memberships : unit
+    people ||--o{ unit_memberships : person
+    buildings ||--o{ staff : building
+    people ||--o{ staff : person
+    staff ||--o{ shifts : staff
+    units ||--o{ visits : unit
+    people ||--o{ visits : authorizedBy
+    visits ||--o{ qr_passes : visit
+    units ||--o{ qr_passes : unit
+    qr_passes ||--o{ access_events : pass
+    staff ||--o{ access_events : staff
+    units ||--o{ access_events : unit
+    organizations ||--o{ events : organization
+    buildings |o--o{ events : building
+    units |o--o{ events : unit
+    people |o--o{ events : actor
     organizations {
         uuid id PK
-        text name
+        text name UK
         timestamptz created_at
     }
     buildings {
         uuid id PK
-        uuid organization_id FK
+        uuid org_id FK
         text name
         text address
         boolean is_active
     }
+    towers {
+        uuid id PK
+        uuid org_id FK
+        uuid building_id FK
+        text name
+        boolean is_active
+    }
     units {
         uuid id PK
+        uuid org_id FK
         uuid building_id FK
-        text tower
+        uuid tower_id FK "nullable"
         text code
         boolean is_active
     }
     people {
         uuid id PK
-        uuid organization_id FK
-        uuid auth_user_id
+        uuid org_id FK
         text full_name
-        text email
-        text phone
+        text email "nullable"
+        text phone "nullable"
         boolean is_active
+    }
+    accounts {
+        uuid id PK
+        uuid org_id FK
+        uuid person_id FK
+        uuid auth_user_id UK
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    roles {
+        text code PK
+        text name
+        text description "nullable"
+        boolean is_active
+    }
+    account_roles {
+        uuid org_id PK,FK
+        uuid account_id PK,FK
+        text role_code PK,FK
+        timestamptz created_at
     }
     unit_memberships {
         uuid id PK
+        uuid org_id FK
+        uuid building_id FK
         uuid unit_id FK
         uuid person_id FK
-        text role
+        MembershipRole role
         date valid_from
-        date valid_to
+        date valid_to "nullable"
     }
     staff {
         uuid id PK
+        uuid org_id FK
         uuid building_id FK
         uuid person_id FK
         text position
@@ -75,49 +114,57 @@ erDiagram
     }
     shifts {
         uuid id PK
+        uuid org_id FK
+        uuid building_id FK
         uuid staff_id FK
         timestamptz starts_at
         timestamptz ends_at
     }
     visits {
         uuid id PK
+        uuid org_id FK
+        uuid building_id FK
         uuid unit_id FK
         uuid authorized_by_person_id FK
         text visitor_name
         text reason
         timestamptz valid_from
         timestamptz valid_to
-        jsonb recurrence
-        text status
+        jsonb recurrence "nullable"
+        VisitStatus status
     }
     qr_passes {
         uuid id PK
-        uuid visit_id FK
+        uuid org_id FK
+        uuid building_id FK
         uuid unit_id FK
-        text token_hash
-        text nonce
+        uuid visit_id FK
+        text token_hash UK
+        text nonce UK
+        text manual_code_hash
         timestamptz valid_from
         timestamptz valid_to
-        timestamptz used_at
-        text status
+        timestamptz used_at "nullable"
+        QrPassStatus status
     }
     access_events {
         uuid id PK
+        uuid org_id FK
         uuid building_id FK
         uuid unit_id FK
         uuid pass_id FK
         uuid staff_id FK
-        text direction
+        AccessDirection direction
         timestamptz occurred_at
-        timestamptz closed_at
+        timestamptz closed_at "nullable"
     }
     events {
         uuid id PK
-        uuid organization_id
-        uuid building_id
-        uuid unit_id
-        uuid actor_person_id
-        text actor_kind
+        uuid org_id FK
+        uuid building_id FK "nullable"
+        uuid unit_id FK "nullable"
+        uuid actor_person_id FK "nullable"
+        ActorKind actor_kind
         text entity_type
         uuid entity_id
         text action
@@ -126,78 +173,146 @@ erDiagram
     }
 ```
 
-## 2. ERD — Sprint 2
+## Sprint 2 — operaciones
 
 ```mermaid
 erDiagram
-    units ||--o{ deliveries : recibe
-    staff ||--o{ deliveries : registra
-    buildings ||--o{ spaces : contiene
-    spaces ||--o{ reservations : reserva
-    units ||--o{ reservations : solicita
-    units ||--o{ tickets : reporta
-    people ||--o{ tickets : crea
-    tickets ||--o{ ticket_comments : comenta
-    tickets ||--o{ attachments : adjunta
-    deliveries ||--o{ attachments : adjunta
+    buildings ||--o{ spaces : building
+    spaces ||--o{ reservations : space
+    units ||--o{ reservations : unit
+    people ||--o{ reservations : reservedBy
+    units ||--o{ deliveries : unit
+    staff ||--o{ deliveries : receivedBy
+    staff |o--o{ deliveries : pickedUpBy
+    units ||--o{ tickets : unit
+    people ||--o{ tickets : createdBy
+    people |o--o{ tickets : assignedTo
+    tickets ||--o{ ticket_comments : ticket
+    people ||--o{ ticket_comments : author
+    tickets |o--o{ attachments : ticket
+    deliveries |o--o{ attachments : delivery
+    people ||--o{ attachments : uploadedBy
+    spaces {
+        uuid id PK
+        uuid org_id FK
+        uuid building_id FK
+        text name
+        text description "nullable"
+        integer capacity
+        integer min_advance_minutes
+        integer max_duration_minutes
+        integer cancellation_limit_minutes
+        boolean is_active
+    }
+    reservations {
+        uuid id PK
+        uuid org_id FK
+        uuid building_id FK
+        uuid unit_id FK
+        uuid space_id FK
+        uuid reserved_by_person_id FK
+        timestamptz starts_at
+        timestamptz ends_at
+        integer guest_count
+        ReservationStatus status
+        timestamptz created_at
+        timestamptz cancelled_at "nullable"
+    }
+    deliveries {
+        uuid id PK
+        uuid org_id FK
+        uuid building_id FK
+        uuid unit_id FK
+        uuid received_by_staff_id FK
+        uuid picked_up_by_staff_id FK "nullable"
+        text description "nullable"
+        text carrier "nullable"
+        text tracking_number "nullable"
+        DeliveryStatus status
+        timestamptz received_at
+        timestamptz notified_at "nullable"
+        timestamptz picked_up_at "nullable"
+        text pickup_code_hash "nullable"
+        PickupMethod pickup_method "nullable"
+    }
+    tickets {
+        uuid id PK
+        uuid org_id FK
+        uuid building_id FK
+        uuid unit_id FK
+        uuid created_by_person_id FK
+        uuid assigned_to_person_id FK "nullable"
+        TicketType type
+        TicketPriority priority
+        TicketStatus status
+        text title
+        text description
+        timestamptz created_at
+        timestamptz updated_at
+        timestamptz sla_due_at "nullable"
+        timestamptz resolved_at "nullable"
+        timestamptz closed_at "nullable"
+    }
+    ticket_comments {
+        uuid id PK
+        uuid org_id FK
+        uuid building_id FK
+        uuid unit_id FK
+        uuid ticket_id FK
+        uuid author_person_id FK
+        text content
+        timestamptz created_at
+    }
+    attachments {
+        uuid id PK
+        uuid org_id FK
+        uuid building_id FK
+        uuid unit_id FK
+        uuid ticket_id FK "nullable"
+        uuid delivery_id FK "nullable"
+        uuid uploaded_by_person_id FK
+        AttachmentKind kind
+        text bucket
+        text storage_path
+        text file_name
+        text mime_type
+        integer size_bytes
+        timestamptz created_at
+    }
 ```
 
-Las tres entidades de S2 emiten a `events` con `unit_id` y actor (RF-22), igual que las de S1.
+## Decisiones de modelado
 
-## 3. Decisiones de modelado
+- Tenancy: `org_id` explícito y FKs compuestas que validan organización, edificio y unidad cuando corresponda. `roles` es un catálogo global, no una tabla de recursos operativos. La autorización no se deduce solo de la existencia de una FK.
+- Identidad: `people` conserva datos personales; `accounts` enlaza con Supabase Auth mediante `auth_user_id` único; `account_roles` asigna los códigos de `roles`. Una cuenta por persona, una organización por cuenta en esta propuesta; sin contraseñas locales. Admin abarca todos los edificios de su organización. Los roles no se autoconceden.
+- Nombres: modelos PascalCase, propiedades camelCase, tablas y columnas snake_case. UUID en entidades, excepto catálogo `roles` (código) y asignaciones (PK compuesta).
+- Torres: `tower_id` nullable y FK compuesta a `towers`. Propuesta del TL: `UNIQUE NULLS NOT DISTINCT (building_id, tower_id, code)` mediante SQL en migración. Pendiente de confirmación del PM y actualización RN-02. No sustituir por un UNIQUE convencional.
+- Personal: `staff` vincula persona y edificio; `shifts` vincula esa asignación y su franja. Los turnos vigentes determinan el ámbito de portería. Mantener ambas tablas separadas.
+- Pases: almacenar hash del token firmado, nonce único y hash protegido del código manual. Consumir mediante actualización condicional atómica en la misma transacción que acceso y evento. Recurrencia JSONB; un pase por fecha. Formato del JSON y manejo de colisiones de código pendientes de coordinación.
+- Auditoría: `events` append-only, trigger contra UPDATE/DELETE y TRUNCATE, revocación de permisos a roles de aplicación; los eventos se insertan dentro de la transacción del hecho. `actor_kind=system` identifica actor automático, `actor_person_id` nullable solo en ese caso. Si hay unidad debe haber edificio. Eventos organizacionales sin edificio permitidos según TL. Publicar `events` en `supabase_realtime` cuando se verifique la publicación y las políticas; limitar filas y payloads de portería.
+- Reservas: extensión `btree_gist`, exclusión por `space_id` y `tstzrange(starts_at, ends_at, '[)')` para estados no cancelados; verificar duración positiva. Reglas de capacidad y plazo en servicio.
+- Adjuntos: referencia a Storage privado; exactamente un padre (ticket o delivery), controlado por CHECK. No almacenar URLs públicas ni firmas o códigos en el payload de auditoría.
+- Baja lógica: preservar historia de entidades desactivadas; resolver retención de fotos y anonimización (RNF-23/24). No incluir opcionales no aprobados.
+- Seed: organización A con Torre Andes (60 unidades) y edificio B (10 propuestas); organización C con edificio C (5 propuestas). QA comprueba aislamiento entre tenants y dentro del mismo tenant.
 
-### 3.1 Tenancy
+## Restricciones SQL previstas (aún no aplicadas)
 
-`organizations` es la raíz. `buildings.organization_id` y `people.organization_id` son `NOT NULL`. Las tablas operativas no repiten `organization_id`: se llega por `building_id`, salvo `events`, que lo denormaliza porque es la tabla que más se filtra por organización en la Ficha 360.
+| Tabla | Regla |
+| --- | --- |
+| units | Unicidad por edificio, torre y código, incluyendo NULL; pendiente PM |
+| unit_memberships | Fechas válidas y no solapamiento para persona/unidad/rol; acordar inclusividad de valid_to |
+| shifts, visits, qr_passes | Intervalos válidos; consumo de pase coherente |
+| access_events | Ingreso/egreso únicos por pase, salida solo tras entrada mediante transacción |
+| spaces, reservations | Capacidad, tiempos positivos, exclusión de solapamientos |
+| deliveries | Datos y evidencia de retiro coherentes; firma en adjunto cuando corresponde |
+| tickets | Tipo inmutable; transiciones y SLA en servicio |
+| attachments | Un solo padre, tamaño válido |
+| events | Actor y ámbito coherentes, append-only, protección de TRUNCATE |
 
-Consecuencia para RLS: la política de `units`, `visits`, `access_events` resuelve la organización por join a `buildings`. Es más SQL, pero no duplica un dato que puede quedar inconsistente.
+## Pendientes
 
-### 3.2 Nombres
-
-El backlog habla de `access_events`, `unit_memberships`. Prisma, sin configuración, genera tablas en PascalCase (`Building`). Propuesta: modelos en PascalCase y `@@map` a snake_case, para que el nombre de la tabla coincida con el vocabulario del backlog y con el SQL de RLS.
-
-> Decisión pendiente: confirmar con backend. Si se prefiere el default de Prisma, se cambia este documento, no el backlog.
-
-### 3.3 Pase: token o hash
-
-Se guarda `token_hash` (SHA-256 del token firmado) más el `nonce`. El token en claro solo lo ve el residente que lo comparte. Con el hash no se puede reimprimir un pase robado desde la base.
-
-### 3.4 Consumo atómico
-
-`used_at` se escribe con un `UPDATE ... WHERE used_at IS NULL RETURNING *`. Si no devuelve fila, el pase ya fue usado. Es lo que hace cumplir RN-11 y RNF-04 sin locks explícitos.
-
-### 3.5 `events` append-only
-
-Tres capas, porque una sola no alcanza:
-
-1. Permisos: `REVOKE UPDATE, DELETE ON events` para el rol de la API.
-2. Trigger `BEFORE UPDATE OR DELETE` que lanza excepción.
-3. Disciplina: ningún repositorio expone métodos de escritura sobre `events`.
-
-Con Prisma el punto 1 es limitado: la API usa un rol de Postgres que hoy se saltea RLS. Por eso el trigger es el que realmente sostiene la regla.
-
-### 3.6 Recurrencia de visitas
-
-`visits.recurrence` es `jsonb` con las fechas o el patrón. Cada fecha produce su propio `qr_passes` con ventana acotada (RN-10). No se modela una tabla de ocurrencias hasta que alguien necesite cancelar una sola fecha: si eso pasa, se agrega.
-
-### 3.7 Reservas
-
-Requiere `CREATE EXTENSION btree_gist` (ya considerada en `ED-122`) y una columna `tsrange` o su equivalente calculado:
-
-```sql
-ALTER TABLE reservations
-  ADD CONSTRAINT reservations_no_overlap
-  EXCLUDE USING gist (space_id WITH =, tsrange(starts_at, ends_at) WITH &&);
-```
-
-> Decisión pendiente: `tsrange` generado por Postgres o columna explícita escrita por la aplicación.
-
-### 3.8 Baja lógica
-
-`is_active` en `buildings`, `units`, `people`, `staff`. No hay `deleted_at` con fecha porque nadie pidió "deshacer" ni consultas por fecha de baja: un booleano alcanza hasta que aparezca el requisito.
-
-## 4. Lo que este modelo no resuelve todavía
-
-- Retención y borrado de fotos de deliveries (RNF-24): falta plazo.
-- Anonimización de personas con historia (RNF-23 y RN-04 en conflicto): falta definir qué campos se vacían.
-- Mudanzas, notificaciones y KPIs: dependen de la decisión de opcionales.
+- PM: confirmar unicidad de unidades por torre, actualizar RN-02 y glosario.
+- TL: contrastar nombres/cardinalidades de `accounts`, `roles`, `account_roles` y `towers` con su ERD actualizado.
+- Equipo: revisar detalles de Sprint 2 y estrategia de acceso a Realtime.
+- ED-113: verificar hook, fuente de roles y claims en JWT, rol de aplicación, políticas RLS y entorno local/cloud.
+- Aprobación del ERD antes de la migración definitiva; validar `db:deploy` y seed idempotente.
