@@ -1,177 +1,361 @@
 ---
 estado: borrador
-version: 0.1
-fecha: 2026-12-12
+version: 0.2
+fecha: 2026-12-15
 ---
 
 # Entidades del dominio
 
-Diccionario de entidades con su propósito, atributos clave e invariantes. La implementación vive en `backend/prisma/schema.prisma`; este documento describe el significado, no el DDL.
+Borrador reconstruido a partir del último schema compartido y los cambios indicados posteriormente. Contrastar con el archivo local antes del PR. La aprobación del ERD, RN-02 y los detalles de S2 siguen pendientes.
+
+El diccionario usa los nombres físicos de PostgreSQL. Las restricciones compuestas y las decisiones SQL se detallan en `03-modelo-datos.md`.
 
 ## Sprint 1
 
-### `organizations` — organización (tenant raíz)
+### `organizations` — Organization
 
-| Atributo | Tipo | Nota |
-| --- | --- | --- |
-| `id` | uuid | PK |
-| `name` | text | Único por instancia |
-| `created_at` | timestamptz | |
+Raíz del tenant; nombre único.
 
-**Invariantes:** ninguna entidad operativa existe fuera de una organización (RN-01).
+| Atributo | Tipo | Nullable | Clave |
+| --- | --- | --- | --- |
+| `id` | uuid | No | PK |
+| `name` | text | No | UK |
+| `created_at` | timestamptz | No | — |
 
-### `buildings` — edificio
+### `buildings` — Building
 
-| Atributo | Tipo | Nota |
-| --- | --- | --- |
-| `id` | uuid | PK |
-| `organization_id` | uuid | FK, `NOT NULL` |
-| `name` | text | Único dentro de la organización |
-| `address` | text | |
-| `is_active` | boolean | Baja lógica (RN-04) |
+Pertenece a una organización; nombre único dentro de ella; baja lógica.
 
-**Invariantes:** todo edificio pertenece a una organización. Desactivar un edificio no borra su historia.
+| Atributo | Tipo | Nullable | Clave |
+| --- | --- | --- | --- |
+| `id` | uuid | No | PK |
+| `org_id` | uuid | No | FK |
+| `name` | text | No | — |
+| `address` | text | No | — |
+| `is_active` | boolean | No | — |
 
-### `units` — unidad
+### `towers` — Tower
 
-| Atributo | Tipo | Nota |
-| --- | --- | --- |
-| `id` | uuid | PK |
-| `building_id` | uuid | FK, `NOT NULL` |
-| `tower` | text | Puede ser nula si el edificio no tiene torres |
-| `code` | text | Ej. `402` |
-| `is_active` | boolean | Baja lógica |
+Subdivisión del edificio; nombre único por edificio.
 
-**Invariantes:** `UNIQUE (building_id, code)` (RN-02). Una unidad no cambia de edificio.
+| Atributo | Tipo | Nullable | Clave |
+| --- | --- | --- | --- |
+| `id` | uuid | No | PK |
+| `org_id` | uuid | No | FK |
+| `building_id` | uuid | No | FK |
+| `name` | text | No | — |
+| `is_active` | boolean | No | — |
 
-### `people` — persona
+### `units` — Unit
 
-| Atributo | Tipo | Nota |
-| --- | --- | --- |
-| `id` | uuid | PK |
-| `organization_id` | uuid | FK, `NOT NULL` |
-| `auth_user_id` | uuid | Nullable: referencia a Supabase Auth (RN-07) |
-| `full_name` | text | |
-| `email` | text | Nullable |
-| `phone` | text | Nullable |
-| `is_active` | boolean | |
+Una unidad pertenece a un edificio; torre opcional. Unicidad propuesta por torre y código, pendiente PM.
 
-**Invariantes:** una persona existe con o sin cuenta. Un `auth_user_id` se vincula a una sola persona. No se guardan datos personales que ningún RF use (RNF-23).
+| Atributo | Tipo | Nullable | Clave |
+| --- | --- | --- | --- |
+| `id` | uuid | No | PK |
+| `org_id` | uuid | No | FK |
+| `building_id` | uuid | No | FK |
+| `tower_id` | uuid | Sí | FK |
+| `code` | text | No | — |
+| `is_active` | boolean | No | — |
 
-### `unit_memberships` — membresía persona ↔ unidad
+### `people` — Person
 
-| Atributo | Tipo | Nota |
-| --- | --- | --- |
-| `id` | uuid | PK |
-| `unit_id` | uuid | FK |
-| `person_id` | uuid | FK |
-| `role` | enum | `owner` \| `tenant` |
-| `valid_from` | date | `NOT NULL` |
-| `valid_to` | date | Nullable = sin fecha de fin |
+Persona física, con o sin cuenta; preservar historia y minimizar PII.
 
-**Invariantes:** no hay dos membresías vigentes con el mismo rol para la misma persona y unidad (RN-06). Es histórica: un cambio de propietario cierra y abre, no edita.
+| Atributo | Tipo | Nullable | Clave |
+| --- | --- | --- | --- |
+| `id` | uuid | No | PK |
+| `org_id` | uuid | No | FK |
+| `full_name` | text | No | — |
+| `email` | text | Sí | — |
+| `phone` | text | Sí | — |
+| `is_active` | boolean | No | — |
 
-### `staff` — personal de portería
+### `accounts` — Account
 
-| Atributo | Tipo | Nota |
-| --- | --- | --- |
-| `id` | uuid | PK |
-| `building_id` | uuid | FK |
-| `person_id` | uuid | FK |
-| `position` | text | Ej. conserje, seguridad |
-| `is_active` | boolean | |
+Vincula una persona con una identidad Supabase Auth; una cuenta por persona, UUID Auth único; sin contraseñas.
 
-**Invariantes:** solo personal activo y con usuario puede validar accesos (RN-16). El registro de acceso guarda qué `staff` validó.
+| Atributo | Tipo | Nullable | Clave |
+| --- | --- | --- | --- |
+| `id` | uuid | No | PK |
+| `org_id` | uuid | No | FK |
+| `person_id` | uuid | No | FK |
+| `auth_user_id` | uuid | No | UK |
+| `is_active` | boolean | No | — |
+| `created_at` | timestamptz | No | — |
+| `updated_at` | timestamptz | No | — |
 
-### `shifts` — turno
+### `roles` — Role
 
-| Atributo | Tipo | Nota |
-| --- | --- | --- |
-| `id` | uuid | PK |
-| `staff_id` | uuid | FK |
-| `starts_at` / `ends_at` | timestamptz | |
+Catálogo global de roles de aplicación: admin, porter, resident. No otorga permisos por sí solo.
 
-**Invariantes:** un turno pertenece a un solo integrante y no puede terminar antes de empezar.
+| Atributo | Tipo | Nullable | Clave |
+| --- | --- | --- | --- |
+| `code` | text | No | PK |
+| `name` | text | No | — |
+| `description` | text | Sí | — |
+| `is_active` | boolean | No | — |
 
-### `visits` — visita preautorizada
+### `account_roles` — AccountRole
 
-| Atributo | Tipo | Nota |
-| --- | --- | --- |
-| `id` | uuid | PK |
-| `unit_id` | uuid | FK, dueño de la autorización |
-| `authorized_by_person_id` | uuid | FK: el residente que autoriza |
-| `visitor_name` | text | No hay entidad visitante: no es usuario |
-| `reason` | text | `NOT NULL` (RN-09) |
-| `valid_from` / `valid_to` | timestamptz | Ventana de la visita |
-| `recurrence` | jsonb \| null | Fechas o patrón de recurrencia (RN-10) |
-| `status` | enum | Ver `04-estados.md` |
+Asignación única de rol a cuenta dentro de organización; solo mediante administración autorizada.
 
-**Invariantes:** una visita siempre pertenece a una unidad con membresía vigente al momento de autorizar.
+| Atributo | Tipo | Nullable | Clave |
+| --- | --- | --- | --- |
+| `org_id` | uuid | No | PK, FK |
+| `account_id` | uuid | No | PK, FK |
+| `role_code` | text | No | PK, FK |
+| `created_at` | timestamptz | No | — |
 
-### `qr_passes` — pase
+### `unit_memberships` — UnitMembership
 
-| Atributo | Tipo | Nota |
-| --- | --- | --- |
-| `id` | uuid | PK |
-| `visit_id` | uuid | FK |
-| `unit_id` | uuid | FK denormalizada: el pase se valida contra su unidad (RN-13) |
-| `token_hash` | text | Se guarda el hash, no el token en claro |
-| `nonce` | text | Único |
-| `valid_from` / `valid_to` | timestamptz | Ventana propia del pase |
-| `used_at` | timestamptz | `NULL` = disponible; se escribe una sola vez |
-| `status` | enum | Ver `04-estados.md` |
+Vínculo histórico owner/tenant con vigencia; no duplicar vigencias del mismo rol, persona y unidad.
 
-**Invariantes:** un pase se consume una sola vez de forma atómica (RN-11, RNF-04). Un pase recurrente se emite por fecha, no con ventana infinita (RN-10).
+| Atributo | Tipo | Nullable | Clave |
+| --- | --- | --- | --- |
+| `id` | uuid | No | PK |
+| `org_id` | uuid | No | FK |
+| `building_id` | uuid | No | FK |
+| `unit_id` | uuid | No | FK |
+| `person_id` | uuid | No | FK |
+| `role` | MembershipRole | No | — |
+| `valid_from` | date | No | — |
+| `valid_to` | date | Sí | — |
 
-### `access_events` — acceso (ingreso o egreso)
+### `staff` — Staff
 
-| Atributo | Tipo | Nota |
-| --- | --- | --- |
-| `id` | uuid | PK |
-| `building_id` | uuid | FK |
-| `unit_id` | uuid | FK |
-| `pass_id` | uuid | FK |
-| `staff_id` | uuid | FK: quién validó |
-| `direction` | enum | `in` \| `out` |
-| `occurred_at` | timestamptz | |
-| `closed_at` | timestamptz | Nullable: cierra el ingreso en el egreso |
+Asignación de una persona a un edificio; una por persona y edificio; acceso condicionado a turno vigente y cuenta activa.
 
-**Invariantes:** no puede haber dos ingresos abiertos del mismo pase (RN-17). No se borra ni se edita el hecho; se compensa con otro.
+| Atributo | Tipo | Nullable | Clave |
+| --- | --- | --- | --- |
+| `id` | uuid | No | PK |
+| `org_id` | uuid | No | FK |
+| `building_id` | uuid | No | FK |
+| `person_id` | uuid | No | FK |
+| `position` | text | No | — |
+| `is_active` | boolean | No | — |
 
-### `events` — auditoría append-only
+### `shifts` — Shift
 
-| Atributo | Tipo | Nota |
-| --- | --- | --- |
-| `id` | uuid | PK |
-| `organization_id` / `building_id` | uuid | Índices por edificio (RF-21) |
-| `unit_id` | uuid | Nullable: no todo hecho es de una unidad |
-| `actor_person_id` | uuid \| null | Nullable solo para el actor de sistema |
-| `actor_kind` | enum | `user` \| `system` (RN-21) |
-| `entity_type` | text | `visit`, `qr_pass`, `access`, `delivery`, `reservation`, `ticket`… |
-| `entity_id` | uuid | |
-| `action` | text | `created`, `used`, `checked_in`, `cancelled`… |
-| `payload` | jsonb | Datos mínimos del hecho |
-| `occurred_at` | timestamptz | Índice por fecha |
+Franja de una asignación; fin posterior a inicio.
 
-**Invariantes:** `UPDATE` y `DELETE` prohibidos a nivel de base, no solo de aplicación (RN-19). Corregir = emitir evento nuevo (RN-20). Es la fuente del timeline de la Ficha 360 (RN-22).
+| Atributo | Tipo | Nullable | Clave |
+| --- | --- | --- | --- |
+| `id` | uuid | No | PK |
+| `org_id` | uuid | No | FK |
+| `building_id` | uuid | No | FK |
+| `staff_id` | uuid | No | FK |
+| `starts_at` | timestamptz | No | — |
+| `ends_at` | timestamptz | No | — |
 
-## Sprint 2 (declaradas, no detalladas)
+### `visits` — Visit
 
-| Entidad | Propósito | Invariante principal |
-| --- | --- | --- |
-| `deliveries` | Paquete o correspondencia recibida para una unidad | Estados `recibido → notificado → retirado`; el retiro exige código o firma (RN-23) |
-| `spaces` | Espacio común reservable | Tiene capacidad y reglas propias (RN-25) |
-| `reservations` | Franja reservada de un espacio | Sin solapamiento por `(space_id, tsrange)` (RN-24) |
-| `tickets` | Solicitud unificada del residente | Tipo inmutable; transiciones válidas (RN-26, RN-27) |
-| `ticket_comments` | Comentario de un ticket | Autor y fecha obligatorios |
-| `attachments` | Foto o archivo adjunto | Pertenece a un ticket o a un delivery; en Supabase Storage con referencia en base |
+Autorización con motivo obligatorio y membresía vigente; estados según 04-estados.md.
 
-## Entidades que no se crean
+| Atributo | Tipo | Nullable | Clave |
+| --- | --- | --- | --- |
+| `id` | uuid | No | PK |
+| `org_id` | uuid | No | FK |
+| `building_id` | uuid | No | FK |
+| `unit_id` | uuid | No | FK |
+| `authorized_by_person_id` | uuid | No | FK |
+| `visitor_name` | text | No | — |
+| `reason` | text | No | — |
+| `valid_from` | timestamptz | No | — |
+| `valid_to` | timestamptz | No | — |
+| `recurrence` | jsonb | Sí | — |
+| `status` | VisitStatus | No | — |
 
-| Descartada | Por qué |
+### `qr_passes` — QrPass
+
+Pase por fecha, hash y nonce; consumo atómico único; nunca almacenar token en claro.
+
+| Atributo | Tipo | Nullable | Clave |
+| --- | --- | --- | --- |
+| `id` | uuid | No | PK |
+| `org_id` | uuid | No | FK |
+| `building_id` | uuid | No | FK |
+| `unit_id` | uuid | No | FK |
+| `visit_id` | uuid | No | FK |
+| `token_hash` | text | No | UK |
+| `nonce` | text | No | UK |
+| `manual_code_hash` | text | No | — |
+| `valid_from` | timestamptz | No | — |
+| `valid_to` | timestamptz | No | — |
+| `used_at` | timestamptz | Sí | — |
+| `status` | QrPassStatus | No | — |
+
+### `access_events` — AccessEvent
+
+Ingreso y egreso con personal validador; máximo uno de cada dirección por pase; salida cierra entrada previa.
+
+| Atributo | Tipo | Nullable | Clave |
+| --- | --- | --- | --- |
+| `id` | uuid | No | PK |
+| `org_id` | uuid | No | FK |
+| `building_id` | uuid | No | FK |
+| `unit_id` | uuid | No | FK |
+| `pass_id` | uuid | No | FK |
+| `staff_id` | uuid | No | FK |
+| `direction` | AccessDirection | No | — |
+| `occurred_at` | timestamptz | No | — |
+| `closed_at` | timestamptz | Sí | — |
+
+### `events` — Event
+
+Bitácora append-only; actor explícito y ámbito consistente; no guardar secretos ni PII innecesaria.
+
+| Atributo | Tipo | Nullable | Clave |
+| --- | --- | --- | --- |
+| `id` | uuid | No | PK |
+| `org_id` | uuid | No | FK |
+| `building_id` | uuid | Sí | FK |
+| `unit_id` | uuid | Sí | FK |
+| `actor_person_id` | uuid | Sí | FK |
+| `actor_kind` | ActorKind | No | — |
+| `entity_type` | text | No | — |
+| `entity_id` | uuid | No | — |
+| `action` | text | No | — |
+| `payload` | jsonb | No | — |
+| `occurred_at` | timestamptz | No | — |
+
+## Sprint 2 — atributos propuestos
+
+### `spaces` — Space
+
+Catálogo de espacios, capacidad y reglas por espacio.
+
+| Atributo | Tipo | Nullable | Clave |
+| --- | --- | --- | --- |
+| `id` | uuid | No | PK |
+| `org_id` | uuid | No | FK |
+| `building_id` | uuid | No | FK |
+| `name` | text | No | — |
+| `description` | text | Sí | — |
+| `capacity` | integer | No | — |
+| `min_advance_minutes` | integer | No | — |
+| `max_duration_minutes` | integer | No | — |
+| `cancellation_limit_minutes` | integer | No | — |
+| `is_active` | boolean | No | — |
+
+### `reservations` — Reservation
+
+Franja no solapada; validar reglas y membresía en servicio.
+
+| Atributo | Tipo | Nullable | Clave |
+| --- | --- | --- | --- |
+| `id` | uuid | No | PK |
+| `org_id` | uuid | No | FK |
+| `building_id` | uuid | No | FK |
+| `unit_id` | uuid | No | FK |
+| `space_id` | uuid | No | FK |
+| `reserved_by_person_id` | uuid | No | FK |
+| `starts_at` | timestamptz | No | — |
+| `ends_at` | timestamptz | No | — |
+| `guest_count` | integer | No | — |
+| `status` | ReservationStatus | No | — |
+| `created_at` | timestamptz | No | — |
+| `cancelled_at` | timestamptz | Sí | — |
+
+### `deliveries` — Delivery
+
+Entrega a unidad; retiro con código o firma registrada.
+
+| Atributo | Tipo | Nullable | Clave |
+| --- | --- | --- | --- |
+| `id` | uuid | No | PK |
+| `org_id` | uuid | No | FK |
+| `building_id` | uuid | No | FK |
+| `unit_id` | uuid | No | FK |
+| `received_by_staff_id` | uuid | No | FK |
+| `picked_up_by_staff_id` | uuid | Sí | FK |
+| `description` | text | Sí | — |
+| `carrier` | text | Sí | — |
+| `tracking_number` | text | Sí | — |
+| `status` | DeliveryStatus | No | — |
+| `received_at` | timestamptz | No | — |
+| `notified_at` | timestamptz | Sí | — |
+| `picked_up_at` | timestamptz | Sí | — |
+| `pickup_code_hash` | text | Sí | — |
+| `pickup_method` | PickupMethod | Sí | — |
+
+### `tickets` — Ticket
+
+Tipo inmutable; prioridad, SLA y transiciones conforme a RN-26–29.
+
+| Atributo | Tipo | Nullable | Clave |
+| --- | --- | --- | --- |
+| `id` | uuid | No | PK |
+| `org_id` | uuid | No | FK |
+| `building_id` | uuid | No | FK |
+| `unit_id` | uuid | No | FK |
+| `created_by_person_id` | uuid | No | FK |
+| `assigned_to_person_id` | uuid | Sí | FK |
+| `type` | TicketType | No | — |
+| `priority` | TicketPriority | No | — |
+| `status` | TicketStatus | No | — |
+| `title` | text | No | — |
+| `description` | text | No | — |
+| `created_at` | timestamptz | No | — |
+| `updated_at` | timestamptz | No | — |
+| `sla_due_at` | timestamptz | Sí | — |
+| `resolved_at` | timestamptz | Sí | — |
+| `closed_at` | timestamptz | Sí | — |
+
+### `ticket_comments` — TicketComment
+
+Comentario con autor y fecha.
+
+| Atributo | Tipo | Nullable | Clave |
+| --- | --- | --- | --- |
+| `id` | uuid | No | PK |
+| `org_id` | uuid | No | FK |
+| `building_id` | uuid | No | FK |
+| `unit_id` | uuid | No | FK |
+| `ticket_id` | uuid | No | FK |
+| `author_person_id` | uuid | No | FK |
+| `content` | text | No | — |
+| `created_at` | timestamptz | No | — |
+
+### `attachments` — Attachment
+
+Archivo privado de Storage; un único padre ticket o delivery.
+
+| Atributo | Tipo | Nullable | Clave |
+| --- | --- | --- | --- |
+| `id` | uuid | No | PK |
+| `org_id` | uuid | No | FK |
+| `building_id` | uuid | No | FK |
+| `unit_id` | uuid | No | FK |
+| `ticket_id` | uuid | Sí | FK |
+| `delivery_id` | uuid | Sí | FK |
+| `uploaded_by_person_id` | uuid | No | FK |
+| `kind` | AttachmentKind | No | — |
+| `bucket` | text | No | — |
+| `storage_path` | text | No | — |
+| `file_name` | text | No | — |
+| `mime_type` | text | No | — |
+| `size_bytes` | integer | No | — |
+| `created_at` | timestamptz | No | — |
+
+## Enums
+
+| Enum | Valores físicos |
 | --- | --- |
-| `visitors` | Un visitante no es usuario ni tiene historia propia; su identidad vive en la visita. Si en S3 hace falta "visitante frecuente", se resuelve como consulta sobre `visits` |
-| `roles` / `permissions` | El rol es un enum sobre la membresía y el personal; no hay roles configurables en el alcance |
-| `notifications` | Opcional no decidido (`ED-307`) |
-| `movings` | Opcional no decidido (`ED-311`) |
-| `audit_log` separado | `events` ya es la auditoría; un segundo registro sería una segunda verdad |
+| `MembershipRole` | `owner`, `tenant` |
+| `VisitStatus` | `programada`, `en_curso`, `finalizada`, `vencida`, `cancelada` |
+| `QrPassStatus` | `emitido`, `usado`, `vencido`, `revocado` |
+| `AccessDirection` | `in`, `out` |
+| `ReservationStatus` | `confirmada`, `cancelada`, `completada` |
+| `DeliveryStatus` | `recibido`, `notificado`, `retirado` |
+| `PickupMethod` | `code`, `signature` |
+| `TicketType` | `incidente`, `mantenimiento`, `solicitud` |
+| `TicketPriority` | `baja`, `media`, `alta` |
+| `TicketStatus` | `nuevo`, `asignado`, `en_progreso`, `resuelto`, `cerrado` |
+| `AttachmentKind` | `photo`, `signature`, `document` |
+| `ActorKind` | `user`, `system` |
+
+## Fuera del alcance actual
+
+No crear `visitors`, `permissions` configurables, `audit_log` separado ni módulos opcionales sin aprobación. El catálogo `roles` sí se incorpora por decisión del Tech Lead; revisar la versión anterior del diccionario que lo descartaba.

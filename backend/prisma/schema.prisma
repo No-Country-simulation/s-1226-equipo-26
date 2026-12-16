@@ -12,3 +12,554 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+model Organization {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  buildings Building[]
+  people    Person[]
+  events    Event[]
+
+  @@map("organizations")
+}
+
+model Building {
+  id       String  @id @default(uuid()) @db.Uuid
+  orgId    String  @map("org_id") @db.Uuid
+  name     String
+  address  String
+  isActive Boolean @default(true) @map("is_active")
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  units  Unit[]
+  towers Tower[]
+  staff  Staff[]
+  spaces Space[]
+  events Event[]
+
+  @@unique([orgId, id])
+  @@unique([orgId, name])
+  @@map("buildings")
+}
+
+model Unit {
+  id         String  @id @default(uuid()) @db.Uuid
+  orgId      String  @map("org_id") @db.Uuid
+  buildingId String  @map("building_id") @db.Uuid
+  towerId    String? @map("tower_id") @db.Uuid
+  code       String
+  isActive   Boolean @default(true) @map("is_active")
+
+  building Building @relation(fields: [orgId, buildingId], references: [orgId, id], onDelete: Restrict, onUpdate: Restrict)
+  tower    Tower?   @relation(fields: [orgId, buildingId, towerId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  memberships  UnitMembership[]
+  visits       Visit[]
+  qrPasses     QrPass[]
+  accessEvents AccessEvent[]
+  reservations Reservation[]
+  deliveries   Delivery[]
+  tickets      Ticket[]
+  events       Event[]
+
+  @@unique([orgId, buildingId, id])
+  @@index([orgId, buildingId, towerId])
+  @@map("units")
+}
+
+enum MembershipRole {
+  OWNER  @map("owner")
+  TENANT @map("tenant")
+
+  @@map("membership_role")
+}
+
+model Person {
+  id       String  @id @default(uuid()) @db.Uuid
+  orgId    String  @map("org_id") @db.Uuid
+  fullName String  @map("full_name")
+  email    String?
+  phone    String?
+  isActive Boolean @default(true) @map("is_active")
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  account             Account?
+  memberships         UnitMembership[]
+  staff               Staff[]
+  authorizedVisits    Visit[]
+  reservations        Reservation[]
+  createdTickets      Ticket[]         @relation("TicketCreatedBy")
+  assignedTickets     Ticket[]         @relation("TicketAssignedTo")
+  ticketComments      TicketComment[]
+  uploadedAttachments Attachment[]
+  events              Event[]
+
+  @@unique([orgId, id])
+  @@map("people")
+}
+
+model UnitMembership {
+  id         String         @id @default(uuid()) @db.Uuid
+  orgId      String         @map("org_id") @db.Uuid
+  buildingId String         @map("building_id") @db.Uuid
+  unitId     String         @map("unit_id") @db.Uuid
+  personId   String         @map("person_id") @db.Uuid
+  role       MembershipRole
+  validFrom  DateTime       @map("valid_from") @db.Date
+  validTo    DateTime?      @map("valid_to") @db.Date
+
+  unit   Unit   @relation(fields: [orgId, buildingId, unitId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
+  person Person @relation(fields: [orgId, personId], references: [orgId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([orgId, buildingId, unitId])
+  @@index([orgId, personId])
+  @@map("unit_memberships")
+}
+
+model Staff {
+  id         String  @id @default(uuid()) @db.Uuid
+  orgId      String  @map("org_id") @db.Uuid
+  buildingId String  @map("building_id") @db.Uuid
+  personId   String  @map("person_id") @db.Uuid
+  position   String
+  isActive   Boolean @default(true) @map("is_active")
+
+  building Building @relation(fields: [orgId, buildingId], references: [orgId, id], onDelete: Restrict, onUpdate: Restrict)
+  person   Person   @relation(fields: [orgId, personId], references: [orgId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  shifts             Shift[]
+  accessEvents       AccessEvent[]
+  receivedDeliveries Delivery[]    @relation("DeliveryReceivedBy")
+  pickedUpDeliveries Delivery[]    @relation("DeliveryPickedUpBy")
+
+  @@unique([orgId, buildingId, id])
+  @@unique([orgId, buildingId, personId])
+  @@index([orgId, personId])
+  @@map("staff")
+}
+
+model Shift {
+  id         String   @id @default(uuid()) @db.Uuid
+  orgId      String   @map("org_id") @db.Uuid
+  buildingId String   @map("building_id") @db.Uuid
+  staffId    String   @map("staff_id") @db.Uuid
+  startsAt   DateTime @map("starts_at") @db.Timestamptz(3)
+  endsAt     DateTime @map("ends_at") @db.Timestamptz(3)
+
+  staff Staff @relation(fields: [orgId, buildingId, staffId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([orgId, buildingId, startsAt])
+  @@index([staffId, startsAt])
+  @@map("shifts")
+}
+
+enum VisitStatus {
+  SCHEDULED   @map("programada")
+  IN_PROGRESS @map("en_curso")
+  COMPLETED   @map("finalizada")
+  EXPIRED     @map("vencida")
+  CANCELLED   @map("cancelada")
+
+  @@map("visit_status")
+}
+
+enum QrPassStatus {
+  ISSUED  @map("emitido")
+  USED    @map("usado")
+  EXPIRED @map("vencido")
+  REVOKED @map("revocado")
+
+  @@map("qr_pass_status")
+}
+
+enum AccessDirection {
+  IN  @map("in")
+  OUT @map("out")
+
+  @@map("access_direction")
+}
+
+model Visit {
+  id                   String      @id @default(uuid()) @db.Uuid
+  orgId                String      @map("org_id") @db.Uuid
+  buildingId           String      @map("building_id") @db.Uuid
+  unitId               String      @map("unit_id") @db.Uuid
+  authorizedByPersonId String      @map("authorized_by_person_id") @db.Uuid
+  visitorName          String      @map("visitor_name")
+  reason               String
+  validFrom            DateTime    @map("valid_from") @db.Timestamptz(3)
+  validTo              DateTime    @map("valid_to") @db.Timestamptz(3)
+  recurrence           Json?
+  status               VisitStatus @default(SCHEDULED)
+
+  unit         Unit   @relation(fields: [orgId, buildingId, unitId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
+  authorizedBy Person @relation(fields: [orgId, authorizedByPersonId], references: [orgId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  passes QrPass[]
+
+  @@unique([orgId, buildingId, unitId, id])
+  @@index([orgId, buildingId, validFrom])
+  @@index([unitId, status])
+  @@index([orgId, authorizedByPersonId])
+  @@map("visits")
+}
+
+model QrPass {
+  id             String       @id @default(uuid()) @db.Uuid
+  orgId          String       @map("org_id") @db.Uuid
+  buildingId     String       @map("building_id") @db.Uuid
+  unitId         String       @map("unit_id") @db.Uuid
+  visitId        String       @map("visit_id") @db.Uuid
+  tokenHash      String       @unique @map("token_hash")
+  nonce          String       @unique
+  manualCodeHash String       @map("manual_code_hash")
+  validFrom      DateTime     @map("valid_from") @db.Timestamptz(3)
+  validTo        DateTime     @map("valid_to") @db.Timestamptz(3)
+  usedAt         DateTime?    @map("used_at") @db.Timestamptz(3)
+  status         QrPassStatus @default(ISSUED)
+
+  visit Visit @relation(fields: [orgId, buildingId, unitId, visitId], references: [orgId, buildingId, unitId, id], onDelete: Restrict, onUpdate: Restrict)
+  unit  Unit  @relation(fields: [orgId, buildingId, unitId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  accessEvents AccessEvent[]
+
+  @@unique([orgId, buildingId, unitId, id])
+  @@index([visitId])
+  @@index([orgId, buildingId, status])
+  @@index([orgId, buildingId, manualCodeHash])
+  @@map("qr_passes")
+}
+
+model AccessEvent {
+  id         String          @id @default(uuid()) @db.Uuid
+  orgId      String          @map("org_id") @db.Uuid
+  buildingId String          @map("building_id") @db.Uuid
+  unitId     String          @map("unit_id") @db.Uuid
+  passId     String          @map("pass_id") @db.Uuid
+  staffId    String          @map("staff_id") @db.Uuid
+  direction  AccessDirection
+  occurredAt DateTime        @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  closedAt   DateTime?       @map("closed_at") @db.Timestamptz(3)
+
+  pass  QrPass @relation(fields: [orgId, buildingId, unitId, passId], references: [orgId, buildingId, unitId, id], onDelete: Restrict, onUpdate: Restrict)
+  staff Staff  @relation(fields: [orgId, buildingId, staffId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
+  unit  Unit   @relation(fields: [orgId, buildingId, unitId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([passId, direction])
+  @@index([orgId, buildingId, occurredAt])
+  @@index([unitId, occurredAt])
+  @@index([staffId, occurredAt])
+  @@map("access_events")
+}
+
+enum ReservationStatus {
+  CONFIRMED @map("confirmada")
+  CANCELLED @map("cancelada")
+  COMPLETED @map("completada")
+
+  @@map("reservation_status")
+}
+
+enum DeliveryStatus {
+  RECEIVED  @map("recibido")
+  NOTIFIED  @map("notificado")
+  PICKED_UP @map("retirado")
+
+  @@map("delivery_status")
+}
+
+enum PickupMethod {
+  CODE      @map("code")
+  SIGNATURE @map("signature")
+
+  @@map("pickup_method")
+}
+
+model Space {
+  id                       String  @id @default(uuid()) @db.Uuid
+  orgId                    String  @map("org_id") @db.Uuid
+  buildingId               String  @map("building_id") @db.Uuid
+  name                     String
+  description              String?
+  capacity                 Int
+  minAdvanceMinutes        Int     @map("min_advance_minutes")
+  maxDurationMinutes       Int     @map("max_duration_minutes")
+  cancellationLimitMinutes Int     @map("cancellation_limit_minutes")
+  isActive                 Boolean @default(true) @map("is_active")
+
+  building Building @relation(fields: [orgId, buildingId], references: [orgId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  reservations Reservation[]
+
+  @@unique([orgId, buildingId, id])
+  @@unique([buildingId, name])
+  @@map("spaces")
+}
+
+model Reservation {
+  id                 String            @id @default(uuid()) @db.Uuid
+  orgId              String            @map("org_id") @db.Uuid
+  buildingId         String            @map("building_id") @db.Uuid
+  unitId             String            @map("unit_id") @db.Uuid
+  spaceId            String            @map("space_id") @db.Uuid
+  reservedByPersonId String            @map("reserved_by_person_id") @db.Uuid
+  startsAt           DateTime          @map("starts_at") @db.Timestamptz(3)
+  endsAt             DateTime          @map("ends_at") @db.Timestamptz(3)
+  guestCount         Int               @map("guest_count")
+  status             ReservationStatus @default(CONFIRMED)
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  cancelledAt        DateTime?         @map("cancelled_at") @db.Timestamptz(3)
+
+  space      Space  @relation(fields: [orgId, buildingId, spaceId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
+  unit       Unit   @relation(fields: [orgId, buildingId, unitId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
+  reservedBy Person @relation(fields: [orgId, reservedByPersonId], references: [orgId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([orgId, buildingId, startsAt])
+  @@index([spaceId, startsAt, endsAt])
+  @@index([unitId, status])
+  @@index([orgId, reservedByPersonId])
+  @@map("reservations")
+}
+
+model Delivery {
+  id                String         @id @default(uuid()) @db.Uuid
+  orgId             String         @map("org_id") @db.Uuid
+  buildingId        String         @map("building_id") @db.Uuid
+  unitId            String         @map("unit_id") @db.Uuid
+  receivedByStaffId String         @map("received_by_staff_id") @db.Uuid
+  pickedUpByStaffId String?        @map("picked_up_by_staff_id") @db.Uuid
+  description       String?
+  carrier           String?
+  trackingNumber    String?        @map("tracking_number")
+  status            DeliveryStatus @default(RECEIVED)
+  receivedAt        DateTime       @default(now()) @map("received_at") @db.Timestamptz(3)
+  notifiedAt        DateTime?      @map("notified_at") @db.Timestamptz(3)
+  pickedUpAt        DateTime?      @map("picked_up_at") @db.Timestamptz(3)
+  pickupCodeHash    String?        @map("pickup_code_hash")
+  pickupMethod      PickupMethod?  @map("pickup_method")
+
+  unit       Unit   @relation(fields: [orgId, buildingId, unitId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
+  receivedBy Staff  @relation("DeliveryReceivedBy", fields: [orgId, buildingId, receivedByStaffId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
+  pickedUpBy Staff? @relation("DeliveryPickedUpBy", fields: [orgId, buildingId, pickedUpByStaffId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  attachments Attachment[]
+
+  @@unique([orgId, buildingId, unitId, id])
+  @@index([orgId, buildingId, status])
+  @@index([unitId, receivedAt])
+  @@index([receivedByStaffId])
+  @@index([pickedUpByStaffId])
+  @@map("deliveries")
+}
+
+enum TicketType {
+  INCIDENT    @map("incidente")
+  MAINTENANCE @map("mantenimiento")
+  REQUEST     @map("solicitud")
+
+  @@map("ticket_type")
+}
+
+enum TicketPriority {
+  LOW    @map("baja")
+  MEDIUM @map("media")
+  HIGH   @map("alta")
+
+  @@map("ticket_priority")
+}
+
+enum TicketStatus {
+  NEW         @map("nuevo")
+  ASSIGNED    @map("asignado")
+  IN_PROGRESS @map("en_progreso")
+  RESOLVED    @map("resuelto")
+  CLOSED      @map("cerrado")
+
+  @@map("ticket_status")
+}
+
+model Ticket {
+  id                 String         @id @default(uuid()) @db.Uuid
+  orgId              String         @map("org_id") @db.Uuid
+  buildingId         String         @map("building_id") @db.Uuid
+  unitId             String         @map("unit_id") @db.Uuid
+  createdByPersonId  String         @map("created_by_person_id") @db.Uuid
+  assignedToPersonId String?        @map("assigned_to_person_id") @db.Uuid
+  type               TicketType
+  priority           TicketPriority
+  status             TicketStatus   @default(NEW)
+  title              String
+  description        String
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  slaDueAt           DateTime?      @map("sla_due_at") @db.Timestamptz(3)
+  resolvedAt         DateTime?      @map("resolved_at") @db.Timestamptz(3)
+  closedAt           DateTime?      @map("closed_at") @db.Timestamptz(3)
+
+  unit       Unit    @relation(fields: [orgId, buildingId, unitId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
+  createdBy  Person  @relation("TicketCreatedBy", fields: [orgId, createdByPersonId], references: [orgId, id], onDelete: Restrict, onUpdate: Restrict)
+  assignedTo Person? @relation("TicketAssignedTo", fields: [orgId, assignedToPersonId], references: [orgId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  comments    TicketComment[]
+  attachments Attachment[]
+
+  @@unique([orgId, buildingId, unitId, id])
+  @@index([orgId, buildingId, status])
+  @@index([unitId, createdAt])
+  @@index([orgId, createdByPersonId])
+  @@index([orgId, assignedToPersonId])
+  @@index([orgId, status, slaDueAt])
+  @@map("tickets")
+}
+
+model TicketComment {
+  id             String   @id @default(uuid()) @db.Uuid
+  orgId          String   @map("org_id") @db.Uuid
+  buildingId     String   @map("building_id") @db.Uuid
+  unitId         String   @map("unit_id") @db.Uuid
+  ticketId       String   @map("ticket_id") @db.Uuid
+  authorPersonId String   @map("author_person_id") @db.Uuid
+  content        String
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  ticket Ticket @relation(fields: [orgId, buildingId, unitId, ticketId], references: [orgId, buildingId, unitId, id], onDelete: Restrict, onUpdate: Restrict)
+  author Person @relation(fields: [orgId, authorPersonId], references: [orgId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([ticketId, createdAt])
+  @@index([orgId, buildingId, unitId])
+  @@index([orgId, authorPersonId])
+  @@map("ticket_comments")
+}
+
+enum AttachmentKind {
+  PHOTO     @map("photo")
+  SIGNATURE @map("signature")
+  DOCUMENT  @map("document")
+
+  @@map("attachment_kind")
+}
+
+model Attachment {
+  id                 String         @id @default(uuid()) @db.Uuid
+  orgId              String         @map("org_id") @db.Uuid
+  buildingId         String         @map("building_id") @db.Uuid
+  unitId             String         @map("unit_id") @db.Uuid
+  ticketId           String?        @map("ticket_id") @db.Uuid
+  deliveryId         String?        @map("delivery_id") @db.Uuid
+  uploadedByPersonId String         @map("uploaded_by_person_id") @db.Uuid
+  kind               AttachmentKind
+  bucket             String
+  storagePath        String         @map("storage_path")
+  fileName           String         @map("file_name")
+  mimeType           String         @map("mime_type")
+  sizeBytes          Int            @map("size_bytes")
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  ticket     Ticket?   @relation(fields: [orgId, buildingId, unitId, ticketId], references: [orgId, buildingId, unitId, id], onDelete: Restrict, onUpdate: Restrict)
+  delivery   Delivery? @relation(fields: [orgId, buildingId, unitId, deliveryId], references: [orgId, buildingId, unitId, id], onDelete: Restrict, onUpdate: Restrict)
+  uploadedBy Person    @relation(fields: [orgId, uploadedByPersonId], references: [orgId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([bucket, storagePath])
+  @@index([orgId, buildingId, unitId])
+  @@index([ticketId])
+  @@index([deliveryId])
+  @@index([orgId, uploadedByPersonId])
+  @@map("attachments")
+}
+
+enum ActorKind {
+  USER   @map("user")
+  SYSTEM @map("system")
+
+  @@map("actor_kind")
+}
+
+model Event {
+  id            String    @id @default(uuid()) @db.Uuid
+  orgId         String    @map("org_id") @db.Uuid
+  buildingId    String?   @map("building_id") @db.Uuid
+  unitId        String?   @map("unit_id") @db.Uuid
+  actorPersonId String?   @map("actor_person_id") @db.Uuid
+  actorKind     ActorKind @map("actor_kind")
+  entityType    String    @map("entity_type")
+  entityId      String    @map("entity_id") @db.Uuid
+  action        String
+  payload       Json
+  occurredAt    DateTime  @default(now()) @map("occurred_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  building     Building?    @relation(fields: [orgId, buildingId], references: [orgId, id], onDelete: Restrict, onUpdate: Restrict)
+  unit         Unit?        @relation(fields: [orgId, buildingId, unitId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
+  actor        Person?      @relation(fields: [orgId, actorPersonId], references: [orgId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([orgId, occurredAt])
+  @@index([orgId, buildingId, occurredAt])
+  @@index([orgId, buildingId, unitId, occurredAt])
+  @@index([orgId, entityType, entityId, occurredAt])
+  @@index([orgId, actorPersonId, occurredAt])
+  @@map("events")
+}
+
+model Account {
+  id         String  @id @default(uuid()) @db.Uuid
+  orgId      String  @map("org_id") @db.Uuid
+  personId   String  @map("person_id") @db.Uuid
+  authUserId String  @unique @map("auth_user_id") @db.Uuid
+  isActive   Boolean @default(true) @map("is_active")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  person Person @relation(fields: [orgId, personId], references: [orgId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  roles AccountRole[]
+
+  @@unique([orgId, id])
+  @@unique([orgId, personId])
+  @@map("accounts")
+}
+
+model Role {
+  code        String  @id
+  name        String
+  description String?
+  isActive    Boolean @default(true) @map("is_active")
+
+  accounts AccountRole[]
+
+  @@map("roles")
+}
+
+model AccountRole {
+  orgId     String   @map("org_id") @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  roleCode  String   @map("role_code")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  account Account @relation(fields: [orgId, accountId], references: [orgId, id], onDelete: Restrict, onUpdate: Restrict)
+  role    Role    @relation(fields: [roleCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([orgId, accountId, roleCode])
+  @@index([roleCode])
+  @@map("account_roles")
+}
+
+model Tower {
+  id         String  @id @default(uuid()) @db.Uuid
+  orgId      String  @map("org_id") @db.Uuid
+  buildingId String  @map("building_id") @db.Uuid
+  name       String
+  isActive   Boolean @default(true) @map("is_active")
+
+  building Building @relation(fields: [orgId, buildingId], references: [orgId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  units Unit[]
+
+  @@unique([orgId, buildingId, id])
+  @@unique([buildingId, name])
+  @@map("towers")
+}

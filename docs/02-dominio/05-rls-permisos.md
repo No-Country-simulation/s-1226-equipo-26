@@ -1,95 +1,82 @@
 ---
 estado: borrador
-version: 0.1
-fecha: 2026-12-12
+version: 0.2
+fecha: 2026-12-15
 ---
 
 # RLS y matriz de permisos
 
-Dos capas, no una. Ninguna de las dos alcanza sola.
+Borrador de estrategia para ED-112; implementación y pruebas en ED-113. No representa políticas desplegadas.
 
-| Capa | Qué protege | Dónde vive |
-| --- | --- | --- |
-| Guarda de aplicación | Cada endpoint, con el rol y el edificio resueltos en el servidor | NestJS: guard + servicio |
-| RLS de Postgres | Acceso directo con la clave anon (Studio, Supabase client, Realtime) | SQL dentro de migraciones de Prisma |
+## 1. Identidad y claims
 
-**Límite conocido:** la API se conecta con el rol `postgres`, que **se saltea RLS**. Por lo tanto RLS no protege a la API. El aislamiento de la API lo hace el guard y los `WHERE` del repositorio. Escribir RLS y confiar en ella para la API es un agujero, no una defensa.
+`sub` identifica la cuenta en Supabase Auth y se vincula a `accounts.auth_user_id`. `role` conserva el rol PostgreSQL nativo (`authenticated`). Los claims personalizados son `org_id` y `app_roles` (lista de códigos de `roles` asignados en `account_roles`). No se coloca `building_id` en el JWT. Validar firma, emisor, audiencia y vencimiento; corroborar estado de cuenta, persona, rol y ámbito vigente en base. No confiar en metadatos editables por el usuario.
 
-## 1. Claims de sesión
+El TL informó que Supabase ya está levantado para Auth. El Compose actual solo contiene PostgreSQL, API y web; no se cambia por ahora. Falta verificar el hook real, la fuente de sus roles y que los identificadores coincidan con los de la base que usa Prisma. Un hook SQL cloud no consulta automáticamente la base local de Docker. Si se usa Realtime cloud, requiere que las filas estén en esa base publicada; la base local no se replica por defecto.
 
-| Claim | Origen | Uso |
-| --- | --- | --- |
-| `sub` | Supabase Auth | Identifica la cuenta |
-| `email` | Supabase Auth | Identifica la persona |
-| `role` | Supabase Auth (`authenticated`) | Rol de Postgres, no rol de negocio |
+## 2. Ámbitos
 
-Rol de negocio y edificio activo **no** viajan en el JWT: se resuelven en el servidor desde `people`, `unit_memberships` y `staff`, y se cachean por petición.
+- Admin: todos los edificios de su organización; nunca otra organización.
+- Portería: rol asignado, cuenta/persona/staff activos y turno vigente en el edificio (`starts_at <= now() < ends_at`). La política consulta los turnos, no claims de edificio.
+- Residente: rol asignado y membresía vigente de la unidad. Nunca otra unidad sin membresía.
+- Sistema: operaciones internas con permisos mínimos y actor explícito.
 
-> Decisión pendiente: `ED-113` pide claims `org_id`/`role` en el token. Con Prisma y una sola conexión, agregar claims personalizados requiere un auth hook de Supabase y no reemplaza la resolución en el servidor. Propuesta: no usar claims de negocio; resolver en la API y mantener el JWT solo como prueba de identidad.
+## 3. Matriz de operaciones propuesta
 
-## 2. Matriz rol × tabla × operación
+C crear, R leer, U actualizar, D desactivar; — denegado. Ámbitos anteriores obligatorios. No se autoriza borrado físico de entidades históricas. Operaciones de administración de credenciales/roles son privilegiadas y no forman parte del CRUD genérico. La matriz requiere aprobación; en Realtime portería solo recibe eventos operativos necesarios, no toda la auditoría.
 
-`C` crear, `R` leer, `U` actualizar, `D` desactivar (nunca borrado físico). `—` denegado. Todas las lecturas están además limitadas al edificio del actor.
-
-| Tabla | admin | portería | residente |
+| Tabla | Admin | Portería | Residente |
 | --- | --- | --- | --- |
-| `organizations` | R | — | — |
-| `buildings` | CRU | R (solo el suyo) | R (solo el suyo) |
-| `units` | CRUD | R | R (solo las suyas) |
-| `people` | CRUD | R (nombre del visitante esperado) | R (su propio registro) |
-| `unit_memberships` | CRUD | R | R (las de su unidad) |
-| `staff` | CRUD | R (compañeros del edificio) | — |
-| `shifts` | CRUD | R (los propios) | — |
-| `visits` | CRUD | R (del día y del edificio) | CRU (solo de sus unidades) |
-| `qr_passes` | R | R | R (los de sus visitas) |
-| `access_events` | R | CR (ingreso y egreso) | R (los de su unidad) |
-| `events` | R | — | — |
-| `deliveries` (S2) | R | CRU (alta y retiro) | R (los de su unidad) |
-| `spaces` (S2) | CRUD | R | R |
-| `reservations` (S2) | CRU | R | CRU (las propias) |
-| `tickets` (S2) | CRU | — | CR (los de sus unidades) |
-| `ticket_comments` (S2) | CR | — | CR (en sus tickets) |
+| organizations | R | — | — |
+| buildings | CRU | R | R |
+| towers | CRUD | R | R (ámbito propio) |
+| units | CRUD | R | R (propias) |
+| people | CRUD | R (datos mínimos necesarios) | R (propio) |
+| accounts, account_roles | R / gestión privilegiada | R (propia, mediante API) | R (propia, mediante API) |
+| roles | R | R (roles propios, mediante API) | R (roles propios, mediante API) |
+| unit_memberships | CRUD | R (ámbito y datos mínimos) | R (propias unidades) |
+| staff | CRUD | R (edificio autorizado) | — |
+| shifts | CRUD | R (propios) | — |
+| visits | CRUD | R (del día y edificio autorizado) | CRU (propias unidades) |
+| qr_passes | R (sin secretos) | R (sin secretos; validación por API) | R (propias visitas, sin hashes) |
+| access_events | R | CR (cierre mediante API) | R (propias unidades) |
+| events | R | R (solo eventos operativos autorizados) | — |
+| deliveries | R | CRU | R (propias unidades) |
+| spaces | CRUD | R | R |
+| reservations | CRU | R | CRU (propias) |
+| tickets | CRU | — | CR (propias unidades) |
+| ticket_comments | CR | — | CR (tickets autorizados) |
+| attachments | R (según recurso) | CR (entregas autorizadas) | CR (tickets autorizados) |
 
-## 3. Reglas de la matriz que se van a romper si nadie las mira
+La lectura de una fila no implica autorización para ver todas sus columnas: exponer DTOs/proyecciones mínimas, proteger hashes y datos personales. Las escrituras pasan por API; clientes directos no reciben permisos de escritura por defecto. Las operaciones sobre cuentas y roles requieren autorización específica. El sistema emite eventos en la transacción de dominio, no mediante inserciones arbitrarias del frontend.
 
-- **Administración no escribe accesos.** Un admin que puede "corregir" un acceso abre la puerta a un historial que miente. Si hay que corregir, se emite un evento compensatorio (RN-20).
-- **Portería no ve datos personales completos.** Solo el nombre del visitante esperado y la unidad. No necesita el documento ni el teléfono del residente.
-- **Residente no ve otras unidades del mismo edificio.** El aislamiento es por edificio *y* por unidad, no solo por edificio.
-- **Nadie borra `events`.** Ni el admin.
+## 4. Aplicación y base
 
-## 4. Política RLS de referencia
+Separar `DIRECT_URL` de migraciones y `DATABASE_URL` de aplicación; rol de aplicación no propietario, sin superusuario ni BYPASSRLS, con permisos mínimos. Habilitar y forzar RLS en tablas protegidas. FORCE no afecta superusuarios ni BYPASSRLS. Definir políticas por operación con USING y WITH CHECK según corresponda. El rol postgres actual del Compose omite RLS: no afirmar aislamiento de la API hasta cambiarlo y verificarlo.
 
-Forma esperada, escrita dentro de una migración de Prisma:
+Para Prisma, establecer el contexto de identidad validado por el backend dentro de la misma transacción de la operación (contexto local a la transacción; nunca parámetros confiados al cliente). Evitar fuga de contexto entre conexiones del pool. Ausencia de contexto válido implica denegación. Definir roles y permisos de bootstrap/seed por separado.
 
-```sql
-ALTER TABLE units ENABLE ROW LEVEL SECURITY;
+Funciones `SECURITY DEFINER` para consultar permisos y turnos: esquema privado, nombres calificados, search_path seguro, permisos de ejecución mínimos y dueño dedicado con acceso controlado a tablas de autorización. Evitar recursión de políticas y probar interacción con FORCE RLS; SECURITY DEFINER no evade RLS automáticamente. No exponer funciones que permitan elegir identidad arbitraria.
 
-CREATE POLICY units_by_building ON units
-  FOR SELECT TO authenticated
-  USING (
-    building_id IN (
-      SELECT b.id FROM buildings b
-      JOIN staff s ON s.building_id = b.id
-      WHERE s.person_id = (SELECT id FROM people WHERE auth_user_id = auth.uid())
-    )
-  );
-```
+## 5. Auditoría y Realtime
 
-Detalles operativos que el SQL de arriba no cubre y hay que decidir al implementar `ED-112`:
+`events`: trigger contra UPDATE/DELETE y TRUNCATE, revocar dichos privilegios a roles no privilegiados y permitir inserción solo al emisor autorizado. Asegurar que la publicación `supabase_realtime` exista y contenga la tabla de forma reproducible. Portería solo puede recibir eventos operativos de edificio con turno vigente; filtrar por tipos/acciones permitidos, sin datos sensibles en payload. Verificar acceso tras finalización de turno, roles revocados y comportamiento real del servicio Realtime. Revisar acceso a `access_events` para el panel de portería (ED-110). Storage requiere políticas propias y URLs firmadas.
 
-1. Un residente no está en `staff`: necesita otra rama de la política que llegue por `unit_memberships`.
-2. `auth.uid()` requiere que `people.auth_user_id` esté poblado; las personas sin usuario quedan fuera por diseño (RN-07).
-3. Las políticas son `FOR SELECT`. Las escrituras de la API pasan por el rol `postgres` y no las usan; escribirlas igual para `INSERT`/`UPDATE` solo tiene sentido si algún cliente habla directo con Supabase.
-4. Realtime requiere política de `SELECT` sobre `access_events` para el panel de portería (`ED-110`).
+## 6. Pruebas de aceptación
 
-## 5. Pruebas que verifican esta matriz
-
-| Caso | Verifica |
+| Caso | Resultado esperado |
 | --- | --- |
-| TC-AUTH-05 | Endpoint sin token: `401` |
-| TC-RBAC-01 | Residente crea unidad: `403`, no se crea nada |
-| TC-RBAC-02 | Residente abre ruta de admin por URL: redirige o deniega |
-| TC-MT-01 a TC-MT-04 | Aislamiento entre edificios A y B, incluido el buscador global |
-| `ED-411` | La misma batería sobre el build final |
+| TC-AUTH-05 | 401 sin token |
+| TC-RBAC-01 | 403 si residente intenta crear unidad |
+| TC-RBAC-02 | Ruta de admin denegada a rol no habilitado |
+| Admin A → Andes y B (misma org) | Acceso permitido según operación |
+| Admin A → organización C | 403/404 por API; sin filas por RLS |
+| Portería Andes → B (misma org) | Denegado sin turno vigente en B |
+| Portería cambia de turno | Ámbito cambia sin esperar refresh del token |
+| Residente → otra unidad | Denegado |
+| Persona/cuenta/rol desactivado | Acceso denegado aunque JWT siga vigente |
+| Consulta sin contexto autenticado | Sin datos protegidos |
+| UPDATE/DELETE/TRUNCATE events | Rechazados |
+| Realtime | No entrega eventos fuera de ámbito autorizado |
 
-Estos casos viven en `qa/test-cases/`. Esta tabla es el índice, no la prueba.
+Relacionar casos con TC-MT-01 a 04 y ED-411 junto con QA. Probar mediante API y consultas directas con roles sin BYPASSRLS, no únicamente como postgres. Seed A/Andes 60, B pequeño en A, C pequeño en otra organización.
