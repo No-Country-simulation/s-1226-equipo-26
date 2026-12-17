@@ -30,7 +30,7 @@
 ## 4. Objetivo y criterio de éxito
 
 - **Qué cambia para el usuario:** la autorización deja de viajar por WhatsApp; el visitante llega con un pase que portería comprueba en segundos, y el residente conserva el control (ventana, revocación).
-- **Criterio de éxito (medible):** los casos TC-QR-01 a TC-QR-06 de `qa/test-cases/` pasan; todo rechazo de esa lista responde con motivo legible en menos de 1 s; dos escaneos simultáneos del mismo pase producen exactamente un consumo.
+- **Criterio de éxito (medible):** los casos TC-QR-01 a TC-QR-08 de `qa/test-cases/` pasan; todo rechazo de esa lista responde con motivo legible en menos de 1 s; dos escaneos simultáneos del mismo pase producen exactamente un consumo.
 - **Cómo sabremos que falló:** portería vuelve a llamar al residente para confirmar visitas ya autorizadas; aparecen rechazos sin motivo o pases que validan fuera de su ventana, edificio o unidad.
 
 ## 5. Historias priorizadas
@@ -53,7 +53,7 @@
 ### P1 · El pase vale solo en su ventana y en su lugar
 
 - **Actor · valor:** Portería · el rechazo dice por qué, en el momento.
-- **Escenarios** (TC-QR-01, TC-QR-03, TC-QR-04, TC-QR-06):
+- **Escenarios** (TC-QR-01, TC-QR-03, TC-QR-04, TC-QR-06, TC-QR-07):
   - Dado un pase vencido · Cuando se presenta · Entonces se rechaza con mensaje claro.
   - Dado un pase antes del inicio de su ventana · Cuando se presenta · Entonces se rechaza.
   - Dado un pase con un carácter alterado · Cuando se presenta · Entonces se rechaza como manipulado, sin revelar información del pase.
@@ -70,7 +70,7 @@
 ### P1 · Revocar el pase o la visita
 
 - **Actor · valor:** Residente · cortar una autorización comprometida sin depender de nadie.
-- **Escenarios** (TC-QR-07, pendiente de alta en `qa/test-cases/`):
+- **Escenarios** (TC-QR-08, PR #39):
   - Dado un pase vigente · Cuando el residente lo revoca · Entonces el pase deja de validar aunque esté dentro de su ventana, y la revocación queda en la bitácora.
   - Dado una visita programada con pases pendientes · Cuando el residente o administración la cancela · Entonces todos sus pases emitidos quedan revocados en el mismo acto, cada uno con su evento.
   - Dado una revocación y una presentación simultáneas sobre el mismo pase · Cuando una de las dos gana · Entonces la otra falla con el motivo correspondiente; nunca quedan ambas aplicadas.
@@ -114,4 +114,5 @@
 
 | Fecha | Requisito | Antes → después | Motivo | Commit |
 | --- | --- | --- | --- | --- |
-| 2026-12-16 | R-ACC-01 a R-ACC-10 | — → borrador inicial | Primer borrador del área de accesos, derivado de ED-115 (#25), RF-08/09/10/13 y las decisiones de arquitectura del 16-12 | — |
+| 2026-12-16 | R-ACC-01 a R-ACC-10 | — → borrador inicial | Primer borrador del área de accesos, derivado de ED-115 (#25), RF-08/09/10/13 y las decisiones de arquitectura del 16-12 | a94168e |
+| 2026-12-17 | Criterio de éxito, P1-3, P1-5 | TC-QR-01..06 → TC-QR-01..08 | Alineación con TC-QR-07 (otra unidad) y TC-QR-08 (revocado) agregados por QA en PR #39 | — |
