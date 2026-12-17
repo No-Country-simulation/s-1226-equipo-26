@@ -9,13 +9,19 @@ import { assertLocalDatabase } from '../src/config/local-database.js';
 // CONFIGURACIÓN DE PRISMA
 // ==========================================
 
-const databaseUrl = process.env.DATABASE_URL;
+
+const databaseUrl = process.env.DIRECT_URL;
 
 assertLocalDatabase(databaseUrl);
+
+if (!databaseUrl) {
+  throw new Error('DIRECT_URL no configurada');
+}
 
 const adapter = new PrismaPg({
   connectionString: databaseUrl,
 });
+
 
 const prisma = new PrismaClient({ adapter });
 
