@@ -21,6 +21,8 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    { name: 'admin-desktop', use: { ...devices['Desktop Chrome'] } },
+    { name: 'porteria-tablet', use: { ...devices['Galaxy Tab S4'] } },
+    { name: 'residente-mobile', use: { ...devices['Pixel 7'] } },
   ],
 });

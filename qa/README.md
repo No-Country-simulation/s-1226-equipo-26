@@ -25,10 +25,10 @@ npm run report                     # abre el reporte HTML de Playwright
 npm run api                        # colección Postman contra la API (entorno compose)
 ```
 
-| Comando       | Qué prueba                                | Reporte que genera                                     |
-| ------------- | ----------------------------------------- | ------------------------------------------------------ |
-| `npm test`    | Web, con Playwright (Chromium)            | `playwright-report/` (HTML) y `test-results/junit.xml` |
-| `npm run api` | API, con Newman y la colección de Postman | `test-results/postman-junit.xml`                       |
+| Comando       | Qué prueba                                     | Reporte que genera                                     |
+| ------------- | ---------------------------------------------- | ------------------------------------------------------ |
+| `npm test`    | Web, con Playwright en desktop, tablet y mobil | `playwright-report/` (HTML) y `test-results/junit.xml` |
+| `npm run api` | API, con Newman y la colección de Postman      | `test-results/postman-junit.xml`                       |
 
 - Para probar otra web: `WEB_URL=https://... npm test`.
 - Los reportes se generan en cada ejecución y no se versionan (están en `.gitignore`).
