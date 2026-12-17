@@ -50,17 +50,33 @@ backend/
 └── .env.example               Plantilla de variables
 ```
 
+
 ## Variables de entorno
 
-| Variable | Requerida | Local | Para qué |
-| --- | --- | --- | --- |
-| `DATABASE_URL` | Sí | `postgresql://postgres:postgres@localhost:54322/postgres` (en el compose se pisa con el host `host.docker.internal`) | Conexión de la app. En deploy: pooler de Supabase, puerto 6543 |
-| `DIRECT_URL` | No | Igual que `DATABASE_URL` | Migraciones. En deploy: conexión directa, puerto 5432 |
-| `SUPABASE_URL` | Sí | `http://localhost:54321` (Supabase CLI; en el compose se pisa con `host.docker.internal`) | Auth y Storage |
-| `SUPABASE_SERVICE_ROLE_KEY` | Sí | Clave local: copiarla de `npx supabase status` | Cliente de servidor. Es secreta: solo backend |
-| `PORT` | No | `3001` | Puerto de la API |
+| Variable | Finalidad |
+| --- | --- |
+| DATABASE_URL | Conexión restringida de la API mediante ediflow_app |
+| DIRECT_URL | Conexión administrativa para migraciones y seed |
+| EDIFLOW_APP_DB_PASSWORD | Contraseña local del rol restringido y pruebas |
+| SUPABASE_URL | URL del servicio Supabase |
+| SUPABASE_JWT_ISSUER | Emisor esperado de los JWT |
+| SUPABASE_SERVICE_ROLE_KEY | Clave privada del cliente de servidor |
+| PORT | Puerto de la API, por defecto 3001 |
+| SEED_AUTH_* | Identificadores Auth de los usuarios de prueba |
 
-Si falta una variable requerida, la API no arranca y el error dice cuál falta.
+La API rechaza el inicio si su conexión principal
+no utiliza ediflow_app con RLS activo.
+
+DIRECT_URL no debe utilizarse en servicios de dominio.
+
+La clave service_role de Supabase tampoco debe
+utilizarse para evitar las políticas de aislamiento.
+
+Para la primera instalación, seguir el README
+principal del repositorio.
+
+Las credenciales reales nunca se versionan.
+
 
 ## Scripts
 
@@ -112,6 +128,100 @@ El código se organiza en carpetas globales por capa. La "vista" de una API es l
 5. Tests junto a cada archivo: `buildings.service.spec.ts` y `buildings.controller.spec.ts`.
 
 Para Auth o Storage, inyectar el cliente con `@Inject(SUPABASE_CLIENT)` (de `config/supabase.provider.ts`).
+
+
+## Autenticación, RBAC y acceso a datos
+
+### Protección de endpoints
+
+AuthGuard y RolesGuard son globales.
+
+Los endpoints protegidos deben declarar sus roles
+mediante @Roles().
+
+Las rutas sin roles declarados se deniegan por defecto.
+
+@Public() se reserva para rutas expresamente públicas,
+como GET /health.
+
+La identidad se obtiene mediante @CurrentUser().
+
+No aceptar orgId, accountId, personId ni roles del body
+como prueba de identidad o autorización.
+
+### Consultas mediante RLS
+
+Los servicios de dominio deben utilizar
+RlsContextService para ejecutar operaciones autenticadas.
+
+Todas las consultas de una operación deben utilizar
+el cliente tx recibido dentro de la transacción.
+
+Ejemplo:
+
+```typescript
+return this.rls.run(user, async (tx) => {
+  return tx.building.findMany({
+    where: {
+      orgId: user.orgId,
+      isActive: true,
+    },
+  });
+});
+```
+
+No utilizar PrismaService directamente para consultar
+recursos protegidos fuera del contexto RLS.
+
+El contexto se establece localmente en la transacción
+y se elimina al finalizarla.
+
+### Auditoría administrativa
+
+Las operaciones administrativas deben registrar
+su evento mediante AuditService.emit(tx, input)
+dentro de la misma transacción del cambio.
+
+El emisor valida identidad, actor, organización,
+recurso y acción.
+
+Si la auditoría falla, debe revertirse la operación.
+
+Actualmente están habilitadas las acciones created
+y updated para:
+
+- building
+- unit
+- person
+- unit_membership
+- staff
+- shift
+
+Los eventos operativos y de sistema requieren
+mecanismos específicos de autorización.
+
+### Datos sensibles
+
+Las tablas qr_passes y deliveries tienen permisos
+limitados por columna.
+
+No utilizar SELECT * ni consultas Prisma que soliciten
+columnas secretas de estas tablas.
+
+Utilizar proyecciones explícitas con select.
+
+Los hashes, nonce y códigos de retiro no deben formar
+parte de los DTOs enviados al frontend.
+
+### Límites actuales
+
+Las operaciones de consumo de QR, check-in, check-out,
+auditoría operativa, Realtime y Storage requieren
+integración específica con los módulos responsables.
+
+No resolver permisos faltantes mediante conexiones
+privilegiadas ni deshabilitando RLS.
+
 
 ## Problemas frecuentes
 

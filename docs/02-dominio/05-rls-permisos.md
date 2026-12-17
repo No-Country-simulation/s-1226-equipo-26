@@ -1,8 +1,11 @@
 ---
-estado: borrador
-version: 0.2
-fecha: 2026-12-15
+estado: revisión
+version: 0.3
+fecha: 2026-12-17
 ---
+Implementación de ED-113 verificada en el entorno local.
+Pendiente de revisión técnica, integración con los módulos
+de dominio, aprobación de QA y merge hacia dev.
 
 # RLS y matriz de permisos
 
@@ -80,3 +83,33 @@ Funciones `SECURITY DEFINER` para consultar permisos y turnos: esquema privado, 
 | Realtime | No entrega eventos fuera de ámbito autorizado |
 
 Relacionar casos con TC-MT-01 a 04 y ED-411 junto con QA. Probar mediante API y consultas directas con roles sin BYPASSRLS, no únicamente como postgres. Seed A/Andes 60, B pequeño en A, C pequeño en otra organización.
+
+
+## Resultados de implementación ED-113
+
+Verificaciones locales al 17/12/2026:
+
+- 18 migraciones aplicadas.
+- 21 tablas del dominio con RLS.
+- 106 escenarios SQL de escritura y auditoría aprobados.
+- 66 pruebas unitarias aprobadas.
+- 40 pruebas de integración y E2E aprobadas.
+- Pruebas HTTP manuales con JWT reales aprobadas.
+- Verificación de turnos vigentes y revocación de permisos.
+- Lint sin errores ni advertencias.
+- Build correcto.
+- Sin diferencias de esquema detectadas por Prisma.
+
+Estos resultados corresponden a pruebas de desarrollo
+y no constituyen todavía una aprobación formal de QA.
+
+## Pendientes de integración
+
+- Validar los criterios HTTP sobre endpoints CRUD reales.
+- Integrar consumo de QR y registro de accesos.
+- Extender la auditoría a operaciones de otros módulos.
+- Verificar aislamiento mediante Realtime y Storage.
+- Separar credenciales administrativas del proceso
+  de la API antes del despliegue productivo.
+- Validar una instalación limpia en otro entorno.
+- Obtener revisión del TL y aprobación de QA.
