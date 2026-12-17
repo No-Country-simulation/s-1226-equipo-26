@@ -1,0 +1,58 @@
+# Entorno local de EdiFlow: API y web.
+# La base, Auth, Realtime y Storage los levanta el Supabase CLI (`supabase start`),
+# fuera de este compose. `npm run up` ejecuta los dos (ver README.md).
+# Requiere Docker Compose 2.24 o superior.
+name: ediflow
+
+services:
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      PORT: 3001
+      # Supabase CLI corre en el host: desde el contenedor se llega vía host.docker.internal.
+      DATABASE_URL: postgresql://postgres:postgres@host.docker.internal:54322/postgres
+      DIRECT_URL: postgresql://postgres:postgres@host.docker.internal:54322/postgres
+      SUPABASE_URL: http://host.docker.internal:54321
+      # Hot reload con bind mounts en Windows/macOS: los eventos de archivos no siempre llegan.
+      TSC_WATCHFILE: DynamicPriorityPolling
+      TSC_WATCHDIRECTORY: DynamicPriorityPolling
+    ports:
+      - "127.0.0.1:3001:3001"
+    volumes:
+      - ./backend:/app
+      # Volumen anónimo: `npm run up` lo recrea desde la imagen, así las dependencias
+      # nuevas que trae un pull quedan instaladas.
+      - /app/node_modules
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    env_file:
+      - path: ./frontend/.env.local
+        required: false
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:3001
+      WATCHPACK_POLLING: "true"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - /app/.next
+    depends_on:
+      api:
+        condition: service_started

@@ -1,0 +1,23 @@
+# Dependencias y builds
+node_modules/
+dist/
+.next/
+coverage/
+
+# Variables de entorno (las plantillas .env.example sí se commitean)
+.env
+.env.*
+!.env.example
+
+# Sistema y editores
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.log
+
+# Agentes de IA: skills y reglas personalizadas
+.agents/
+AGENTS.md
+output/

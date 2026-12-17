@@ -1,0 +1,421 @@
+import type { OpenAPIObject } from '@nestjs/swagger';
+
+// ED-112: borrador de contrato S1; no registra rutas HTTP.
+// Revisar con responsables de ED-106/113/114/115/116/117 y frontend.
+// camelCase en JSON, fechas ISO 8601, estados del dominio en español.
+// orgId y actor se obtienen del contexto autenticado, nunca del body.
+type Schemas = NonNullable<NonNullable<OpenAPIObject['components']>['schemas']>;
+type Paths = OpenAPIObject['paths'];
+type Operation = NonNullable<NonNullable<Paths[string]>['get']>;
+type Query = 'page' | 'pageSize' | 'q' | 'buildingId' | 'unitId';
+
+type Options = {
+  code: number;
+  response: string;
+  roles: string;
+  body?: string;
+  query?: Query[];
+  extraErrors?: number[];
+  notes?: string;
+};
+
+const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+const schemaFor = (name: string) => name.endsWith('[]')
+  ? { type: 'array' as const, items: ref(name.slice(0, -2)) }
+  : ref(name);
+
+function operation(path: string, operationId: string, tag: string,
+  summary: string, options: Options): Operation {
+  const parameters: NonNullable<Operation['parameters']> = [];
+  for (const match of path.matchAll(/\{([^}]+)\}/g)) {
+    parameters.push({ name: match[1], in: 'path', required: true,
+      schema: { type: 'string', format: 'uuid' } });
+  }
+  for (const name of options.query ?? []) {
+    const schema = name === 'page' || name === 'pageSize'
+      ? { type: 'integer' as const, minimum: 1, ...(name === 'pageSize' ? { maximum: 100 } : {}) }
+      : { type: 'string' as const, ...(name.endsWith('Id') ? { format: 'uuid' } : {}) };
+    parameters.push({ name, in: 'query', required: false, schema });
+  }
+  const responses: Operation['responses'] = {
+    [options.code]: { description: 'Operación exitosa',
+      content: { 'application/json': { schema: schemaFor(options.response) } } },
+  };
+  const errors: Record<number, string> = {
+    400: 'Solicitud inválida', 401: 'Sin autenticación válida',
+    403: 'Sin autorización', 404: 'Recurso no encontrado o no accesible',
+    409: 'Conflicto de estado o integridad',
+  };
+  for (const code of [400, 401, 403, 404, ...(options.extraErrors ?? [])]) {
+    responses[code] = { description: errors[code],
+      content: { 'application/json': { schema: ref('ApiError') } } };
+  }
+  return {
+    operationId, tags: [tag], summary,
+    description: `BORRADOR — Roles previstos: ${options.roles}. ${options.notes ?? ''}`,
+    security: [{ bearer: [] }], parameters, responses,
+    ...(options.body ? { requestBody: { required: options.body !== 'SessionRequest',
+      content: { 'application/json': { schema: ref(options.body) } } } } : {}),
+  };
+}
+
+const schemas: Schemas = {
+  ApiError: { type: 'object', required: ["statusCode", "message"], properties: {
+    statusCode: {"type": "integer"},
+    message: {"oneOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]},
+    code: {"type": "string"},
+    usedAt: {"type": "string", "format": "date-time"},
+    validatedByStaffId: {"type": "string", "format": "uuid"},
+  } },
+  SessionRequest: { type: 'object', properties: {
+    buildingId: {"type": "string", "format": "uuid"},
+  } },
+  Session: { type: 'object', required: ["accountId", "personId", "orgId", "appRoles", "buildingIds", "activeBuildingId"], properties: {
+    accountId: {"type": "string", "format": "uuid"},
+    personId: {"type": "string", "format": "uuid"},
+    orgId: {"type": "string", "format": "uuid"},
+    appRoles: {"type": "array", "items": {"type": "string", "enum": ["admin", "porter", "resident"]}},
+    buildingIds: {"type": "array", "items": {"type": "string", "format": "uuid"}},
+    activeBuildingId: {"type": "string", "format": "uuid", "nullable": true},
+  } },
+  Tower: { type: 'object', required: ["id", "buildingId", "name", "isActive"], properties: {
+    id: {"type": "string", "format": "uuid"},
+    buildingId: {"type": "string", "format": "uuid"},
+    name: {"type": "string", "minLength": 1},
+    isActive: {"type": "boolean"},
+  } },
+  TowerCreate: { type: 'object', required: ["name"], properties: {
+    name: {"type": "string", "minLength": 1},
+  } },
+  Building: { type: 'object', required: ["id", "orgId", "name", "address", "isActive"], properties: {
+    id: {"type": "string", "format": "uuid"},
+    orgId: {"type": "string", "format": "uuid"},
+    name: {"type": "string", "minLength": 1},
+    address: {"type": "string", "minLength": 1},
+    isActive: {"type": "boolean"},
+  } },
+  BuildingCreate: { type: 'object', required: ["name", "address"], properties: {
+    name: {"type": "string", "minLength": 1},
+    address: {"type": "string", "minLength": 1},
+    towers: {"type": "array", "items": {"type": "string", "minLength": 1}},
+  } },
+  BuildingUpdate: { type: 'object', properties: {
+    name: {"type": "string", "minLength": 1},
+    address: {"type": "string", "minLength": 1},
+    isActive: {"type": "boolean"},
+  } },
+  Unit: { type: 'object', required: ["id", "orgId", "buildingId", "towerId", "code", "isActive"], properties: {
+    id: {"type": "string", "format": "uuid"},
+    orgId: {"type": "string", "format": "uuid"},
+    buildingId: {"type": "string", "format": "uuid"},
+    towerId: {"type": "string", "format": "uuid", "nullable": true},
+    code: {"type": "string", "minLength": 1},
+    isActive: {"type": "boolean"},
+  } },
+  UnitCreate: { type: 'object', required: ["buildingId", "code"], properties: {
+    buildingId: {"type": "string", "format": "uuid"},
+    towerId: {"type": "string", "format": "uuid", "nullable": true},
+    code: {"type": "string", "minLength": 1},
+  } },
+  UnitUpdate: { type: 'object', properties: {
+    towerId: {"type": "string", "format": "uuid", "nullable": true},
+    code: {"type": "string", "minLength": 1},
+    isActive: {"type": "boolean"},
+  } },
+  Person: { type: 'object', required: ["id", "orgId", "fullName", "email", "phone", "isActive"], properties: {
+    id: {"type": "string", "format": "uuid"},
+    orgId: {"type": "string", "format": "uuid"},
+    fullName: {"type": "string", "minLength": 1},
+    email: {"type": "string", "format": "email", "nullable": true},
+    phone: {"type": "string", "nullable": true},
+    isActive: {"type": "boolean"},
+  } },
+  PersonCreate: { type: 'object', required: ["fullName"], properties: {
+    fullName: {"type": "string", "minLength": 1},
+    email: {"type": "string", "format": "email", "nullable": true},
+    phone: {"type": "string", "nullable": true},
+    authUserId: {"type": "string", "format": "uuid"},
+  } },
+  PersonUpdate: { type: 'object', properties: {
+    fullName: {"type": "string", "minLength": 1},
+    email: {"type": "string", "format": "email", "nullable": true},
+    phone: {"type": "string", "nullable": true},
+    isActive: {"type": "boolean"},
+  } },
+  Membership: { type: 'object', required: ["id", "orgId", "buildingId", "unitId", "personId", "role", "validFrom", "validTo"], properties: {
+    id: {"type": "string", "format": "uuid"},
+    orgId: {"type": "string", "format": "uuid"},
+    buildingId: {"type": "string", "format": "uuid"},
+    unitId: {"type": "string", "format": "uuid"},
+    personId: {"type": "string", "format": "uuid"},
+    role: {"type": "string", "enum": ["owner", "tenant"]},
+    validFrom: {"type": "string", "format": "date"},
+    validTo: {"type": "string", "format": "date", "nullable": true},
+  } },
+  MembershipCreate: { type: 'object', required: ["personId", "role", "validFrom"], properties: {
+    personId: {"type": "string", "format": "uuid"},
+    role: {"type": "string", "enum": ["owner", "tenant"]},
+    validFrom: {"type": "string", "format": "date"},
+    validTo: {"type": "string", "format": "date", "nullable": true},
+  } },
+  MembershipClose: { type: 'object', required: ["validTo"], properties: {
+    validTo: {"type": "string", "format": "date"},
+  } },
+  Staff: { type: 'object', required: ["id", "orgId", "buildingId", "personId", "position", "isActive"], properties: {
+    id: {"type": "string", "format": "uuid"},
+    orgId: {"type": "string", "format": "uuid"},
+    buildingId: {"type": "string", "format": "uuid"},
+    personId: {"type": "string", "format": "uuid"},
+    position: {"type": "string", "minLength": 1},
+    isActive: {"type": "boolean"},
+  } },
+  StaffCreate: { type: 'object', required: ["buildingId", "personId", "position"], properties: {
+    buildingId: {"type": "string", "format": "uuid"},
+    personId: {"type": "string", "format": "uuid"},
+    position: {"type": "string", "minLength": 1},
+  } },
+  StaffUpdate: { type: 'object', properties: {
+    position: {"type": "string", "minLength": 1},
+    isActive: {"type": "boolean"},
+  } },
+  Shift: { type: 'object', required: ["id", "orgId", "buildingId", "staffId", "startsAt", "endsAt"], properties: {
+    id: {"type": "string", "format": "uuid"},
+    orgId: {"type": "string", "format": "uuid"},
+    buildingId: {"type": "string", "format": "uuid"},
+    staffId: {"type": "string", "format": "uuid"},
+    startsAt: {"type": "string", "format": "date-time"},
+    endsAt: {"type": "string", "format": "date-time"},
+  } },
+  ShiftCreate: { type: 'object', required: ["startsAt", "endsAt"], properties: {
+    startsAt: {"type": "string", "format": "date-time"},
+    endsAt: {"type": "string", "format": "date-time"},
+  } },
+  ShiftUpdate: { type: 'object', properties: {
+    startsAt: {"type": "string", "format": "date-time"},
+    endsAt: {"type": "string", "format": "date-time"},
+  } },
+  Visit: { type: 'object', required: ["id", "orgId", "buildingId", "unitId", "authorizedByPersonId", "visitorName", "reason", "validFrom", "validTo", "recurrence", "status"], properties: {
+    id: {"type": "string", "format": "uuid"},
+    orgId: {"type": "string", "format": "uuid"},
+    buildingId: {"type": "string", "format": "uuid"},
+    unitId: {"type": "string", "format": "uuid"},
+    authorizedByPersonId: {"type": "string", "format": "uuid"},
+    visitorName: {"type": "string", "minLength": 1},
+    reason: {"type": "string", "minLength": 1},
+    validFrom: {"type": "string", "format": "date-time"},
+    validTo: {"type": "string", "format": "date-time"},
+    recurrence: {"type": "object", "nullable": true, "additionalProperties": true},
+    status: {"type": "string", "enum": ["programada", "en_curso", "finalizada", "vencida", "cancelada"]},
+  } },
+  VisitCreate: { type: 'object', required: ["unitId", "visitorName", "reason", "validFrom", "validTo"], properties: {
+    unitId: {"type": "string", "format": "uuid"},
+    visitorName: {"type": "string", "minLength": 1},
+    reason: {"type": "string", "minLength": 1},
+    validFrom: {"type": "string", "format": "date-time"},
+    validTo: {"type": "string", "format": "date-time"},
+    recurrence: {"type": "object", "additionalProperties": true, "description": "Forma de recurrencia pendiente de acuerdo con ED-115."},
+  } },
+  Pass: { type: 'object', required: ["id", "orgId", "buildingId", "unitId", "visitId", "validFrom", "validTo", "usedAt", "status"], properties: {
+    id: {"type": "string", "format": "uuid"},
+    orgId: {"type": "string", "format": "uuid"},
+    buildingId: {"type": "string", "format": "uuid"},
+    unitId: {"type": "string", "format": "uuid"},
+    visitId: {"type": "string", "format": "uuid"},
+    validFrom: {"type": "string", "format": "date-time"},
+    validTo: {"type": "string", "format": "date-time"},
+    usedAt: {"type": "string", "format": "date-time", "nullable": true},
+    status: {"type": "string", "enum": ["emitido", "usado", "vencido", "revocado"]},
+  } },
+  PassIssue: { type: 'object', required: ["validFrom", "validTo"], properties: {
+    validFrom: {"type": "string", "format": "date-time"},
+    validTo: {"type": "string", "format": "date-time"},
+  } },
+  PassPresentation: { type: 'object', required: ["pass", "qrToken", "manualCode"], properties: {
+    pass: {"$ref": "#/components/schemas/Pass"},
+    qrToken: {"type": "string", "description": "Token firmado; solo para titular autorizado, nunca en auditoría."},
+    manualCode: {"type": "string", "pattern": "^[0-9]{6}$"},
+  } },
+  VisitCreated: { type: 'object', required: ["visit", "passes"], properties: {
+    visit: {"$ref": "#/components/schemas/Visit"},
+    passes: {"type": "array", "items": {"$ref": "#/components/schemas/PassPresentation"}},
+  } },
+  AccessEvent: { type: 'object', required: ["id", "orgId", "buildingId", "unitId", "passId", "staffId", "direction", "occurredAt", "closedAt"], properties: {
+    id: {"type": "string", "format": "uuid"},
+    orgId: {"type": "string", "format": "uuid"},
+    buildingId: {"type": "string", "format": "uuid"},
+    unitId: {"type": "string", "format": "uuid"},
+    passId: {"type": "string", "format": "uuid"},
+    staffId: {"type": "string", "format": "uuid"},
+    direction: {"type": "string", "enum": ["in", "out"]},
+    occurredAt: {"type": "string", "format": "date-time"},
+    closedAt: {"type": "string", "format": "date-time", "nullable": true},
+  } },
+  CheckInRequest: {"oneOf": [{"type": "object", "properties": {"buildingId": {"type": "string", "format": "uuid"}, "unitId": {"type": "string", "format": "uuid"}, "qrToken": {"type": "string", "minLength": 1}}, "required": ["buildingId", "unitId", "qrToken"], "additionalProperties": false}, {"type": "object", "properties": {"buildingId": {"type": "string", "format": "uuid"}, "unitId": {"type": "string", "format": "uuid"}, "manualCode": {"type": "string", "pattern": "^[0-9]{6}$"}}, "required": ["buildingId", "unitId", "manualCode"], "additionalProperties": false}]},
+  CheckOutResult: { type: 'object', required: ["entry", "exit"], properties: {
+    entry: {"$ref": "#/components/schemas/AccessEvent"},
+    exit: {"$ref": "#/components/schemas/AccessEvent"},
+  } },
+  InsideVisitor: { type: 'object', required: ["entry", "visitorName"], properties: {
+    entry: {"$ref": "#/components/schemas/AccessEvent"},
+    visitorName: {"type": "string", "minLength": 1},
+  } },
+  PorteriaBoard: { type: 'object', required: ["buildingId", "expected", "inside", "expectedCount", "insideCount"], properties: {
+    buildingId: {"type": "string", "format": "uuid"},
+    expected: {"type": "array", "items": {"$ref": "#/components/schemas/Visit"}},
+    inside: {"type": "array", "items": {"$ref": "#/components/schemas/InsideVisitor"}},
+    expectedCount: {"type": "integer", "minimum": 0},
+    insideCount: {"type": "integer", "minimum": 0},
+  } },
+  BuildingPage: { type: 'object', required: ["items", "page", "pageSize", "total"], properties: {
+    items: {"type": "array", "items": {"$ref": "#/components/schemas/Building"}},
+    page: {"type": "integer", "minimum": 1},
+    pageSize: {"type": "integer", "minimum": 1},
+    total: {"type": "integer", "minimum": 0},
+  } },
+  UnitPage: { type: 'object', required: ["items", "page", "pageSize", "total"], properties: {
+    items: {"type": "array", "items": {"$ref": "#/components/schemas/Unit"}},
+    page: {"type": "integer", "minimum": 1},
+    pageSize: {"type": "integer", "minimum": 1},
+    total: {"type": "integer", "minimum": 0},
+  } },
+  PersonPage: { type: 'object', required: ["items", "page", "pageSize", "total"], properties: {
+    items: {"type": "array", "items": {"$ref": "#/components/schemas/Person"}},
+    page: {"type": "integer", "minimum": 1},
+    pageSize: {"type": "integer", "minimum": 1},
+    total: {"type": "integer", "minimum": 0},
+  } },
+  MembershipPage: { type: 'object', required: ["items", "page", "pageSize", "total"], properties: {
+    items: {"type": "array", "items": {"$ref": "#/components/schemas/Membership"}},
+    page: {"type": "integer", "minimum": 1},
+    pageSize: {"type": "integer", "minimum": 1},
+    total: {"type": "integer", "minimum": 0},
+  } },
+  StaffPage: { type: 'object', required: ["items", "page", "pageSize", "total"], properties: {
+    items: {"type": "array", "items": {"$ref": "#/components/schemas/Staff"}},
+    page: {"type": "integer", "minimum": 1},
+    pageSize: {"type": "integer", "minimum": 1},
+    total: {"type": "integer", "minimum": 0},
+  } },
+  ShiftPage: { type: 'object', required: ["items", "page", "pageSize", "total"], properties: {
+    items: {"type": "array", "items": {"$ref": "#/components/schemas/Shift"}},
+    page: {"type": "integer", "minimum": 1},
+    pageSize: {"type": "integer", "minimum": 1},
+    total: {"type": "integer", "minimum": 0},
+  } },
+  VisitPage: { type: 'object', required: ["items", "page", "pageSize", "total"], properties: {
+    items: {"type": "array", "items": {"$ref": "#/components/schemas/Visit"}},
+    page: {"type": "integer", "minimum": 1},
+    pageSize: {"type": "integer", "minimum": 1},
+    total: {"type": "integer", "minimum": 0},
+  } },
+  PassPage: { type: 'object', required: ["items", "page", "pageSize", "total"], properties: {
+    items: {"type": "array", "items": {"$ref": "#/components/schemas/Pass"}},
+    page: {"type": "integer", "minimum": 1},
+    pageSize: {"type": "integer", "minimum": 1},
+    total: {"type": "integer", "minimum": 0},
+  } },
+};
+
+const paths: Paths = {
+  "/auth/session": {
+    post: operation("/auth/session", "resolveSession", "Auth", "Resolver sesión y ámbito", {"code": 200, "response": "Session", "roles": "authenticated", "body": "SessionRequest", "notes": "JWT obtenido mediante Supabase Auth. Selección de edificio y forma de sesión pendientes de ED-113; no recibe contraseña."}),
+  },
+  "/buildings": {
+    get: operation("/buildings", "listBuilding", "Buildings", "Listar Buildings", {"code": 200, "response": "BuildingPage", "roles": "admin", "query": ["page", "pageSize", "q"]}),
+    post: operation("/buildings", "createBuilding", "Buildings", "Crear Building", {"code": 201, "response": "Building", "roles": "admin", "body": "BuildingCreate", "extraErrors": [409]}),
+  },
+  "/buildings/{id}": {
+    get: operation("/buildings/{id}", "getBuilding", "Buildings", "Consultar Building", {"code": 200, "response": "Building", "roles": "admin"}),
+    patch: operation("/buildings/{id}", "updateBuilding", "Buildings", "Editar o desactivar Building", {"code": 200, "response": "Building", "roles": "admin", "body": "BuildingUpdate", "extraErrors": [409]}),
+  },
+  "/units": {
+    get: operation("/units", "listUnit", "Units", "Listar Units", {"code": 200, "response": "UnitPage", "roles": "admin", "query": ["page", "pageSize", "q", "buildingId"]}),
+    post: operation("/units", "createUnit", "Units", "Crear Unit", {"code": 201, "response": "Unit", "roles": "admin", "body": "UnitCreate", "extraErrors": [409]}),
+  },
+  "/units/{id}": {
+    get: operation("/units/{id}", "getUnit", "Units", "Consultar Unit", {"code": 200, "response": "Unit", "roles": "admin"}),
+    patch: operation("/units/{id}", "updateUnit", "Units", "Editar o desactivar Unit", {"code": 200, "response": "Unit", "roles": "admin", "body": "UnitUpdate", "extraErrors": [409]}),
+  },
+  "/people": {
+    get: operation("/people", "listPerson", "People", "Listar People", {"code": 200, "response": "PersonPage", "roles": "admin", "query": ["page", "pageSize", "q", "buildingId"]}),
+    post: operation("/people", "createPerson", "People", "Crear Person", {"code": 201, "response": "Person", "roles": "admin", "body": "PersonCreate", "extraErrors": [409]}),
+  },
+  "/people/{id}": {
+    get: operation("/people/{id}", "getPerson", "People", "Consultar Person", {"code": 200, "response": "Person", "roles": "admin"}),
+    patch: operation("/people/{id}", "updatePerson", "People", "Editar o desactivar Person", {"code": 200, "response": "Person", "roles": "admin", "body": "PersonUpdate", "extraErrors": [409]}),
+  },
+  "/staff": {
+    get: operation("/staff", "listStaff", "Staff", "Listar Staff", {"code": 200, "response": "StaffPage", "roles": "admin", "query": ["page", "pageSize", "q", "buildingId"]}),
+    post: operation("/staff", "createStaff", "Staff", "Crear Staff", {"code": 201, "response": "Staff", "roles": "admin", "body": "StaffCreate", "extraErrors": [409]}),
+  },
+  "/staff/{id}": {
+    get: operation("/staff/{id}", "getStaff", "Staff", "Consultar Staff", {"code": 200, "response": "Staff", "roles": "admin"}),
+    patch: operation("/staff/{id}", "updateStaff", "Staff", "Editar o desactivar Staff", {"code": 200, "response": "Staff", "roles": "admin", "body": "StaffUpdate", "extraErrors": [409]}),
+  },
+  "/buildings/{id}/towers": {
+    get: operation("/buildings/{id}/towers", "listTowers", "Buildings", "Listar torres", {"code": 200, "response": "Tower[]", "roles": "admin", "notes": "Ruta propuesta para selector de unidades."}),
+    post: operation("/buildings/{id}/towers", "createTower", "Buildings", "Crear torre", {"code": 201, "response": "Tower", "roles": "admin", "body": "TowerCreate", "extraErrors": [409], "notes": "Ruta propuesta para gestión de torres."}),
+  },
+  "/units/{id}/memberships": {
+    get: operation("/units/{id}/memberships", "listMemberships", "Memberships", "Consultar membresías", {"code": 200, "response": "MembershipPage", "roles": "admin", "query": ["page", "pageSize"]}),
+    post: operation("/units/{id}/memberships", "createMembership", "Memberships", "Crear membresía", {"code": 201, "response": "Membership", "roles": "admin", "body": "MembershipCreate", "extraErrors": [409]}),
+  },
+  "/units/{id}/memberships/{membershipId}": {
+    patch: operation("/units/{id}/memberships/{membershipId}", "closeMembership", "Memberships", "Cerrar vigencia", {"code": 200, "response": "Membership", "roles": "admin", "body": "MembershipClose", "extraErrors": [409], "notes": "No sobrescribe el historial."}),
+  },
+  "/staff/{id}/shifts": {
+    get: operation("/staff/{id}/shifts", "listShifts", "Staff", "Consultar turnos", {"code": 200, "response": "ShiftPage", "roles": "admin", "query": ["page", "pageSize"]}),
+    post: operation("/staff/{id}/shifts", "createShift", "Staff", "Crear turno", {"code": 201, "response": "Shift", "roles": "admin", "body": "ShiftCreate"}),
+  },
+  "/staff/{id}/shifts/{shiftId}": {
+    patch: operation("/staff/{id}/shifts/{shiftId}", "updateShift", "Staff", "Editar turno", {"code": 200, "response": "Shift", "roles": "admin", "body": "ShiftUpdate"}),
+  },
+  "/visits": {
+    get: operation("/visits", "listVisits", "Visits", "Consultar visitas propias", {"code": 200, "response": "VisitPage", "roles": "resident", "query": ["page", "pageSize", "unitId"]}),
+    post: operation("/visits", "createVisit", "Visits", "Preautorizar visita", {"code": 201, "response": "VisitCreated", "roles": "resident", "body": "VisitCreate", "notes": "Emisión inicial de pases en la misma operación; formato de recurrencia pendiente."}),
+  },
+  "/visits/{id}": {
+    get: operation("/visits/{id}", "getVisit", "Visits", "Consultar visita", {"code": 200, "response": "Visit", "roles": "resident"}),
+  },
+  "/visits/{id}/cancel": {
+    post: operation("/visits/{id}/cancel", "cancelVisit", "Visits", "Cancelar visita", {"code": 200, "response": "Visit", "roles": "resident, admin", "extraErrors": [409], "notes": "Solo visita programada; ruta propuesta."}),
+  },
+  "/visits/{id}/passes": {
+    get: operation("/visits/{id}/passes", "listPasses", "Passes", "Listar pases", {"code": 200, "response": "PassPage", "roles": "resident", "query": ["page", "pageSize"]}),
+    post: operation("/visits/{id}/passes", "issuePass", "Passes", "Emitir pase", {"code": 201, "response": "PassPresentation", "roles": "resident", "body": "PassIssue", "extraErrors": [409], "notes": "Emisión adicional y su relación con UC-07 pendientes de ED-115."}),
+  },
+  "/visits/{id}/passes/{passId}": {
+    get: operation("/visits/{id}/passes/{passId}", "getPassPresentation", "Passes", "Consultar QR de un pase vigente", {"code": 200, "response": "PassPresentation", "roles": "resident", "extraErrors": [409], "notes": "Recuperación segura del token pendiente de ED-115; nunca exponer hashes."}),
+  },
+  "/visits/{id}/passes/{passId}/revoke": {
+    post: operation("/visits/{id}/passes/{passId}/revoke", "revokePass", "Passes", "Revocar pase", {"code": 200, "response": "Pass", "roles": "resident", "extraErrors": [409], "notes": "Ruta de revocación propuesta."}),
+  },
+  "/access-events/check-in": {
+    post: operation("/access-events/check-in", "checkIn", "Access", "Validar pase y registrar ingreso", {"code": 201, "response": "AccessEvent", "roles": "porter", "body": "CheckInRequest", "extraErrors": [409], "notes": "QR o código manual, nunca ambos. Ámbito solicitado se contrasta con turno y pase; errores de pase inválido/vencido/usado/revocado pendientes de unificar con ED-115/116."}),
+  },
+  "/access-events/{id}/check-out": {
+    post: operation("/access-events/{id}/check-out", "checkOut", "Access", "Cerrar acceso y registrar egreso", {"code": 200, "response": "CheckOutResult", "roles": "porter", "extraErrors": [409], "notes": "id propuesto: identificador del acceso de ingreso abierto."}),
+  },
+  "/porteria/board": {
+    get: operation("/porteria/board", "getPorteriaBoard", "Porteria", "Consultar panel del día", {"code": 200, "response": "PorteriaBoard", "roles": "porter", "query": ["buildingId"]}),
+  },
+  "/porteria/visits/today": {
+    get: operation("/porteria/visits/today", "getTodayVisits", "Porteria", "Precache de visitas del día", {"code": 200, "response": "Visit[]", "roles": "porter", "query": ["buildingId"], "notes": "Zona horaria del día y forma del precache pendientes de ED-117."}),
+  },
+};
+
+export const sprint1Document: OpenAPIObject = {
+  openapi: '3.0.3',
+  info: {
+    title: 'EdiFlow API — Contrato previsto S1',
+    version: '0.1.0-draft',
+    description: 'BORRADOR ED-112. Rutas previstas, no implementadas por este archivo. ' +
+      'Métodos, campos, errores y paginación sujetos a revisión del equipo. ' +
+      'No usar como API activa. El ámbito de acceso se valida en servidor.',
+  },
+  paths,
+  components: {
+    schemas,
+    securitySchemes: { bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } },
+  },
+};
