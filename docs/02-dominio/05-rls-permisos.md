@@ -37,7 +37,7 @@ C crear, R leer, U actualizar, D desactivar; — denegado. Ámbitos anteriores o
 | unit_memberships | CRUD | R (ámbito y datos mínimos) | R (propias unidades) |
 | staff | CRUD | R (edificio autorizado) | — |
 | shifts | CRUD | R (propios) | — |
-| visits | CRUD | R (del día y edificio autorizado) | CRU (propias unidades) |
+| visits | CRUD | R (del día y edificio autorizado) | CR (propias unidades); U (solo visitas creadas) |
 | qr_passes | R (sin secretos) | R (sin secretos; validación por API) | R (propias visitas, sin hashes) |
 | access_events | R | CR (cierre mediante API) | R (propias unidades) |
 | events | R | R (solo eventos operativos autorizados) | — |
@@ -47,6 +47,8 @@ C crear, R leer, U actualizar, D desactivar; — denegado. Ámbitos anteriores o
 | tickets | CRU | — | CR (propias unidades) |
 | ticket_comments | CR | — | CR (tickets autorizados) |
 | attachments | R (según recurso) | CR (entregas autorizadas) | CR (tickets autorizados) |
+
+En `visits`, el residente solo puede actualizar o cancelar las visitas que creó; la membresía sobre la unidad no habilita cancelar visitas de otro residente (RN-30). Los pases se revocan únicamente como efecto de cancelar su visita, nunca individualmente (RN-31).
 
 La lectura de una fila no implica autorización para ver todas sus columnas: exponer DTOs/proyecciones mínimas, proteger hashes y datos personales. Las escrituras pasan por API; clientes directos no reciben permisos de escritura por defecto. Las operaciones sobre cuentas y roles requieren autorización específica. El sistema emite eventos en la transacción de dominio, no mediante inserciones arbitrarias del frontend.
 
@@ -74,6 +76,8 @@ Funciones `SECURITY DEFINER` para consultar permisos y turnos: esquema privado, 
 | Portería Andes → B (misma org) | Denegado sin turno vigente en B |
 | Portería cambia de turno | Ámbito cambia sin esperar refresh del token |
 | Residente → otra unidad | Denegado |
+| Residente no creador → cancelar visita | Denegado; la visita y sus pases no cambian |
+| Residente o admin → revocar un pase individual | Denegado; solo se revoca al cancelar la visita |
 | Persona/cuenta/rol desactivado | Acceso denegado aunque JWT siga vigente |
 | Consulta sin contexto autenticado | Sin datos protegidos |
 | UPDATE/DELETE/TRUNCATE events | Rechazados |

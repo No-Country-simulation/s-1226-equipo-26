@@ -10,9 +10,9 @@
 
 | Actor | Objetivo en esta área | Qué puede hacer | Qué no puede hacer |
 | --- | --- | --- | --- |
-| Residente | autorizar una visita y entregarle un pase | preautorizar la visita, ver y compartir sus pases vigentes, acotar la ventana del pase, revocar el pase o cancelar la visita | autorizar visitas de una unidad donde no tiene membresía vigente; ver pases de otra unidad; validar pases |
+| Residente | autorizar una visita y entregarle un pase | preautorizar la visita, ver y compartir sus pases vigentes, acotar la ventana del pase al emitir y cancelar las visitas que creó | autorizar visitas de una unidad donde no tiene membresía vigente; cancelar visitas creadas por otro residente; revocar pases individualmente; ver pases de otra unidad; validar pases |
 | Portería | validar la entrada sin frenar la fila | presentar un pase (escaneado o por código manual) y conocer el motivo exacto de un rechazo | emitir o revocar pases; ver el material interno del pase; crear visitas |
-| Administración | cortar una autorización comprometida | cancelar una visita programada | reemitir un pase revocado o consumido |
+| Administración | cortar una autorización comprometida | cancelar una visita programada de su organización | revocar pases individualmente; reemitir un pase revocado o consumido |
 | Sistema | dejar rastro verificable | emitir los eventos de las transiciones con actor explícito | omitir el evento de una transición que ocurrió |
 
 ## 3. Reglas que esta área no puede romper
@@ -24,12 +24,14 @@
 - RN-13 — un pase vale solo para su edificio y su unidad, aunque sea auténtico.
 - RN-14 — la validación es siempre del servidor; el QR del celular es una representación.
 - RN-15 — el código manual sigue las mismas reglas que el QR y consume el pase igual.
+- RN-30 — solo el residente creador o la administración puede cancelar una visita.
+- RN-31 — los pases se revocan únicamente al cancelar su visita; no existe revocación individual.
 - RN-18 — toda transición relevante emite un evento con edificio, unidad, actor y fecha.
 - RN-21 — un evento siempre tiene actor; los automáticos usan un actor de sistema explícito.
 
 ## 4. Objetivo y criterio de éxito
 
-- **Qué cambia para el usuario:** la autorización deja de viajar por WhatsApp; el visitante llega con un pase que portería comprueba en segundos, y el residente conserva el control (ventana, revocación).
+- **Qué cambia para el usuario:** la autorización deja de viajar por WhatsApp; el visitante llega con un pase que portería comprueba en segundos, y el residente conserva el control (ventana, cancelación).
 - **Criterio de éxito (medible):** los casos TC-QR-01 a TC-QR-08 de `qa/test-cases/` pasan; todo rechazo de esa lista responde con motivo legible en menos de 1 s; dos escaneos simultáneos del mismo pase producen exactamente un consumo.
 - **Cómo sabremos que falló:** portería vuelve a llamar al residente para confirmar visitas ya autorizadas; aparecen rechazos sin motivo o pases que validan fuera de su ventana, edificio o unidad.
 
@@ -67,14 +69,16 @@
   - Dado cualquier pase · Cuando se presenta por código manual en lugar de por QR · Entonces el resultado y el motivo son exactamente los mismos, incluido el consumo único: el respaldo consume el pase igual que el QR.
   - Dado un pase ya consumido · Cuando se presenta por código manual · Entonces se rechaza igual que con el QR, con el motivo y los datos del primer uso.
 
-### P1 · Revocar el pase o la visita
+### P1 · Cancelar la visita y revocar sus pases
 
-- **Actor · valor:** Residente · cortar una autorización comprometida sin depender de nadie.
+- **Actor · valor:** Residente creador o administración · cortar una autorización comprometida sin depender de terceras personas.
 - **Escenarios** (TC-QR-08, PR #39):
-  - Dado un pase vigente · Cuando el residente lo revoca · Entonces el pase deja de validar aunque esté dentro de su ventana, y la revocación queda en la bitácora.
-  - Dado una visita programada con pases pendientes · Cuando el residente o administración la cancela · Entonces todos sus pases emitidos quedan revocados en el mismo acto, cada uno con su evento.
-  - Dado una revocación y una presentación simultáneas sobre el mismo pase · Cuando una de las dos gana · Entonces la otra falla con el motivo correspondiente; nunca quedan ambas aplicadas.
-  - Dado un pase ya consumido o ya revocado · Cuando se intenta revocar · Entonces se rechaza: su estado es terminal.
+  - Dado un pase vigente · Cuando alguien intenta revocarlo sin cancelar su visita · Entonces se rechaza y el pase conserva su estado.
+  - Dado una visita programada con pases pendientes · Cuando el residente creador o administración la cancela · Entonces la visita queda cancelada y todos sus pases emitidos quedan revocados en el mismo acto, cada uno con su evento.
+  - Dado una visita creada por otro residente de la misma unidad · Cuando un residente intenta cancelarla · Entonces se rechaza y ni la visita ni sus pases cambian.
+  - Dado un pase revocado por la cancelación de su visita · Cuando se presenta dentro de su ventana · Entonces se rechaza con un motivo legible.
+  - Dado una cancelación y una presentación simultáneas sobre un pase de la visita · Cuando una de las dos gana · Entonces la otra falla con el motivo correspondiente; nunca quedan ambas aplicadas.
+  - Dado una visita cancelada o un pase consumido · Cuando se intenta repetir una transición terminal · Entonces se rechaza.
 
 ### P2 · El rechazo identificable queda en la bitácora
 
@@ -94,7 +98,7 @@
 | R-ACC-05 | El pase valida solo para su edificio y su unidad; en otro alcance se rechaza aunque sea auténtico | RF-09, RF-10 · RN-13 · UC-09 | P1-3 | vigente |
 | R-ACC-06 | El pase manipulado se rechaza sin revelar información del pase | RF-10 · RN-14 · RNF-03 · UC-09 | P1-3 | vigente |
 | R-ACC-07 | El código manual produce exactamente el mismo resultado que el QR, incluido el consumo único | RF-09, RF-10 · RN-15 · UC-09 | P1-4 | vigente |
-| R-ACC-08 | El residente revoca un pase vigente; la cancelación de una visita programada revoca todos sus pases emitidos en el mismo acto; los estados terminales no admiten revocación | RF-09, RF-10 · 02-dominio/04-estados.md · UC-07, UC-08 | P1-5 | vigente (§7-7) |
+| R-ACC-08 | Solo el residente creador o la administración cancela una visita programada; la cancelación revoca todos sus pases emitidos en el mismo acto; no existe revocación individual y los estados terminales no admiten nuevas transiciones | RF-09, RF-10 · RN-30, RN-31 · 02-dominio/04-estados.md · UC-07, UC-08 | P1-5 | vigente |
 | R-ACC-09 | Emisión, consumo, revocación y rechazo identificable quedan en la bitácora con edificio, unidad, actor y fecha, en el mismo acto que el hecho; si el evento no se emite, el hecho se revierte; el rechazo irreconocible queda en registro técnico sin datos personales | RF-13 · RN-18, RN-21 · RNF-25 · UC-07, UC-08 | P2-6 | vigente (§7-3) |
 | R-ACC-10 | Una visita recurrente produce un pase por cada fecha configurada; nunca un pase de ventana extendida | RF-08 · RN-10 · UC-07 | pendiente | bloqueada (§7-1) |
 
@@ -108,7 +112,7 @@
 | 4 | Recuperación del pase al reconsultar: propuesta — el material se vuelve a generar idéntico en cada consulta, sin guardarlo en claro ni cifrado reversible; la alternativa es entregarlo solo al emitir y ajustar el contrato. La dirección técnica se formaliza en `plan.md` | Diseño de R-ACC-02 | Kevin, con Mauro, Marcos y Exequiel | abierta (reunión del 17-12) |
 | 5 | Al validar, ¿de dónde sale la unidad que portería declara: se selecciona antes de la presentación, o el pase la define y la declaración sobra? Afecta el escenario "pase de una unidad presentado para otra" y al flujo de ED-104/109 | P1-3 (quinto escenario) | Kevin, con Exequiel y Marcos | abierta (reunión del 17-12) |
 | 6 | Ventana por defecto del pase (`RN-12`, pendiente en `docs/README.md` §5): ¿hereda por defecto la ventana de la visita (acotable al emitir), o existe un tope máximo fijo global o por edificio? | R-ACC-01 | Kevin, con Mauro y Marcos | abierta (reunión del 17-12) |
-| 7 | Emisión adicional y revocación individual: ¿reemitir un pase adicional sobre una visita ya creada queda fuera de S1 como indica §1, o hace falta tras una revocación? Además, si se revoca un pase individual sin cancelar la visita, ¿actualizamos esa transición en `02-dominio/04-estados.md`? | §1 Fuera de alcance, R-ACC-08 | Kevin, con Marcos y Exequiel | abierta (reunión del 17-12) |
+| 7 | Emisión adicional: ¿emitir un pase adicional sobre una visita programada ya creada queda fuera de S1 como indica §1, o hace falta en algún flujo? | §1 Fuera de alcance | Kevin, con Marcos y Exequiel | abierta (reunión del 17-12) |
 
 ## 8. Historial de cambios (solo se agrega)
 
@@ -116,3 +120,4 @@
 | --- | --- | --- | --- | --- |
 | 2026-12-16 | R-ACC-01 a R-ACC-10 | — → borrador inicial | Primer borrador del área de accesos, derivado de ED-115 (#25), RF-08/09/10/13 y las decisiones de arquitectura del 16-12 | a94168e |
 | 2026-12-17 | Criterio de éxito, P1-3, P1-5 | TC-QR-01..06 → TC-QR-01..08 | Alineación con TC-QR-07 (otra unidad) y TC-QR-08 (revocado) agregados por QA en PR #39 | — |
+| 2026-12-18 | R-ACC-08, P1-5, §7-7 | Residente genérico y revocación individual → solo residente creador/admin cancela; revocación únicamente al cancelar la visita | Decisión de Kevin sobre la respuesta de Marcos en PR #37; se agregan RN-30 y RN-31 | — |

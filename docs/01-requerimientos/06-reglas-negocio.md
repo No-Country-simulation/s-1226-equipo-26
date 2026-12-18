@@ -39,6 +39,8 @@ Una RN es una verdad del dominio que se cumple siempre, incluso si nadie la pidi
 | RN-15 | El código de respaldo (sin cámara) identifica al pase y sigue las mismas reglas que el QR | Mismo servicio de consumo |
 | RN-16 | Solo el personal de portería del edificio puede registrar ingreso o egreso, y queda registrado quién lo hizo | Guard de rol + `staff_id` en `access_events` |
 | RN-17 | Una salida cierra el acceso abierto de esa visita. No puede haber dos ingresos abiertos del mismo pase | Verificación de acceso abierto antes de insertar |
+| RN-30 | Solo el residente que creó una visita o la administración de su organización puede cancelarla; otro residente de la misma unidad no tiene ese permiso | Política RLS + servicio de visitas |
+| RN-31 | Un pase se revoca únicamente como efecto de cancelar su visita; no existe revocación individual. La cancelación revoca todos sus pases `emitido` en el mismo acto | Transición de `visits` + actualización transaccional de `qr_passes` |
 
 ## Auditoría
 

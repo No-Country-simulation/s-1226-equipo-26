@@ -15,7 +15,7 @@ stateDiagram-v2
     [*] --> programada
     programada --> en_curso : primer ingreso válido
     programada --> vencida : pasa valid_to sin ingreso
-    programada --> cancelada : residente o administración cancela
+    programada --> cancelada : residente creador o administración cancela
     en_curso --> finalizada : egreso registrado
     finalizada --> [*]
     vencida --> [*]
@@ -26,8 +26,10 @@ stateDiagram-v2
 | --- | --- | --- |
 | `programada → en_curso` | Portería (check-in) | Pase consumido, acceso abierto, evento |
 | `programada → vencida` | Sistema (job o cálculo al consultar) | Ninguno; el pase ya no valida |
-| `programada → cancelada` | Residente o administración | Los pases dejan de validar, evento |
+| `programada → cancelada` | Residente creador o administración | Los pases dejan de validar, evento |
 | `en_curso → finalizada` | Portería (check-out) | Acceso cerrado, evento |
+
+Solo el residente que creó la visita o la administración puede cancelarla; otro residente de la misma unidad no tiene ese permiso (RN-30).
 
 Cancelar una visita `en_curso` no es una transición válida: la persona está físicamente dentro. Se registra el egreso y después se cancela lo que quede.
 
@@ -45,6 +47,8 @@ stateDiagram-v2
     vencido --> [*]
     revocado --> [*]
 ```
+
+La revocación individual no es una transición válida: un pase solo pasa a `revocado` cuando se cancela su visita (RN-31).
 
 Estados terminales. Un pase usado no vuelve a `emitido` aunque se registre un segundo escaneo: ese escaneo se rechaza (RN-11).
 
@@ -104,7 +108,7 @@ Transiciones inválidas: `nuevo → cerrado`, cualquier salto que evite `resuelt
 | Entidad | Acción en `events` | Hecho que la origina |
 | --- | --- | --- |
 | `visit` | `created`, `cancelled` | UC-07, cancelación |
-| `qr_pass` | `created`, `used`, `revoked` | UC-07, UC-09 |
+| `qr_pass` | `created`, `used`, `revoked` | UC-07, UC-09, cancelación de la visita (RN-31) |
 | `access` | `checked_in`, `checked_out` | UC-09, UC-10 |
 | `delivery` | `created`, `notified`, `picked_up` | UC-13 |
 | `reservation` | `created`, `cancelled` | UC-15 |
