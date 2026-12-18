@@ -1,35 +1,22 @@
-// Service Worker básico para soporte PWA de EdiFlow
-const CACHE_NAME = 'ediflow-v1';
+// Service Worker base para soporte PWA e instalación en EdiFlow
+// En Sprint 1 no se implementa soporte offline (requerirá estrategia de cache para Next.js en sprints posteriores)
 
 self.addEventListener('install', () => {
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames.map((cacheName) => {
-          if (cacheName !== CACHE_NAME) {
-            return caches.delete(cacheName);
-          }
-        }),
-      );
-    }),
-  );
-  self.clients.claim();
+  event.waitUntil(self.clients.claim());
 });
 
 self.addEventListener('fetch', (event) => {
-  // Las llamadas a la API se atienden siempre por red
-  if (event.request.url.includes('/api') || event.request.url.includes(':3001')) {
+  // Atender solo las peticiones del mismo origen de la app.
+  // Cualquier llamada cross-origin (APIs externas, Supabase, backend en otro dominio o puerto)
+  // se deja pasar directamente a la red sin ser interceptada por el Service Worker.
+  if (new URL(event.request.url).origin !== self.location.origin) {
     return;
   }
 
-  // Estrategia Network-First con fallback a cache
-  event.respondWith(
-    fetch(event.request).catch(() => {
-      return caches.match(event.request);
-    }),
-  );
+  // En Sprint 1 no se implementa almacenamiento offline; todas las peticiones van directo a la red.
+  event.respondWith(fetch(event.request));
 });
