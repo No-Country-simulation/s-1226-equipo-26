@@ -8,21 +8,35 @@ import {
   it,
 } from 'vitest';
 import { ActorKind } from '../src/generated/prisma/enums.js';
-import { PrismaService } from '../src/services/prisma.service.js';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '../src/generated/prisma/client.js';
 import { AuditService } from '../src/services/audit.service.js';
 import { assertLocalDatabase } from '../src/config/local-database.js';
 
 describe('AuditService (integration)', () => {
-  let prisma: PrismaService;
+  let prisma: PrismaClient;
   const audit = new AuditService();
 
   // Conexión a PostgreSQL antes de ejecutar las pruebas.
-  beforeAll(async () => {
-    assertLocalDatabase(process.env.DATABASE_URL);
 
-    prisma = new PrismaService();
+  beforeAll(async () => {
+    const databaseUrl = process.env.DIRECT_URL;
+
+    assertLocalDatabase(databaseUrl);
+
+    if (!databaseUrl) {
+      throw new Error('DIRECT_URL no configurada');
+    }
+
+    prisma = new PrismaClient({
+      adapter: new PrismaPg({
+        connectionString: databaseUrl,
+      }),
+    });
+
     await prisma.$connect();
   });
+
 
   // Cerrar la conexión al terminar todas las pruebas.
   afterAll(async () => {

@@ -342,7 +342,7 @@
     // (parte del trabajo de ERD/esquema, no de este cambio).
     "hook": {
       "custom_access_token": {
-        "enabled": false,
+        "enabled": true,
         "uri": "pg-functions://postgres/public/custom_access_token_hook"
       }
     },

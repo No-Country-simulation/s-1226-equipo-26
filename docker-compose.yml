@@ -15,7 +15,6 @@ services:
     environment:
       PORT: 3001
       # Supabase CLI corre en el host: desde el contenedor se llega vía host.docker.internal.
-      DATABASE_URL: postgresql://postgres:postgres@host.docker.internal:54322/postgres
       DIRECT_URL: postgresql://postgres:postgres@host.docker.internal:54322/postgres
       SUPABASE_URL: http://host.docker.internal:54321
       # Hot reload con bind mounts en Windows/macOS: los eventos de archivos no siempre llegan.
