@@ -21,3 +21,5 @@ TC-QR-03,ED-120,Escanear un QR con un carácter alterado,Firma inválida; rechaz
 TC-QR-04,ED-120,Escanear en el edificio B un QR emitido para el edificio A,Rechazado,Alta,Pendiente,,
 TC-QR-05,ED-120,"Validar el pase con el código manual, sin cámara",Mismo resultado que el escaneo,Alta,Pendiente,,
 TC-QR-06,ED-120,Escanear un QR antes del inicio de su ventana de validez,Rechazado,Media,Pendiente,,
+TC-QR-07,ED-115/120,Escanear para la unidad 402 un QR emitido para la unidad 301 del mismo edificio,Rechazado con motivo legible,Alta,Pendiente,,
+TC-QR-08,ED-115/120,Escanear un pase revocado por el residente dentro de su ventana de validez,Rechazado: un pase revocado no valida,Alta,Pendiente,,
