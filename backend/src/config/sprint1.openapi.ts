@@ -213,7 +213,7 @@ const schemas: Schemas = {
     reason: {"type": "string", "minLength": 1},
     validFrom: {"type": "string", "format": "date-time"},
     validTo: {"type": "string", "format": "date-time"},
-    recurrence: {"type": "object", "additionalProperties": true, "description": "Forma de recurrencia pendiente de acuerdo con ED-115."},
+    recurrence: {"type": "object", "additionalProperties": true, "description": "Cada fecha se materializa como una visita independiente con su pase; el formato JSON se define en plan."},
   } },
   Pass: { type: 'object', required: ["id", "orgId", "buildingId", "unitId", "visitId", "validFrom", "validTo", "usedAt", "status"], properties: {
     id: {"type": "string", "format": "uuid"},
@@ -225,10 +225,6 @@ const schemas: Schemas = {
     validTo: {"type": "string", "format": "date-time"},
     usedAt: {"type": "string", "format": "date-time", "nullable": true},
     status: {"type": "string", "enum": ["emitido", "usado", "vencido", "revocado"]},
-  } },
-  PassIssue: { type: 'object', required: ["validFrom", "validTo"], properties: {
-    validFrom: {"type": "string", "format": "date-time"},
-    validTo: {"type": "string", "format": "date-time"},
   } },
   PassPresentation: { type: 'object', required: ["pass", "qrToken", "manualCode"], properties: {
     pass: {"$ref": "#/components/schemas/Pass"},
@@ -372,26 +368,24 @@ const paths: Paths = {
   },
   "/visits": {
     get: operation("/visits", "listVisits", "Visits", "Consultar visitas propias", {"code": 200, "response": "VisitPage", "roles": "resident", "query": ["page", "pageSize", "unitId"]}),
-    post: operation("/visits", "createVisit", "Visits", "Preautorizar visita", {"code": 201, "response": "VisitCreated", "roles": "resident", "body": "VisitCreate", "notes": "Emisión inicial de pases en la misma operación; formato de recurrencia pendiente."}),
+    post: operation("/visits", "createVisit", "Visits", "Preautorizar visita", {"code": 201, "response": "VisitCreated", "roles": "resident", "body": "VisitCreate", "notes": "Emisión inicial en la misma operación; recurrencia: una visita independiente por fecha. La forma de respuesta para varias fechas se define en plan."}),
   },
   "/visits/{id}": {
     get: operation("/visits/{id}", "getVisit", "Visits", "Consultar visita", {"code": 200, "response": "Visit", "roles": "resident"}),
   },
   "/visits/{id}/cancel": {
-    post: operation("/visits/{id}/cancel", "cancelVisit", "Visits", "Cancelar visita", {"code": 200, "response": "Visit", "roles": "resident, admin", "extraErrors": [409], "notes": "Solo visita programada; ruta propuesta."}),
+    post: operation("/visits/{id}/cancel", "cancelVisit", "Visits", "Cancelar visita", {"code": 200, "response": "Visit", "roles": "resident, admin", "extraErrors": [409], "notes": "Solo visita programada; solo residente creador o admin de su organización (RN-30)."}),
   },
+  // La emisión adicional queda fuera de S1 (spec §7-7).
   "/visits/{id}/passes": {
     get: operation("/visits/{id}/passes", "listPasses", "Passes", "Listar pases", {"code": 200, "response": "PassPage", "roles": "resident", "query": ["page", "pageSize"]}),
-    post: operation("/visits/{id}/passes", "issuePass", "Passes", "Emitir pase", {"code": 201, "response": "PassPresentation", "roles": "resident", "body": "PassIssue", "extraErrors": [409], "notes": "Emisión adicional y su relación con UC-07 pendientes de ED-115."}),
   },
+  // No existe revocación individual (RN-31): se cancela la visita.
   "/visits/{id}/passes/{passId}": {
-    get: operation("/visits/{id}/passes/{passId}", "getPassPresentation", "Passes", "Consultar QR de un pase vigente", {"code": 200, "response": "PassPresentation", "roles": "resident", "extraErrors": [409], "notes": "Recuperación segura del token pendiente de ED-115; nunca exponer hashes."}),
-  },
-  "/visits/{id}/passes/{passId}/revoke": {
-    post: operation("/visits/{id}/passes/{passId}/revoke", "revokePass", "Passes", "Revocar pase", {"code": 200, "response": "Pass", "roles": "resident", "extraErrors": [409], "notes": "Ruta de revocación propuesta."}),
+    get: operation("/visits/{id}/passes/{passId}", "getPassPresentation", "Passes", "Consultar QR de un pase vigente", {"code": 200, "response": "PassPresentation", "roles": "resident", "extraErrors": [409], "notes": "Devuelve el mismo QR y código mientras el pase esté vigente; el mecanismo de recuperación se define en plan y nunca expone hashes."}),
   },
   "/access-events/check-in": {
-    post: operation("/access-events/check-in", "checkIn", "Access", "Validar pase y registrar ingreso", {"code": 201, "response": "AccessEvent", "roles": "porter", "body": "CheckInRequest", "extraErrors": [409], "notes": "QR o código manual, nunca ambos. Ámbito solicitado se contrasta con turno y pase; errores de pase inválido/vencido/usado/revocado pendientes de unificar con ED-115/116."}),
+    post: operation("/access-events/check-in", "checkIn", "Access", "Validar pase y registrar ingreso", {"code": 201, "response": "AccessEvent", "roles": "porter", "body": "CheckInRequest", "extraErrors": [409], "notes": "QR o código manual, nunca ambos. buildingId/unitId se declaran y se contrastan con turno y pase; nunca se confía en ellos (RN-03, RN-13, RN-16). Rechazos identificables en events; irreconocibles solo en log técnico sin PII (RN-18)."}),
   },
   "/access-events/{id}/check-out": {
     post: operation("/access-events/{id}/check-out", "checkOut", "Access", "Cerrar acceso y registrar egreso", {"code": 200, "response": "CheckOutResult", "roles": "porter", "extraErrors": [409], "notes": "id propuesto: identificador del acceso de ingreso abierto."}),

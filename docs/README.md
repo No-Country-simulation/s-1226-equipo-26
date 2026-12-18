@@ -106,6 +106,5 @@ Columnas: el `ED` del backlog, el requerimiento, el caso de uso, la entidad prin
 | --- | --- | --- |
 | Decidir opcionales: mudanzas, notificaciones, KPIs | Equipo | Alcance v1 y entidades de S3 |
 | Nombre del gate: el PR #2 dice `G0`, el backlog define `G1` | Equipo | Lenguaje de la propuesta |
-| Definir ventana de validez del pase QR: global o por edificio | Backend | RN-12 |
 | Confirmar si `events` se protege por permisos de rol, trigger, o ambos | Backend | RN-19, modelo de datos |
 | Dónde vive la numeración arc42: solo `03-arquitectura/` o todos los bloques | Autor de la propuesta | Nombres de archivo |

@@ -136,7 +136,7 @@ Su caso de prueba es `TC-QR-01` a `TC-QR-03`. El código de respuesta (`409`, `4
 
 Máximo cinco preguntas **cuya respuesta cambia el plan**. Cada una se responde y su respuesta se escribe en la spec (§7), no se queda en el chat ni en un comentario de issue.
 
-Si una pregunta es de negocio y nadie puede responderla, el área no está lista: no se planifica y no se implementa. Ejemplo abierto hoy: la ventana de validez del pase QR (`RN-12`), que `docs/README.md` §5 deja pendiente para Backend.
+Si una pregunta es de negocio y nadie puede responderla, el área no está lista: no se planifica y no se implementa. La pregunta queda marcada como bloqueante con el requisito que impide avanzar; no se asume una respuesta.
 
 ## 6. Cómo se escribe `plan.md`
 

@@ -31,6 +31,8 @@ stateDiagram-v2
 
 Solo el residente que creó la visita o la administración puede cancelarla; otro residente de la misma unidad no tiene ese permiso (RN-30).
 
+En una recurrencia, cada fecha es una visita independiente (RN-10): finalizar o cancelar una ocurrencia no cambia las demás.
+
 Cancelar una visita `en_curso` no es una transición válida: la persona está físicamente dentro. Se registra el egreso y después se cancela lo que quede.
 
 Una visita que queda `en_curso` al terminar el día no se cierra sola: el acceso abierto (`closed_at IS NULL`) se señala en el panel de portería como olvido de egreso. Cerrarlo automáticamente inventaría una hora de salida que nadie registró.
@@ -108,11 +110,13 @@ Transiciones inválidas: `nuevo → cerrado`, cualquier salto que evite `resuelt
 | Entidad | Acción en `events` | Hecho que la origina |
 | --- | --- | --- |
 | `visit` | `created`, `cancelled` | UC-07, cancelación |
-| `qr_pass` | `created`, `used`, `revoked` | UC-07, UC-09, cancelación de la visita (RN-31) |
+| `qr_pass` | `created`, `used`, `revoked`, `rejected` | UC-07, UC-09, cancelación de la visita (RN-31) y rechazos identificables (RN-18) |
 | `access` | `checked_in`, `checked_out` | UC-09, UC-10 |
 | `delivery` | `created`, `notified`, `picked_up` | UC-13 |
 | `reservation` | `created`, `cancelled` | UC-15 |
 | `ticket` | `created`, `assigned`, `status_changed` | UC-16 |
+
+Los rechazos que identifican un pase existente emiten `qr_pass: rejected` con actor y motivo. Una presentación manipulada o inexistente no emite evento de dominio —no hay `entity_id` que asignar— y queda solo en el registro técnico sin datos personales (RN-18, RNF-25).
 
 Un hecho sin evento no aparece en la Ficha 360 y QA lo detecta en `ED-315`. Por eso la emisión vive en el servicio de dominio, no en el controlador: si se hace en el controlador, cualquier llamada interna se saltea la auditoría.
 
