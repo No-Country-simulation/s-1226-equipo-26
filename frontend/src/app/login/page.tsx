@@ -28,16 +28,18 @@ function LoginContent() {
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setToggleError((prev) => !prev)}
-            className="inline-flex items-center gap-1.5 px-3 py-1 bg-white hover:bg-zinc-50 border border-zinc-200 rounded-md text-xs font-medium text-zinc-800 transition-colors"
-          >
-            <AlertCircle className="w-3.5 h-3.5 text-zinc-500" />
-            <span>Alternar estado error [1a]</span>
-          </button>
-        </div>
+        {process.env.NODE_ENV === 'development' && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setToggleError((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 px-3 py-1 bg-white hover:bg-zinc-50 border border-zinc-200 rounded-md text-xs font-medium text-zinc-800 transition-colors"
+            >
+              <AlertCircle className="w-3.5 h-3.5 text-zinc-500" />
+              <span>Alternar estado error [1a]</span>
+            </button>
+          </div>
+        )}
       </header>
 
       {/* Main - Centered Login Card (Figma Frame 19:16) */}

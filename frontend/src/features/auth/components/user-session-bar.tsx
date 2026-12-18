@@ -8,8 +8,9 @@ import { useAuth } from '../hooks/use-auth';
 import type { AppRole } from '../types/auth';
 
 export function UserSessionBar() {
-  const { user, isAuthenticated, primaryRole, orgName, orgId, signOut, switchRole } = useAuth();
+  const { user, isAuthenticated, primaryRole, orgId, activeBuildingId, signOut, switchRole } = useAuth();
   const router = useRouter();
+  const isDev = process.env.NODE_ENV === 'development';
 
   if (!isAuthenticated || !user) {
     return (
@@ -36,8 +37,9 @@ export function UserSessionBar() {
       case 'porter':
         return 'bg-amber-50 text-amber-700 border-amber-200';
       case 'resident':
-      default:
         return 'bg-blue-50 text-blue-700 border-blue-200';
+      default:
+        return 'bg-zinc-100 text-zinc-600 border-zinc-200';
     }
   };
 
@@ -50,26 +52,41 @@ export function UserSessionBar() {
         <div>
           <div className="flex items-center gap-1.5">
             <span className="font-medium text-zinc-900">{user.email}</span>
-            <span
-              className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-medium border uppercase ${getRoleBadge(
-                primaryRole
-              )}`}
-            >
-              {primaryRole === 'porter' ? 'portería' : primaryRole}
-            </span>
+            {primaryRole ? (
+              <span
+                className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-medium border uppercase ${getRoleBadge(
+                  primaryRole,
+                )}`}
+              >
+                {primaryRole === 'porter' ? 'portería' : primaryRole}
+              </span>
+            ) : (
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-medium border uppercase bg-zinc-100 text-zinc-600 border-zinc-200">
+                Sin rol
+              </span>
+            )}
           </div>
-          <div className="flex items-center gap-1 text-[11px] text-zinc-500">
-            <Building2 className="w-3 h-3 text-zinc-400" />
-            <span>{orgName || 'Tenant'} ({orgId})</span>
-          </div>
+          {(activeBuildingId || orgId) && (
+            <div className="flex items-center gap-1 text-[11px] text-zinc-500">
+              <Building2 className="w-3 h-3 text-zinc-400" />
+              <span>
+                {activeBuildingId
+                  ? `Edificio: ${activeBuildingId.slice(0, 8)}...`
+                  : `Org: ${orgId?.slice(0, 8)}...`}
+              </span>
+            </div>
+          )}
         </div>
       </div>
 
       <div className="flex items-center gap-2">
-        {/* Role switcher for testing */}
-        {switchRole && (
-          <div className="hidden sm:flex items-center gap-1 bg-zinc-50 p-1 rounded border border-zinc-200 text-[11px]">
-            <span className="text-zinc-400 px-1 font-mono">Rol:</span>
+        {/* Selector de rol estrictamente limitado al entorno de desarrollo */}
+        {isDev && switchRole && (
+          <div
+            className="hidden sm:flex items-center gap-1 bg-zinc-50 p-1 rounded border border-zinc-200 text-[11px]"
+            title="Herramienta de desarrollo: conmutador rápido de rol"
+          >
+            <span className="text-zinc-400 px-1 font-mono">Dev:</span>
             <button
               type="button"
               onClick={() => switchRole('admin')}
@@ -109,7 +126,7 @@ export function UserSessionBar() {
         <button
           type="button"
           onClick={handleSignOut}
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-zinc-100 hover:bg-zinc-200 text-zinc-700 transition-colors font-medium"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 rounded transition-colors"
           title="Cerrar sesión"
         >
           <LogOut className="w-3.5 h-3.5" />

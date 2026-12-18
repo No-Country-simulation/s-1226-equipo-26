@@ -21,8 +21,9 @@ export function AccessDenied({ requiredRole, message }: AccessDeniedProps) {
       case 'porter':
         return '/porteria';
       case 'resident':
-      default:
         return '/app';
+      default:
+        return '/login';
     }
   };
 
@@ -34,8 +35,9 @@ export function AccessDenied({ requiredRole, message }: AccessDeniedProps) {
       case 'porter':
         return 'Ir a Panel de Portería';
       case 'resident':
-      default:
         return 'Ir a Mi Residencia (PWA)';
+      default:
+        return 'Volver al inicio de sesión';
     }
   };
 

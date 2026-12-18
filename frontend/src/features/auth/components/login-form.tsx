@@ -67,11 +67,17 @@ export function LoginForm({ forcedError }: LoginFormProps) {
       return;
     }
 
-    // Redirigir según rol o returnTo
-    if (returnTo) {
+    // Redirigir según rol o returnTo (sanitizado contra Open Redirect)
+    const isValidReturnTo =
+      returnTo &&
+      returnTo.startsWith('/') &&
+      !returnTo.startsWith('//') &&
+      !returnTo.includes('://');
+
+    if (isValidReturnTo) {
       router.push(returnTo);
     } else {
-      redirectToRoleSurface(result.role || primaryRole);
+      redirectToRoleSurface(result.role ?? primaryRole);
     }
   };
 
@@ -84,8 +90,11 @@ export function LoginForm({ forcedError }: LoginFormProps) {
         router.push('/porteria');
         break;
       case 'resident':
-      default:
         router.push('/app');
+        break;
+      default:
+        // Si el usuario no tiene rol asignado o no es válido, enviar a /unauthorized
+        router.push('/unauthorized');
         break;
     }
   };
