@@ -1,0 +1,20 @@
+{
+  "name": "e2e",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "playwright test",
+    "report": "playwright show-report",
+    "api": "newman run ../postman/ediflow.postman_collection.json -e ../postman/environments/compose.postman_environment.json -r cli,junit --reporter-junit-export test-results/postman-junit.xml"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^22.20.8",
+    "newman": "^6.2.3"
+  }
+}
