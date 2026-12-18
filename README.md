@@ -25,44 +25,142 @@ Gestión de edificios con tres superficies: administración (desktop), portería
 └── package.json         Atajos del entorno (up, down, reset, status, logs, seed)
 ```
 
+
 ## Levantar todo en local
 
-El entorno local son dos piezas: el **Supabase CLI** levanta Postgres, Auth, Realtime, Storage, Mailpit y Studio, y **Docker Compose** levanta la API y la web. `npm run up` arranca las dos.
+El entorno local utiliza Supabase CLI para PostgreSQL,
+Auth, Realtime, Storage, Mailpit y Studio, y Docker
+Compose para la API y la web.
 
-Requisitos: **Docker Desktop abierto** (Docker Compose 2.24 o superior) y **Node.js 22 con npm**. El Supabase CLI viene como dependencia del repo: se usa con `npx supabase ...`, no hace falta instalarlo.
+Requisitos: Docker Desktop abierto, Docker Compose
+2.24 o superior y Node.js 22 con npm.
+
+### Primera instalación
+
+#### 1. Instalar dependencias
+
+Desde la raíz del repositorio:
 
 ```bash
-# 1. Dependencias de la raíz (instala el Supabase CLI)
-npm install
-
-# 2. Variables de entorno (una sola vez)
-cp backend/.env.example backend/.env
-cp frontend/.env.example frontend/.env.local
-
-# 3. Levantar Supabase, API y web
-npm run up            # = supabase start + docker compose up -d --build
-
-# 4. Copiar las claves locales a backend/.env y frontend/.env.local
-npx supabase status   # anon key, service_role key y JWT secret
-
-# 5. Migraciones y datos de prueba
-npm run reset         # reaplica las migraciones y carga el seed (la API ya aplica las migraciones al arrancar)
+npm ci
 ```
 
-Después de completar las claves en los `.env`, reiniciar la API y la web (`npm run up` otra vez) para que las lean.
+Crear los archivos de entorno a partir de
+`backend/.env.example` y `frontend/.env.example`.
 
-| Servicio | URL | Verificación |
-| --- | --- | --- |
-| Web | http://localhost:3000 | Portada con links a las tres superficies |
-| API | http://localhost:3001/health | `{"status":"ok","database":"up"}` |
-| Base | `postgresql://postgres:postgres@localhost:54322/postgres` | Conectarse con cualquier cliente de Postgres |
-| Supabase API (Auth, Storage, Realtime) | http://localhost:54321 | `npx supabase status` |
-| Studio | http://localhost:54323 | Explorar tablas y usuarios |
-| Mailpit | http://localhost:54324 | Bandeja de los mails que envía Auth |
+No sobrescribir archivos .env existentes.
 
-La primera vez tarda varios minutos (descarga las imágenes de Supabase e instala dependencias). Después, el código se recarga solo al guardar.
+#### 2. Levantar Supabase local
 
-Verificar con `docker compose ps` (la `api` tiene que figurar como `healthy`) y `npm run status` (stack de Supabase). Si la `api` se reinicia en bucle, ver `npm run logs` (lo más común: falta una variable en `backend/.env`).
+```bash
+npx supabase start
+npx supabase status
+```
+
+Completar las claves de Supabase en los archivos
+de entorno correspondientes.
+
+Las claves privadas nunca se suben al repositorio.
+
+#### 3. Aplicar las migraciones iniciales
+
+```bash
+docker compose build api
+docker compose run --rm --no-deps api npm run db:deploy
+```
+
+Las migraciones crean el esquema, las políticas RLS
+y los roles internos de PostgreSQL.
+
+#### 4. Configurar el usuario restringido
+
+Conectarse a PostgreSQL local:
+
+```bash
+docker exec -it supabase_db_ediflow psql -X -h 127.0.0.1 -U postgres -d postgres -W
+```
+
+La contraseña administrativa predeterminada del
+Supabase local es postgres.
+
+Dentro de psql:
+
+```sql
+\password ediflow_app
+```
+
+Asignar una contraseña local y confirmarla.
+
+Salir mediante:
+
+```sql
+\q
+```
+
+Completar backend/.env:
+
+- DATABASE_URL: conexión con ediflow_app.
+- DIRECT_URL: conexión administrativa con postgres.
+- EDIFLOW_APP_DB_PASSWORD: contraseña local de ediflow_app.
+- SUPABASE_URL: URL interna de Supabase.
+- SUPABASE_JWT_ISSUER: emisor del JWT.
+- SUPABASE_SERVICE_ROLE_KEY: clave privada del backend.
+
+Formato de DATABASE_URL:
+
+postgresql://ediflow_app:PASSWORD@host.docker.internal:54322/postgres
+
+Si la contraseña contiene caracteres reservados,
+codificarlos correctamente en la URL.
+
+#### 5. Configurar los usuarios de prueba
+
+Desde Supabase Studio, crear los usuarios Auth de prueba
+y copiar sus identificadores a las variables SEED_AUTH_*
+de backend/.env.
+
+Los usuarios deben estar confirmados para poder iniciar
+sesión mediante email y contraseña.
+
+#### 6. Levantar la aplicación
+
+```bash
+npm run up
+npm run seed
+```
+
+El seed utiliza DIRECT_URL y vincula los usuarios Auth
+con las cuentas, personas y roles del dominio.
+
+No utilizar npm run reset para una instalación normal.
+
+#### 7. Verificar el entorno
+
+```bash
+docker compose ps
+docker compose exec api npm run test
+docker compose exec api npm run test:e2e
+docker compose exec api npm run db:drift
+```
+
+La API debe responder correctamente en:
+
+http://localhost:3001/health
+
+### Arranques posteriores
+
+Una vez configurado el entorno:
+
+```bash
+npm run up
+```
+
+La API utiliza exclusivamente el rol restringido
+ediflow_app para las consultas ordinarias.
+
+Si se reconstruye la base desde cero, comprobar
+nuevamente la configuración del rol y los usuarios Auth.
+
 
 ### Comandos
 

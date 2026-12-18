@@ -14,6 +14,8 @@ import {
 
 import { HealthService } from '../services/health.service.js';
 
+import { Public } from '../decorators/public.decorator.js';
+
 @ApiTags('Health')
 @Controller('health')
 export class HealthController {
@@ -21,6 +23,7 @@ export class HealthController {
     private readonly healthService: HealthService,
   ) {}
 
+  @Public()
   @Get()
   @ApiOperation({
     summary: 'Consultar el estado de la API',

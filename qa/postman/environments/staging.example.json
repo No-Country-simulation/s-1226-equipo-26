@@ -1,9 +1,0 @@
-{
-  "name": "Ediflow - staging (ejemplo)",
-  "values": [
-    { "key": "baseUrl", "value": "https://<url-de-la-api>", "enabled": true },
-    { "key": "tokenAdmin", "value": "", "enabled": true },
-    { "key": "tokenPorteria", "value": "", "enabled": true },
-    { "key": "tokenResidente", "value": "", "enabled": true }
-  ]
-}
