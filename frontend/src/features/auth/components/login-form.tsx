@@ -67,15 +67,22 @@ export function LoginForm({ forcedError }: LoginFormProps) {
       return;
     }
 
-    // Redirigir según rol o returnTo (sanitizado contra Open Redirect)
-    const isValidReturnTo =
-      returnTo &&
-      returnTo.startsWith('/') &&
-      !returnTo.startsWith('//') &&
-      !returnTo.includes('://');
+    // Redirigir según rol o returnTo (validación segura contra Open Redirect basada en URL origin)
+    const isSafeReturnTo = (value: string | null): boolean => {
+      if (!value) return false;
+      // Rechazar cualquier intento de escape con backslash (ej. /\evil.com)
+      if (value.includes('\\')) return false;
+      try {
+        const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
+        const parsed = new URL(value, origin);
+        return parsed.origin === origin && value.startsWith('/') && !value.startsWith('//');
+      } catch {
+        return false;
+      }
+    };
 
-    if (isValidReturnTo) {
-      router.push(returnTo);
+    if (isSafeReturnTo(returnTo)) {
+      router.push(returnTo!);
     } else {
       redirectToRoleSurface(result.role ?? primaryRole);
     }
@@ -122,12 +129,6 @@ export function LoginForm({ forcedError }: LoginFormProps) {
         <p className="text-xs md:text-[13px] text-zinc-500 mt-1 max-w-[320px]">
           Ingresa a tu cuenta de administración, portería o residente.
         </p>
-      </div>
-
-      {/* Tenant Context Indicator */}
-      <div className="mb-4 px-3 py-1.5 bg-zinc-50 rounded-md border border-zinc-200 flex items-center justify-between text-[11px] text-zinc-600">
-        <span className="font-medium text-zinc-700">Organización:</span>
-        <span className="font-mono text-zinc-900">Grupo Austral (ORG-AU-09)</span>
       </div>
 
       {/* Error Banner Slot [1a] */}

@@ -134,22 +134,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const isDev = process.env.NODE_ENV === 'development';
 
-  const syncBackendSession = useCallback(async (currentSession: Session | null) => {
-    if (!currentSession?.access_token) {
-      setBackendSession(null);
-      return;
-    }
-
-    try {
-      const data = await apiClient.post<AuthSessionResponse>('/auth/session');
-      setBackendSession(data);
-    } catch (err) {
-      // Si el backend no está disponible o falla, los claims del token JWT actúan como fallback seguro
-      console.warn('POST /auth/session no disponible o falló, usando claims de token JWT:', err);
-      setBackendSession(null);
-    }
-  }, []);
-
   useEffect(() => {
     let mounted = true;
 
@@ -161,9 +145,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         if (mounted) {
           setSession(data.session);
-          if (data.session) {
-            await syncBackendSession(data.session);
-          }
         }
       } catch (err) {
         console.error('Unexpected error during auth init:', err);
@@ -176,9 +157,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     initializeAuth();
 
+    // Callback síncrono sin await para evitar deadlocks con getSession() según docs de Supabase
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (event: AuthChangeEvent, newSession: Session | null) => {
+    } = supabase.auth.onAuthStateChange((event: AuthChangeEvent, newSession: Session | null) => {
       if (!mounted) return;
 
       if (event === 'SIGNED_OUT' || !newSession) {
@@ -199,26 +181,48 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      if (event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN') {
-        setSession(newSession);
-        await syncBackendSession(newSession);
-        setIsLoading(false);
-      }
+      setSession(newSession);
+      setIsLoading(false);
     });
 
     return () => {
       mounted = false;
       subscription.unsubscribe();
     };
-  }, [syncBackendSession]);
+  }, []);
+
+  // Sincronización desacoplada con el backend en un useEffect reactivo al access_token
+  useEffect(() => {
+    let active = true;
+
+    if (!session?.access_token) {
+      setBackendSession(null);
+      return;
+    }
+
+    apiClient
+      .post<AuthSessionResponse>('/auth/session')
+      .then((data) => {
+        if (active) {
+          setBackendSession(data);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          console.warn('POST /auth/session no disponible o falló, usando claims de token JWT:', err);
+          setBackendSession(null);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [session?.access_token]);
 
   const refreshSession = useCallback(async () => {
     const { data } = await supabase.auth.getSession();
     setSession(data.session);
-    if (data.session) {
-      await syncBackendSession(data.session);
-    }
-  }, [syncBackendSession]);
+  }, []);
 
   const signIn = useCallback(
     async (email: string, password: string) => {
