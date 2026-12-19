@@ -44,6 +44,7 @@ services:
       - path: ./frontend/.env.local
         required: false
     environment:
+      INTERNAL_API_URL: http://api:3001
       NEXT_PUBLIC_API_URL: http://localhost:3001
       WATCHPACK_POLLING: "true"
     ports:
