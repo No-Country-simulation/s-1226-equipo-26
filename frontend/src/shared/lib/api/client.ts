@@ -1,3 +1,5 @@
+import { supabase } from '@/shared/lib/supabase/client';
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -53,6 +55,19 @@ async function request<T>(
     'Content-Type': 'application/json',
   };
 
+  // Adjuntar access token de Supabase en cliente navegador
+  if (typeof window !== 'undefined') {
+    try {
+      const { data } = await supabase.auth.getSession();
+      const token = data.session?.access_token;
+      if (token) {
+        defaultHeaders['Authorization'] = `Bearer ${token}`;
+      }
+    } catch {
+      // Continuar sin token si falla la lectura de sesión local
+    }
+  }
+
   const response = await fetch(url.toString(), {
     headers: {
       ...defaultHeaders,
@@ -62,6 +77,15 @@ async function request<T>(
   });
 
   if (!response.ok) {
+    // Si la API devuelve 401 Unauthorized y estamos en el navegador, redirigir a /login
+    if (response.status === 401 && typeof window !== 'undefined') {
+      if (!window.location.pathname.startsWith('/login')) {
+        const returnTo = encodeURIComponent(window.location.pathname + window.location.search);
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Interceptor HTTP desacoplado de React components
+        window.location.href = `/login?returnTo=${returnTo}`;
+      }
+    }
+
     let errorData: unknown;
     try {
       errorData = await response.json();
