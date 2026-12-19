@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { QueryProvider } from "@/shared/providers/query-provider";
+import { AuthProvider } from "@/features/auth/context/auth-context";
 import { PwaRegister } from "@/shared/components/pwa-register";
 import "./globals.css";
 
@@ -45,8 +46,10 @@ export default function RootLayout({
     >
       <body className="min-h-full flex flex-col">
         <QueryProvider>
-          {children}
-          <PwaRegister />
+          <AuthProvider>
+            {children}
+            <PwaRegister />
+          </AuthProvider>
         </QueryProvider>
       </body>
     </html>
