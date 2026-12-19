@@ -246,7 +246,7 @@ La prueba de aceptación de consumo se ejecuta contra `consume(tx)` en ED-115; l
 
 > **Alcance documental:** Esta propuesta no modifica el texto de ningún RF ni RN. Los 13 RN y los 6 RF directos (+RF-06 indirecto) se cumplen con la implementación; los únicos cambios documentales previstos son en spec.md (R-ACC-02, R-ACC-03, R-ACC-09, §1/§4/§7), 07-casos-uso.md (UC-07 y UC-08), el borrador OpenAPI y las issues #25, #13 y #17, y se harán recién después de las confirmaciones.
 
-> **Alcance de este PR:** Este PR versiona únicamente `docs/04-specs/access/plan.md`; la edición de esta pasada se limita a esta §9. No edita spec, UC, OpenAPI, issues ni `tasks.md`, y no se comentan issues en este paso: el Draft PR es la notificación al equipo, no una autorización de implementación ni de merge.
+> **Alcance de la entrega:** el commit `1c5fa27` agrega únicamente `docs/04-specs/access/plan.md`; el PR conserva además cambios previos de la rama (spec, RF/RN/UC, OpenAPI y QA), que también deben revisarse. En este paso no se editan issues ni `tasks.md` ni se comentan issues: el Draft PR es un aviso al equipo, no una autorización para implementar ni mergear.
 
 ### Frontera de ED-115/ED-116
 
