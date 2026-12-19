@@ -81,7 +81,7 @@ export function LoginForm({ forcedError }: LoginFormProps) {
       }
     };
 
-    if (isSafeReturnTo(returnTo)) {
+    if (isSafeReturnTo(returnTo) && !returnTo!.startsWith('/login')) {
       router.push(returnTo!);
     } else {
       redirectToRoleSurface(result.role ?? primaryRole);

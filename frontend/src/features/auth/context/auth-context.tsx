@@ -176,6 +176,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           window.location.pathname !== '/'
         ) {
           const returnTo = encodeURIComponent(window.location.pathname + window.location.search);
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Ejecutado en callback global fuera del ciclo de render de React
           window.location.href = `/login?returnTo=${returnTo}`;
         }
         return;
@@ -196,7 +197,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let active = true;
 
     if (!session?.access_token) {
-      setBackendSession(null);
       return;
     }
 
@@ -282,6 +282,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [isDev],
   );
 
+  const selectBuilding = useCallback(async (buildingId: string) => {
+    try {
+      const data = await apiClient.post<AuthSessionResponse>('/auth/session', { buildingId });
+      setBackendSession(data);
+    } catch (err) {
+      console.error('Error selecting active building:', err);
+    }
+  }, []);
+
   const userData = useMemo(() => extractUserData(session, backendSession), [session, backendSession]);
 
   const value: AuthState = useMemo(() => {
@@ -299,8 +308,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signOut,
       switchRole: isDev ? switchRole : undefined,
       refreshSession,
+      selectBuilding,
     };
-  }, [userData, activeRoleOverride, isLoading, session, error, signIn, signOut, switchRole, refreshSession, isDev]);
+  }, [userData, activeRoleOverride, isLoading, session, error, signIn, signOut, switchRole, refreshSession, selectBuilding, isDev]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

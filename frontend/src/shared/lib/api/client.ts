@@ -81,6 +81,7 @@ async function request<T>(
     if (response.status === 401 && typeof window !== 'undefined') {
       if (!window.location.pathname.startsWith('/login')) {
         const returnTo = encodeURIComponent(window.location.pathname + window.location.search);
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Interceptor HTTP desacoplado de React components
         window.location.href = `/login?returnTo=${returnTo}`;
       }
     }

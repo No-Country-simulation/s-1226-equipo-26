@@ -23,4 +23,5 @@ export interface AuthState extends UserContextData {
   signOut: () => Promise<void>;
   switchRole?: (role: AppRole) => void;
   refreshSession: () => Promise<void>;
+  selectBuilding?: (buildingId: string) => Promise<void>;
 }
