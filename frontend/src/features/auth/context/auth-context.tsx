@@ -5,6 +5,7 @@ import type { Session, AuthChangeEvent } from '@supabase/supabase-js';
 import { supabase } from '@/shared/lib/supabase/client';
 import { apiClient } from '@/shared/lib/api/client';
 import type { AppRole, AuthState, UserContextData } from '../types/auth';
+import { translateAuthError } from '../utils/auth-errors';
 
 const AuthContext = createContext<AuthState | undefined>(undefined);
 
@@ -234,8 +235,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         });
 
         if (signInError) {
-          setError(signInError.message);
-          return { success: false, error: signInError.message };
+          const translatedError = translateAuthError(signInError.message);
+          setError(translatedError);
+          return { success: false, error: translatedError };
         }
 
         setSession(data.session);
@@ -252,7 +254,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const userContext = extractUserData(data.session, currentBackend);
         return { success: true, role: userContext.primaryRole };
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : 'Error desconocido de autenticación';
+        const rawMessage = err instanceof Error ? err.message : 'Error desconocido de autenticación';
+        const message = translateAuthError(rawMessage);
         setError(message);
         return { success: false, error: message };
       }

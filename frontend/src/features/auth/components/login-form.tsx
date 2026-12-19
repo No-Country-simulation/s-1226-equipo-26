@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../hooks/use-auth';
 import type { AppRole } from '../types/auth';
+import { translateAuthError } from '../utils/auth-errors';
 
 interface LoginFormProps {
   forcedError?: boolean;
@@ -63,7 +64,7 @@ export function LoginForm({ forcedError }: LoginFormProps) {
     setIsSubmitting(false);
 
     if (!result.success) {
-      setErrorMessage(result.error || 'Credenciales inválidas');
+      setErrorMessage(translateAuthError(result.error));
       return;
     }
 
