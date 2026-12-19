@@ -31,20 +31,22 @@ Una RN es una verdad del dominio que se cumple siempre, incluso si nadie la pidi
 | ID | Regla | Dónde se hace cumplir |
 | --- | --- | --- |
 | RN-09 | Una visita pertenece a una unidad y tiene fecha/hora de validez y motivo obligatorio | `visits` |
-| RN-10 | Una visita recurrente genera un pase válido por cada fecha configurada; no un pase con ventana infinita | Servicio de emisión |
+| RN-10 | Cada fecha de una recurrencia se materializa como una visita independiente con su propio pase y ventana; su estado y cancelación son independientes y nunca se emite un pase de ventana extendida | Servicio de emisión + máquina de estados |
 | RN-11 | Un pase es de un solo uso: el primer escaneo válido lo consume de forma atómica | `used_at` con `UPDATE ... WHERE used_at IS NULL` |
-| RN-12 | Un pase vale solo dentro de su ventana de validez. Fuera de ella se rechaza con el motivo | Validación server-side; nunca en el cliente |
+| RN-12 | Un pase vale solo dentro de su ventana de validez y se rechaza fuera de ella con el motivo. Hereda la ventana de su visita y solo puede acotarse al emitir; en S1 no existe un tope global ni por edificio adicional | Validación server-side; emisión de pases |
 | RN-13 | Un pase pertenece a una visita y a una unidad. Un pase de la unidad A presentado en el edificio B se rechaza aunque la firma sea válida | Validación de tenant en el check-in |
 | RN-14 | La validación del pase es siempre server-side. El QR del celular es una representación, no la autoridad | Endpoint `check-in` |
 | RN-15 | El código de respaldo (sin cámara) identifica al pase y sigue las mismas reglas que el QR | Mismo servicio de consumo |
-| RN-16 | Solo el personal de portería del edificio puede registrar ingreso o egreso, y queda registrado quién lo hizo | Guard de rol + `staff_id` en `access_events` |
+| RN-16 | Solo el personal de portería con staff activo y turno vigente en el edificio puede validar pases o registrar ingreso/egreso, y queda registrado quién lo hizo | Guard de rol + ámbito de turno + `staff_id` en `access_events` |
 | RN-17 | Una salida cierra el acceso abierto de esa visita. No puede haber dos ingresos abiertos del mismo pase | Verificación de acceso abierto antes de insertar |
+| RN-30 | Solo el residente que creó una visita o la administración de su organización puede cancelarla; otro residente de la misma unidad no tiene ese permiso | Política RLS + servicio de visitas |
+| RN-31 | Un pase se revoca únicamente como efecto de cancelar su visita; no existe revocación individual. La cancelación revoca todos sus pases `emitido` en el mismo acto | Transición de `visits` + actualización transaccional de `qr_passes` |
 
 ## Auditoría
 
 | ID | Regla | Dónde se hace cumplir |
 | --- | --- | --- |
-| RN-18 | Toda transición relevante de dominio emite un evento con edificio, unidad, actor, tipo de entidad, identificador y fecha | Servicio de auditoría, no el controlador |
+| RN-18 | Toda transición relevante de dominio y todo rechazo que identifica un pase emiten un evento con edificio, unidad, actor, tipo de entidad, identificador y fecha. Una presentación irreconocible no emite evento de dominio: deja solo traza técnica sin datos personales (RNF-25) | Servicio de auditoría + registro técnico |
 | RN-19 | `events` es append-only: no admite `UPDATE` ni `DELETE` | Permisos de rol en Postgres + trigger que rechaza la operación |
 | RN-20 | Corregir un hecho no es editar el evento, es emitir uno nuevo que lo compensa | Diseño de los tipos de evento |
 | RN-21 | Un evento siempre tiene actor. Los procesos automáticos usan un actor de sistema explícito, nunca `NULL` | `NOT NULL` + valor de sistema |

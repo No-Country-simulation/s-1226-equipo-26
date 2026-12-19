@@ -133,15 +133,15 @@ Formato: actor, precondición, flujo principal, excepciones, postcondición y tr
 - **Flujo principal:**
   1. El residente abre "Autorizar visita".
   2. Completa nombre del visitante, fecha, motivo y, opcionalmente, recurrencia.
-  3. El sistema valida y crea la visita sobre su unidad.
-  4. El sistema emite el pase QR firmado correspondiente a cada fecha.
-  5. El residente ve el pase en su listado y puede compartirlo.
+  3. El sistema valida y crea una visita independiente sobre su unidad por cada fecha configurada.
+  4. El sistema emite el pase QR firmado correspondiente a cada visita y fecha.
+  5. El residente ve los pases en su listado y puede compartirlos.
 - **Excepciones:**
   - Fecha pasada: `400`.
   - Sin motivo: `400` (RN-09).
   - Recurrencia con más fechas que el máximo permitido: se rechaza con el límite en el mensaje.
   - Membresía vencida: no puede crear visitas sobre esa unidad.
-- **Postcondición:** la visita existe y el pase está disponible para portería.
+- **Postcondición:** existen las visitas y sus pases están disponibles para portería; cada fecha tiene un ciclo de vida independiente (RN-10).
 - **Trazabilidad:** RF-08, RF-09, RF-13 · RN-06, RN-09, RN-10 · ED-108 · casos TC-ACC-01, TC-ACC-02.
 
 ## UC-08 — Consultar pases y mostrar el QR
@@ -151,7 +151,7 @@ Formato: actor, precondición, flujo principal, excepciones, postcondición y tr
 - **Flujo principal:**
   1. El residente abre "Mis pases".
   2. Ve los pases con estado: vigente, usado, vencido.
-  3. Abre uno y la PWA muestra el QR con el nombre del visitante y la vigencia visible.
+  3. Abre uno y la PWA muestra el mismo QR y código manual emitidos, con el nombre del visitante y la vigencia visible.
 - **Excepciones:**
   - Sin visitas: estado vacío diseñado, no una pantalla en blanco.
   - Pase usado o vencido: se muestra el estado y no se permite compartirlo como vigente.
@@ -164,7 +164,7 @@ Formato: actor, precondición, flujo principal, excepciones, postcondición y tr
 - **Precondición:** sesión de portería en turno sobre el edificio; el visitante presenta el pase.
 - **Flujo principal:**
   1. Portería abre el escáner y lee el QR (o ingresa el código manual si la cámara falla).
-  2. El backend verifica la firma, la ventana de validez, el edificio y el estado del pase.
+  2. El backend verifica la firma, la ventana y el estado del pase, y contrasta el edificio y la unidad declarados con el pase y el turno vigente; nunca confía en lo declarado (RN-03, RN-13, RN-16).
   3. Si es válido, el backend consume el pase de forma atómica y crea el registro de ingreso con quién lo validó.
   4. Emite el evento de ingreso con edificio, unidad, visitante y actor.
   5. La tablet confirma en pantalla en tres toques o menos.
