@@ -4,13 +4,13 @@ Carpeta de aseguramiento de calidad del equipo S-1226-26.
 
 ## Estructura
 
-| Carpeta                 | Contenido                                                     |
-| ----------------------- | ------------------------------------------------------------- |
-| `docs/`                 | Plan de pruebas (ED-118) y documentos de QA                   |
-| `test-cases/`           | Casos de prueba manuales por sprint (CSV)                     |
-| `postman/`              | Colecciones de Postman para probar la API                     |
-| `postman/environments/` | Variables de entorno (local, staging). Sin contraseñas reales |
-| `e2e/`                  | Pruebas automatizadas E2E con Playwright (Sprint 4, ED-410)   |
+| Carpeta                 | Contenido                                                         |
+| ----------------------- | ----------------------------------------------------------------- |
+| `docs/`                 | Plan de pruebas (ED-118) y documentos de QA                       |
+| `test-cases/`           | Casos de prueba manuales por sprint (CSV)                         |
+| `postman/`              | Colecciones de Postman para probar la API                         |
+| `postman/environments/` | Variables de entorno (local, staging). Sin contraseñas reales     |
+| `e2e/`                  | Pruebas automatizadas E2E con Playwright (desde Sprint 1, ED-123) |
 
 ## Cómo correr las pruebas
 
