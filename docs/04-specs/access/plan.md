@@ -1,6 +1,6 @@
 ---
 estado: borrador
-version: 0.3
+version: 0.4
 fecha: 2026-12-19
 ---
 
@@ -229,7 +229,7 @@ Las pruebas de integración usan `p_at` fijo en `2026-12-20 23:59 ART` y `2026-1
 | `R-ACC-09` | Lista blanca, actor y minimización de payload/log | Evento en la misma tx, rollback, append-only, identificable vs irreconocible, ausencia de fuga entre organizaciones y rechazo entre edificios: turno en el edificio declarado, `building_id`/`unit_id` reales del pase y ámbito declarado en payload | Revisión QA de bitácora y del caso entre edificios; no inventar un `TC-xx` sin QA |
 | RNF-03/04/19/25 | Validadores y clasificadores | Medición de rechazo `<1 s` con datos sembrados, concurrencia y escaneo de logs | La medición real de tablet/latencia queda para ED-109/ED-120; RNF-06 no se cubre aquí |
 
-**Discrepancia de ID que QA debe resolver:** la revisión cita `TC-QR-06` para el cruce de edificios, pero `qa/test-cases/casos-sprint1.csv:21` asigna ese caso a `TC-QR-04`; `:23` asigna `TC-QR-06` a “antes del inicio de su ventana”. El test de integración se identifica por el comportamiento (rechazo entre edificios con evento persistido) hasta que QA alinee el ID; no se renombra ningún caso silenciosamente.
+**Discrepancia de ID `TC-QR-04`/`TC-QR-06` — resuelta el 2026-12-19:** QA confirmó que `qa/test-cases/casos-sprint1.csv` es la fuente de IDs (`TC-QR-04` = cruce de edificios, `TC-QR-06` = antes del inicio de su ventana) y la spec §5 quedó alineada con esa asignación. El test de integración se identifica por el comportamiento (rechazo entre edificios con evento persistido) y cita el ID del CSV; no se renombra ningún caso silenciosamente.
 
 La prueba de aceptación de consumo se ejecuta contra `consume(tx)` en ED-115; la prueba de humo que escanea y registra ingreso solo puede cerrarse cuando ED-116 compone ese servicio con `access_events`. Esta distinción debe quedar escrita en la spec para que el criterio de éxito no prometa un E2E que ED-115 deliberadamente no expone.
 
@@ -242,7 +242,7 @@ La prueba de aceptación de consumo se ejecuta contra `consume(tx)` en ED-115; l
 | Día local, RLS y auditoría | Luciano y Marcos (ED-113/ED-112; contexto del PR #37 y del comentario de Marcos sobre `local_today()`) | Revisar la migración nueva de `America/Argentina/Buenos_Aires`: helpers `local_today()` y `local_day_range()`, reemplazo de los 12 usos UTC en `can_access_building`, `can_access_unit`, `app_unit_memberships_select`, `list_porter_residents`, `app_visits_select` y `app_qr_passes_select`, más los ajustes de RLS/auditoría. Es una migración nueva que debe coordinarse con ED-110/ED-117. |
 | Contrato de ocurrencias y respuesta | Kevin (ED-115/116) y el responsable de ED-108 | Confirmar las ocurrencias explícitas ISO, `passWindow` en visita simple y recurrente, el máximo 31 y `VisitCreated.items` antes de tocar OpenAPI y spec. |
 | Titularidad de lecturas | Kevin y el responsable de ED-104/UC-08 | Confirmar R-ACC-02/UC-08: metadatos de visita y material de pase solo para el creador residente, antes de implementar RLS y endpoints. |
-| Discrepancia de casos QR | QA — alexcalldev (ED-119/120/121) | Resolver la discrepancia `TC-QR-04`/`TC-QR-06`; ED-115 no renombra casos ni asigna el ID por su cuenta. |
+| Discrepancia de casos QR | QA — alexcalldev (ED-119/120/121) | ✅ Resuelta el 2026-12-19: QA confirmó que el CSV es la fuente de IDs y la spec §5 quedó alineada; ED-115 no renombra casos. |
 
 > **Alcance documental:** Esta propuesta no modifica el texto de ningún RF ni RN. Se cumplen con la implementación los 13 RN citados en spec.md §3/§6 y los 4 RF que la spec cita como origen (RF-08, RF-09, RF-10, RF-13), con RF-06 (membresía vigente) y RF-07 (turnos) como dependencias indirectas ya cubiertas por ED-114/ED-113. Los cambios documentales pendientes se listan en «Cambio documental» de este mismo §9.
 
@@ -258,19 +258,18 @@ Kevin eligió **servicio compartido sin consumo público**. Hay que editar `spec
 | :--- | :--- | :--- |
 | Ocurrencias explícitas ISO 8601, `passWindow` en visita simple y recurrente, máximo 31 | Incorporada como propuesta concreta en §5.1; no se usa `frequency`/`interval`/`until` ni variable de entorno | Confirmar con Kevin (ED-115/116) y ED-108 el máximo, la frontera estricta `validFrom > now()` y el contrato de §5.1; recién después actualizar spec §7-1, UC-07 y DTO/OpenAPI (`oneOf`, `minItems: 1`, `maxItems: 31`, `VisitCreated.items`). QA verifica `TC-ACC-02`; este PR no edita casos de prueba |
 | Día local centralizado en `America/Argentina/Buenos_Aires` | Decisión incorporada en §5.5, coherente con el comentario de MarcosAVZ en PR #37 del 2026-12-18; se añade `local_day_range()` para no comparar `date` con `timestamptz` mediante la zona de sesión | Migración coordinada con ED-113/ED-110/ED-117; actualizar la nota de `/porteria/visits/today` y las pruebas de frontera; no repetir la zona en TypeScript |
-| Unicidad histórica `(org_id, manual_code_hash)` y rechazo en el ámbito real del pase | Adoptadas en §5.2/§5.4, incluida la excepción de turno en el edificio declarado para `qr_pass: rejected` | Actualizar el acuerdo parcial previo de issue #25 y avisar a Marcos/QA; alinear el ID del caso entre edificios antes de escribir el test manual |
+| Unicidad histórica `(org_id, manual_code_hash)` y rechazo en el ámbito real del pase | Adoptadas en §5.2/§5.4, incluida la excepción de turno en el edificio declarado para `qr_pass: rejected` | Actualizar el acuerdo parcial previo de issue #25 y avisar a Marcos (pendiente); ID del caso entre edificios ya alineado con QA (2026-12-19) |
 | Metadatos de visita y material de pase solo del creador para residente | Criterio restrictivo adoptado en §5.3/§5.4 para evitar filtrar `visitorName`, motivo y ventana a otro residente de la unidad | La spec actual solo prohíbe expresamente el material ajeno; Kevin debe confirmar y alinear `R-ACC-02`/UC-08 antes de implementar el predicado en `app_visits_select` |
 
 ### Cambio documental: ya alineado en esta rama vs. pendiente de confirmación
 
-**Ya alineado en esta rama** (commits `8d4b3e5` y `3a0d5e2`, incluidos en el diff del PR): spec §7 (siete decisiones como propuesta de Kevin), R-ACC-08 con RN-30/RN-31, UC-07/UC-08/UC-09 (flujos y postcondiciones), RF-08/RF-13, RN-10/RN-12/RN-16, retiro de emisión adicional y revocación individual del OpenAPI borrador, `TC-ACC-02`/`TC-QR-08` en `casos-sprint1.csv`, `docs/README.md` §5 y `docs/04-specs/README.md`.
+**Ya alineado en esta rama** (commits de esta rama, incluidos en el diff del PR): spec §7 (siete decisiones como propuesta de Kevin), R-ACC-08 con RN-30/RN-31, UC-07/UC-08/UC-09 (flujos y postcondiciones), RF-08/RF-13, RN-10/RN-12/RN-16, retiro de emisión adicional y revocación individual del OpenAPI borrador, `TC-ACC-02`/`TC-QR-08` en `casos-sprint1.csv`, alineación de IDs `TC-QR-04`/`TC-QR-06` en spec §5 según confirmación de QA (2026-12-19), `docs/README.md` §5 y `docs/04-specs/README.md`.
 
 **Pendiente de confirmación** (se ejecuta en el mismo acto que la confirmación correspondiente; la spec no queda por delante de su origen):
 * `spec.md`: R-ACC-02 (titularidad de metadatos de visita), R-ACC-03 y §4 (frontera `consume(tx)` interno y cierre de los TC-QR con ED-116), §1 (lista de RF).
 * `07-casos-uso.md`: detalles de UC-07/UC-08 que dependan del contrato de ocurrencias (máximo 31, `passWindow`).
 * OpenAPI borrador: `VisitCreate.oneOf`, `passWindow` en ambas variantes, máximo 31, `VisitCreated.items` y la nota de `/porteria/visits/today`.
 * Issues #25, #13 y #17: menciones antiguas («endpoint de revocación por parte del residente» en #25, «acción de revocar» en ED-104/ED-108) y el acuerdo previo del índice del código manual.
-* QA: resolver la discrepancia `TC-QR-04`/`TC-QR-06` señalada en §8 antes de asignar el caso manual de rechazo entre edificios.
 
 Las confirmaciones se piden por issue #25 con deadline explícito; si vence el plazo sin objeción, las propuestas de este §9 quedan como decisión de Kevin y estas alineaciones se ejecutan antes de `tasks.md`.
 

@@ -58,7 +58,7 @@
 ### P1 · El pase vale solo en su ventana y en su lugar
 
 - **Actor · valor:** Portería · el rechazo dice por qué, en el momento.
-- **Escenarios** (TC-QR-01, TC-QR-03, TC-QR-04, TC-QR-06, TC-QR-07):
+- **Escenarios** (IDs según `qa/test-cases/casos-sprint1.csv`, confirmado por QA el 2026-12-19): pase vencido → `TC-QR-01` · antes del inicio de su ventana → `TC-QR-06` · carácter alterado → `TC-QR-03` · emitido para un edificio y presentado en otro → `TC-QR-04` · presentada declarando otra unidad del mismo edificio → `TC-QR-07`:
   - Dado un pase vencido · Cuando se presenta · Entonces se rechaza con mensaje claro.
   - Dado un pase antes del inicio de su ventana · Cuando se presenta · Entonces se rechaza.
   - Dado un pase con un carácter alterado · Cuando se presenta · Entonces se rechaza como manipulado, sin revelar información del pase.
@@ -127,3 +127,4 @@ Estas siete decisiones son **propuesta de Kevin (2026-12-18) como default de tra
 | 2026-12-17 | Criterio de éxito, P1-3, P1-5 | TC-QR-01..06 → TC-QR-01..08 | Alineación con TC-QR-07 (otra unidad) y TC-QR-08 (revocado) agregados por QA en PR #39 | 8f9f438 |
 | 2026-12-18 | R-ACC-08, P1-5, §7-7 | Residente genérico y revocación individual → solo residente creador/admin cancela; revocación únicamente al cancelar la visita | Decisión de Kevin sobre la respuesta de Marcos en PR #37; se agregan RN-30 y RN-31 | 8d4b3e5 |
 | 2026-12-18 | R-ACC-01, R-ACC-02, R-ACC-05, R-ACC-09, R-ACC-10 y §7-1 a §7-7 | Preguntas abiertas → siete decisiones propuestas por Kevin como default (pendientes de contraste, ver §7) | Recurrencia por ocurrencia, turno como ámbito, auditoría diferenciada, reconsulta del mismo material, alcance declarado y contrastado, herencia de ventana y emisión adicional fuera de S1; complementa 8d4b3e5 | 3a0d5e2 |
+| 2026-12-19 | §5 P1-3 | Lista de IDs ambigua → IDs explícitos por escenario según el CSV | QA confirmó (2026-12-19) que `casos-sprint1.csv` es la fuente de IDs: `TC-QR-04` = cruce de edificios, `TC-QR-06` = antes del inicio de ventana; la spec cita los IDs del CSV | — |
