@@ -107,9 +107,9 @@
 
 ## 7. Decisiones y preguntas abiertas
 
-Kevin confirmó estas siete decisiones el 2026-12-18; no quedan preguntas de negocio abiertas. El seguimiento indica dónde se resuelven los detalles técnicos, no reabre la decisión.
+Estas siete decisiones son **propuesta de Kevin (2026-12-18) como default de trabajo**, pendientes de contraste con los responsables de ED-108, ED-104/UC-08, ED-113/ED-110/ED-117 y QA (detalle en `plan.md` §9). Se piden por issue #25 con deadline explícito: si vence el plazo sin objeción quedan confirmadas como decisión de Kevin; si hay objeción, se editan acá y en el RF/RN/UC afectado en el mismo acto. El seguimiento indica dónde se resuelven los detalles técnicos.
 
-| # | Decisión | Razonamiento | Seguimiento |
+| # | Decisión propuesta | Razonamiento | Seguimiento |
 | --- | --- | --- | --- |
 | 1 | **Recurrencia:** una visita independiente y un pase por fecha. El estado y la cancelación son por ocurrencia; no se define una cancelación de serie en S1. | Una visita con N pases dejaría las fechas siguientes colgadas de una visita `finalizada`. Materializar cada fecha conserva los estados terminales y la entrada/salida única por pase (RF-08, RN-10, UC-07). | Formato de recurrencia y respuesta agregada en `plan.md`; TC-ACC-02 cubre la decisión. |
 | 2 | **Ámbito de portería:** validar exige staff activo y turno vigente en el edificio. ED-113 provee el contexto de identidad y ámbito; el servicio de pases no crea otro mecanismo de autenticación. | RN-16 y UC-09 ya fijan esa precondición; duplicar la resolución del turno en cada servicio aumentaría el riesgo de divergencia. | La integración concreta se verifica en `plan.md`. |
@@ -124,6 +124,6 @@ Kevin confirmó estas siete decisiones el 2026-12-18; no quedan preguntas de neg
 | Fecha | Requisito | Antes → después | Motivo | Commit |
 | --- | --- | --- | --- | --- |
 | 2026-12-16 | R-ACC-01 a R-ACC-10 | — → borrador inicial | Primer borrador del área de accesos, derivado de ED-115 (#25), RF-08/09/10/13 y las decisiones de arquitectura del 16-12 | a94168e |
-| 2026-12-17 | Criterio de éxito, P1-3, P1-5 | TC-QR-01..06 → TC-QR-01..08 | Alineación con TC-QR-07 (otra unidad) y TC-QR-08 (revocado) agregados por QA en PR #39 | — |
-| 2026-12-18 | R-ACC-08, P1-5, §7-7 | Residente genérico y revocación individual → solo residente creador/admin cancela; revocación únicamente al cancelar la visita | Decisión de Kevin sobre la respuesta de Marcos en PR #37; se agregan RN-30 y RN-31 | — |
-| 2026-12-18 | R-ACC-01, R-ACC-02, R-ACC-05, R-ACC-09, R-ACC-10 y §7-1 a §7-7 | Preguntas abiertas → siete decisiones confirmadas por Kevin | Recurrencia por ocurrencia, turno como ámbito, auditoría diferenciada, reconsulta del mismo material, alcance declarado y contrastado, herencia de ventana y emisión adicional fuera de S1; complementa 8d4b3e5 | — |
+| 2026-12-17 | Criterio de éxito, P1-3, P1-5 | TC-QR-01..06 → TC-QR-01..08 | Alineación con TC-QR-07 (otra unidad) y TC-QR-08 (revocado) agregados por QA en PR #39 | 8f9f438 |
+| 2026-12-18 | R-ACC-08, P1-5, §7-7 | Residente genérico y revocación individual → solo residente creador/admin cancela; revocación únicamente al cancelar la visita | Decisión de Kevin sobre la respuesta de Marcos en PR #37; se agregan RN-30 y RN-31 | 8d4b3e5 |
+| 2026-12-18 | R-ACC-01, R-ACC-02, R-ACC-05, R-ACC-09, R-ACC-10 y §7-1 a §7-7 | Preguntas abiertas → siete decisiones propuestas por Kevin como default (pendientes de contraste, ver §7) | Recurrencia por ocurrencia, turno como ámbito, auditoría diferenciada, reconsulta del mismo material, alcance declarado y contrastado, herencia de ventana y emisión adicional fuera de S1; complementa 8d4b3e5 | 3a0d5e2 |

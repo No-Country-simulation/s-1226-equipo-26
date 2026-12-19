@@ -1,24 +1,24 @@
 ---
 estado: borrador
-version: 0.2
-fecha: 2026-12-18
+version: 0.3
+fecha: 2026-12-19
 ---
 
 # PLAN — ED-115 · accesos · cómo se construye
 
 > **Estado:** propuesta técnica pendiente de aprobación. No autoriza implementación ni la creación de `tasks.md`.
 > **Fuente de comportamiento:** `docs/04-specs/access/spec.md`. Este documento cita los `R-ACC-xx`, `RF-xx`, `RN-xx` y `UC-xx`; no los reescribe.
-> **Contraste realizado sobre:** `feature/ED-115-pase-qr` · `f9fe52a`, publicada en `origin`.
+> **Contraste realizado sobre:** `feature/ED-115-pase-qr` publicada en `origin`; las citas `archivo:línea` refieren al estado de la rama vigente al escribir este plan.
 
 ## 1. Resumen
 
 | Campo | Valor |
 | :--- | :--- |
 | Feature | ED-115 · pase QR firmado, vigencia, reconsulta y un solo uso |
-| Spec de referencia | `docs/04-specs/access/spec.md` · HEAD `f9fe52a` |
+| Spec de referencia | `docs/04-specs/access/spec.md` (versión vigente en la rama) |
 | Estado | `borrador` · revisión de hallazgos incorporada; pendiente de aprobación |
 | Dueño técnico | Backend · aprobación pendiente de Kevin |
-| Rama / HEAD de partida | `feature/ED-115-pase-qr` · `f9fe52a` |
+| Rama / HEAD de partida | `feature/ED-115-pase-qr` |
 
 Se propone construir la emisión inicial de visitas y pases, su reconsulta por el residente, la cancelación con revocación en cascada y un servicio interno de validación/consumo reutilizable. Quedan fuera el check-in/check-out como hechos operativos, el panel de portería, la emisión adicional, la revocación individual y el rate limit.
 
@@ -120,7 +120,7 @@ Ejemplo recurrente:
 }
 ```
 
-* Se valida todo el lote en el DTO/servicio antes de la primera inserción. En cada visita u ocurrencia se comprueban `validTo > validFrom`, `validFrom > now()` como regla estricta adoptada para hacer verificable la “fecha pasada” de UC-07, y una ventana de pase efectiva dentro de la ventana de la visita. Si ED-108 acuerda otra frontera para “fecha pasada”, se edita UC-07/spec antes de tasks. Si `passWindow` omite un límite, se hereda el correspondiente de la visita; si excede la ventana o queda invertida, se rechaza, no se recorta (RN-12).
+* Se valida todo el lote en el DTO/servicio antes de la primera inserción. En cada visita u ocurrencia se comprueban `validTo > validFrom`, `validFrom > now()` como regla estricta adoptada para hacer verificable la “fecha pasada” de UC-07, y una ventana de pase efectiva dentro de la ventana de la visita. Esta frontera estricta impide emitir un pase vigente en el instante de la creación (visita «de ahora»); si ED-108 necesita ese flujo, se acuerda con UC-07/spec antes de `tasks.md`. Si ED-108 acuerda otra frontera para “fecha pasada”, se edita UC-07/spec antes de tasks. Si `passWindow` omite un límite, se hereda el correspondiente de la visita; si excede la ventana o queda invertida, se rechaza, no se recorta (RN-12).
 * Los errores son `400` con la ruta del campo afectado (`validFrom`, `validTo`, `passWindow.validFrom`, `recurrence.occurrences[i].validTo`, etc.). No se debe depender del error `42501` del trigger de emisión para validar una fecha pasada.
 * El máximo `31` es una constante documentada en DTO/servicio y `maxItems: 31` en OpenAPI, no una variable de entorno. Superarlo responde `400` indicando el límite, como exige UC-07.
 * Cada ocurrencia crea una `Visit` `programada` y un `QrPass`; `visits.recurrence` guarda metadatos canónicos de la ocurrencia, no una serie con estado ni cancelación de serie. La creación de todas las ocurrencias es atómica: si falla una validación, colisión o auditoría, no queda ninguna ocurrencia a medias.
@@ -210,7 +210,7 @@ Las pruebas de integración usan `p_at` fijo en `2026-12-20 23:59 ART` y `2026-1
 | Día local calculado con UTC | membresía/turnos/listados | Helpers centrales `local_today()`/`local_day_range()` de §5.5, reemplazo de los doce usos UTC y pruebas en las fronteras 23:59/00:00 ART; coordinación con ED-110/ED-117 |
 | Metadatos de otro residente expuestos por membresía de unidad | `app_visits_select` y servicios de lectura | Predicado de creador en RLS y servicio para visitas y pases; test de otro residente de la misma unidad para metadatos y material |
 | Datos existentes rompen el índice | migración | Comprobación previa de duplicados, detención segura y remediación manual; no borrado automático |
-| Swagger público | `backend/src/main.ts:14-16` y `backend/src/config/swagger.config.ts:23-38` | Riesgo transversal separado; corrección/apagado y test 401 antes de demo o recomendación de merge, no tarea QR oculta |
+| Swagger expuesto en entornos no productivos | `backend/src/main.ts:14-16` lo habilita solo si `NODE_ENV !== 'production'`; `backend/src/config/swagger.config.ts:23-38` | Riesgo transversal separado (dev/staging/demo, no producción); corrección/apagado y test 401 antes de demo o recomendación de merge, no tarea QR oculta |
 | E2E sin usuarios reales | `SEED_AUTH_*` | No inventar UUID; completar usuarios confirmados y seed antes de E2E. Las pruebas de servicio/migración no dependen de eso |
 | Rate limit ausente | validación | Fuera de ED-115 por RNF-06/ED-406; no agregarlo silenciosamente |
 
@@ -244,9 +244,9 @@ La prueba de aceptación de consumo se ejecuta contra `consume(tx)` en ED-115; l
 | Titularidad de lecturas | Kevin y el responsable de ED-104/UC-08 | Confirmar R-ACC-02/UC-08: metadatos de visita y material de pase solo para el creador residente, antes de implementar RLS y endpoints. |
 | Discrepancia de casos QR | QA — alexcalldev (ED-119/120/121) | Resolver la discrepancia `TC-QR-04`/`TC-QR-06`; ED-115 no renombra casos ni asigna el ID por su cuenta. |
 
-> **Alcance documental:** Esta propuesta no modifica el texto de ningún RF ni RN. Los 13 RN y los 6 RF directos (+RF-06 indirecto) se cumplen con la implementación; los únicos cambios documentales previstos son en spec.md (R-ACC-02, R-ACC-03, R-ACC-09, §1/§4/§7), 07-casos-uso.md (UC-07 y UC-08), el borrador OpenAPI y las issues #25, #13 y #17, y se harán recién después de las confirmaciones.
+> **Alcance documental:** Esta propuesta no modifica el texto de ningún RF ni RN. Se cumplen con la implementación los 13 RN citados en spec.md §3/§6 y los 4 RF que la spec cita como origen (RF-08, RF-09, RF-10, RF-13), con RF-06 (membresía vigente) y RF-07 (turnos) como dependencias indirectas ya cubiertas por ED-114/ED-113. Los cambios documentales pendientes se listan en «Cambio documental» de este mismo §9.
 
-> **Alcance de la entrega:** el commit `1c5fa27` agrega únicamente `docs/04-specs/access/plan.md`; el PR conserva además cambios previos de la rama (spec, RF/RN/UC, OpenAPI y QA), que también deben revisarse. En este paso no se editan issues ni `tasks.md` ni se comentan issues: el Draft PR es un aviso al equipo, no una autorización para implementar ni mergear.
+> **Alcance de la entrega:** el commit `1c5fa27` agrega únicamente `docs/04-specs/access/plan.md`; el PR conserva además cambios previos de la rama (spec, RF/RN/UC, OpenAPI y QA), que también deben revisarse. En este paso no se editan issues ni `tasks.md`: el Draft PR es un aviso al equipo, no una autorización para implementar ni mergear. Las confirmaciones se piden por issue #25 con deadline explícito (ver «Cambio documental» más abajo).
 
 ### Frontera de ED-115/ED-116
 
@@ -261,11 +261,18 @@ Kevin eligió **servicio compartido sin consumo público**. Hay que editar `spec
 | Unicidad histórica `(org_id, manual_code_hash)` y rechazo en el ámbito real del pase | Adoptadas en §5.2/§5.4, incluida la excepción de turno en el edificio declarado para `qr_pass: rejected` | Actualizar el acuerdo parcial previo de issue #25 y avisar a Marcos/QA; alinear el ID del caso entre edificios antes de escribir el test manual |
 | Metadatos de visita y material de pase solo del creador para residente | Criterio restrictivo adoptado en §5.3/§5.4 para evitar filtrar `visitorName`, motivo y ventana a otro residente de la unidad | La spec actual solo prohíbe expresamente el material ajeno; Kevin debe confirmar y alinear `R-ACC-02`/UC-08 antes de implementar el predicado en `app_visits_select` |
 
-### Cambio documental pendiente, no ejecutado en esta entrega
+### Cambio documental: ya alineado en esta rama vs. pendiente de confirmación
 
-* Recién después de las confirmaciones se actualizarán `spec.md` (`R-ACC-02`, `R-ACC-03`, `R-ACC-09`, §1/§4/§7), `07-casos-uso.md` (UC-07 y UC-08), el borrador OpenAPI (`VisitCreate.oneOf`, `passWindow` en ambas variantes, máximo 31, `VisitCreated.items` y la nota de `/porteria/visits/today`) y las issues #25, #13 y #17. No se modifica el texto de ningún RF ni RN; la spec no debe quedar por delante de su origen.
-* Las menciones antiguas de issue #25 (“endpoint de revocación por parte del residente”) y de ED-104/ED-108 (“acción de revocar”) se revisarán con sus responsables en ese cambio posterior. En este paso no se modifican issues ni se envían comentarios; el PR es la notificación.
-* QA debe resolver la discrepancia `TC-QR-04`/`TC-QR-06` señalada en §8 antes de asignar el caso manual de rechazo entre edificios.
+**Ya alineado en esta rama** (commits `8d4b3e5` y `3a0d5e2`, incluidos en el diff del PR): spec §7 (siete decisiones como propuesta de Kevin), R-ACC-08 con RN-30/RN-31, UC-07/UC-08/UC-09 (flujos y postcondiciones), RF-08/RF-13, RN-10/RN-12/RN-16, retiro de emisión adicional y revocación individual del OpenAPI borrador, `TC-ACC-02`/`TC-QR-08` en `casos-sprint1.csv`, `docs/README.md` §5 y `docs/04-specs/README.md`.
+
+**Pendiente de confirmación** (se ejecuta en el mismo acto que la confirmación correspondiente; la spec no queda por delante de su origen):
+* `spec.md`: R-ACC-02 (titularidad de metadatos de visita), R-ACC-03 y §4 (frontera `consume(tx)` interno y cierre de los TC-QR con ED-116), §1 (lista de RF).
+* `07-casos-uso.md`: detalles de UC-07/UC-08 que dependan del contrato de ocurrencias (máximo 31, `passWindow`).
+* OpenAPI borrador: `VisitCreate.oneOf`, `passWindow` en ambas variantes, máximo 31, `VisitCreated.items` y la nota de `/porteria/visits/today`.
+* Issues #25, #13 y #17: menciones antiguas («endpoint de revocación por parte del residente» en #25, «acción de revocar» en ED-104/ED-108) y el acuerdo previo del índice del código manual.
+* QA: resolver la discrepancia `TC-QR-04`/`TC-QR-06` señalada en §8 antes de asignar el caso manual de rechazo entre edificios.
+
+Las confirmaciones se piden por issue #25 con deadline explícito; si vence el plazo sin objeción, las propuestas de este §9 quedan como decisión de Kevin y estas alineaciones se ejecutan antes de `tasks.md`.
 
 ## 10. Salida de esta propuesta
 
