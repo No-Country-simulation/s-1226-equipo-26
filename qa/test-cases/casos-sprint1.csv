@@ -17,7 +17,7 @@ TC-RBAC-04,ED-106,Usuario con rol admin y portero,Registrar a qué superficie en
 TC-MT-01,ED-119,Portería con turno vigente en Torre Andes lista unidades,Solo ve unidades de Torre Andes,Alta,Pendiente,,
 TC-MT-02,ED-119,Portería de Torre Andes pide por API una unidad del edificio B por su ID,403 o 404; nunca devuelve datos,Alta,Pendiente,,
 TC-MT-03,ED-119,Residente de la unidad 402 pide por API los datos de otra unidad,403 o 404; nunca devuelve datos,Alta,Pendiente,,
-TC-MT-04,ED-119,Admin de la organización lista los edificios,Ve todos los edificios de la organización (decisión #23),Alta,Pendiente,,
+TC-MT-04,ED-119,Admin de la organización lista los edificios,Ve Torre Andes y Edificio B (los 2 edificios de su organización; ver #15),Alta,Pendiente,,
 TC-ACC-01,ED-108,Residente preautoriza una visita con fecha y motivo,Se crea el pase y aparece en su listado con QR,Alta,Pendiente,,
 TC-ACC-02,ED-108,Residente crea una visita recurrente,El pase vale en cada fecha configurada,Media,Pendiente,,
 TC-ACC-03,ED-109/116,Portería escanea un QR válido y registra entrada,Check-in en 3 taps o menos; evento de entrada en events con quién validó,Alta,Pendiente,,
