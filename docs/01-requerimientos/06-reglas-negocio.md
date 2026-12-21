@@ -1,7 +1,7 @@
 ---
 estado: borrador
-version: 0.1
-fecha: 2026-12-12
+version: 0.2
+fecha: 2026-12-21
 ---
 
 # Reglas de negocio
@@ -30,7 +30,7 @@ Una RN es una verdad del dominio que se cumple siempre, incluso si nadie la pidi
 
 | ID | Regla | Dónde se hace cumplir |
 | --- | --- | --- |
-| RN-09 | Una visita pertenece a una unidad y tiene fecha/hora de validez y motivo obligatorio | `visits` |
+| RN-09 | Una visita pertenece a una unidad y tiene fecha/hora de validez y motivo obligatorio. Su ventana comienza después del instante de creación; el instante igual o pasado se rechaza | `visits` + validación de servicio |
 | RN-10 | Cada fecha de una recurrencia se materializa como una visita independiente con su propio pase y ventana; su estado y cancelación son independientes y nunca se emite un pase de ventana extendida | Servicio de emisión + máquina de estados |
 | RN-11 | Un pase es de un solo uso: el primer escaneo válido lo consume de forma atómica | `used_at` con `UPDATE ... WHERE used_at IS NULL` |
 | RN-12 | Un pase vale solo dentro de su ventana de validez y se rechaza fuera de ella con el motivo. Hereda la ventana de su visita y solo puede acotarse al emitir; en S1 no existe un tope global ni por edificio adicional | Validación server-side; emisión de pases |
