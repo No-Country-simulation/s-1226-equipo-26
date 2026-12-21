@@ -1,7 +1,7 @@
 ---
 estado: revisión
-version: 0.3
-fecha: 2026-12-17
+version: 0.4
+fecha: 2026-12-21
 ---
 Implementación de ED-113 verificada en el entorno local.
 Pendiente de revisión técnica, integración con los módulos
@@ -15,7 +15,7 @@ Borrador de estrategia para ED-112; implementación y pruebas en ED-113. No repr
 
 `sub` identifica la cuenta en Supabase Auth y se vincula a `accounts.auth_user_id`. `role` conserva el rol PostgreSQL nativo (`authenticated`). Los claims personalizados son `org_id` y `app_roles` (lista de códigos de `roles` asignados en `account_roles`). No se coloca `building_id` en el JWT. Validar firma, emisor, audiencia y vencimiento; corroborar estado de cuenta, persona, rol y ámbito vigente en base. No confiar en metadatos editables por el usuario.
 
-El TL informó que Supabase ya está levantado para Auth. El Compose actual solo contiene PostgreSQL, API y web; no se cambia por ahora. Falta verificar el hook real, la fuente de sus roles y que los identificadores coincidan con los de la base que usa Prisma. Un hook SQL cloud no consulta automáticamente la base local de Docker. Si se usa Realtime cloud, requiere que las filas estén en esa base publicada; la base local no se replica por defecto.
+Hay una constancia sin verificar de que Supabase está levantado para Auth. El Compose actual solo contiene PostgreSQL, API y web; no se cambia por ahora. Falta verificar el hook real, la fuente de sus roles y que los identificadores coincidan con los de la base que usa Prisma. Un hook SQL cloud no consulta automáticamente la base local de Docker. Si se usa Realtime cloud, requiere que las filas estén en esa base publicada; la base local no se replica por defecto.
 
 ## 2. Ámbitos
 
@@ -40,8 +40,8 @@ C crear, R leer, U actualizar, D desactivar; — denegado. Ámbitos anteriores o
 | unit_memberships | CRUD | R (ámbito y datos mínimos) | R (propias unidades) |
 | staff | CRUD | R (edificio autorizado) | — |
 | shifts | CRUD | R (propios) | — |
-| visits | CRUD | R (del día y edificio autorizado) | CRU (propias unidades) |
-| qr_passes | R (sin secretos) | R (sin secretos; validación por API) | R (propias visitas, sin hashes) |
+| visits | CRUD | R (del día y edificio autorizado) | CR (visitas creadas por el residente); U (solo visitas creadas) |
+| qr_passes | R (sin secretos) | R (sin secretos; validación por API) | R (pases de visitas creadas por el residente; listado sin hashes ni material) |
 | access_events | R | CR (cierre mediante API) | R (propias unidades) |
 | events | R | R (solo eventos operativos autorizados) | — |
 | deliveries | R | CRU | R (propias unidades) |
@@ -50,6 +50,8 @@ C crear, R leer, U actualizar, D desactivar; — denegado. Ámbitos anteriores o
 | tickets | CRU | — | CR (propias unidades) |
 | ticket_comments | CR | — | CR (tickets autorizados) |
 | attachments | R (según recurso) | CR (entregas autorizadas) | CR (tickets autorizados) |
+
+En `visits` y `qr_passes`, la lectura del residente también se limita a las visitas que creó y sus pases; la membresía sobre la unidad no basta (R-ACC-02/UC-08). El listado no expone hashes ni material; la reconsulta individual solo está disponible para el creador y mientras el pase esté vigente. El residente solo puede actualizar o cancelar las visitas que creó (RN-30). Los pases se revocan únicamente como efecto de cancelar su visita, nunca individualmente (RN-31).
 
 La lectura de una fila no implica autorización para ver todas sus columnas: exponer DTOs/proyecciones mínimas, proteger hashes y datos personales. Las escrituras pasan por API; clientes directos no reciben permisos de escritura por defecto. Las operaciones sobre cuentas y roles requieren autorización específica. El sistema emite eventos en la transacción de dominio, no mediante inserciones arbitrarias del frontend.
 
@@ -77,6 +79,8 @@ Funciones `SECURITY DEFINER` para consultar permisos y turnos: esquema privado, 
 | Portería Andes → B (misma org) | Denegado sin turno vigente en B |
 | Portería cambia de turno | Ámbito cambia sin esperar refresh del token |
 | Residente → otra unidad | Denegado |
+| Residente no creador → cancelar visita | Denegado; la visita y sus pases no cambian |
+| Residente o admin → revocar un pase individual | Denegado; solo se revoca al cancelar la visita |
 | Persona/cuenta/rol desactivado | Acceso denegado aunque JWT siga vigente |
 | Consulta sin contexto autenticado | Sin datos protegidos |
 | UPDATE/DELETE/TRUNCATE events | Rechazados |
@@ -112,4 +116,4 @@ y no constituyen todavía una aprobación formal de QA.
 - Separar credenciales administrativas del proceso
   de la API antes del despliegue productivo.
 - Validar una instalación limpia en otro entorno.
-- Obtener revisión del TL y aprobación de QA.
+- Obtener revisión técnica y aprobación de QA.
