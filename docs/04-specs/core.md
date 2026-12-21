@@ -37,13 +37,14 @@ fecha: 2026-12-21
 
 - Origen: RF-03, RN-01, RN-04, UC-02.
 - Comportamiento: administración puede crear, consultar,
-  listar, editar y desactivar edificios.
+  listar y editar los edificios de la organización.
 - Criterios:
   - Un administrador crea un edificio válido.
-  - Un nombre duplicado en la organización devuelve 409.
+  - Un nombre duplicado devuelve 409.
   - Los datos incompletos devuelven 400.
-  - La desactivación conserva el historial.
-  - No existe borrado físico.
+  - Se pueden modificar el nombre y la dirección.
+  - No se permite desactivar edificios.
+  - No se permite el borrado físico.
 - Estado: vigente.
 
 ### R-CORE-02 — Gestión de torres y unidades
@@ -57,7 +58,7 @@ fecha: 2026-12-21
   - Se rechazan relaciones con otro edificio.
   - Se respeta la unicidad de edificio, torre y código.
   - No se modifica buildingId ni towerId al editar una unidad.
-  - La desactivación conserva los registros históricos.
+  - La desactivación lógica de unidades conserva los registros históricos.
 - Estado: vigente.
 
 ### R-CORE-03 — Gestión de personas
@@ -120,10 +121,10 @@ fecha: 2026-12-21
 - Comportamiento: solamente administración puede ejecutar
   los endpoints administrativos de Core.
 - Criterios:
-  - Sin autenticación se devuelve 401.
-  - Residente y portero reciben 403.
-  - Un administrador accede a los edificios de su organización.
-  - No se exponen recursos de organizaciones ajenas.
+  - El sistema está dedicado a una única organización.
+  - Un administrador puede gestionar todos sus edificios.
+  - Se mantiene el aislamiento por edificio para portería y por unidad para residentes.
+  - La identidad y el ámbito autorizado se resuelven desde el contexto de seguridad del backend.
   - Se conserva la protección RLS en PostgreSQL.
 - Estado: vigente.
 
@@ -155,8 +156,12 @@ fecha: 2026-12-21
 - Pendiente de TL: alcance y procedimiento de vinculación
   de personas con cuentas de Supabase Auth.
 - Coordinar con ED-115 los cambios relativos al día local.
-- Preservar units_building_tower_code_unique y las
-  restricciones de vigencia existentes.
+- Preservar units_building_tower_code_unique y las restricciones de vigencia existentes.
+- Confirmado por TL: no se permite desactivar edificios.
+- Confirmado por TL: el sistema opera para una única
+  organización y no contempla gestión multi-organización.
+- Se preservan org_id, las relaciones y las restricciones
+  de seguridad como mecanismos internos de integridad.
 
 ## 6. Historial de cambios
 

@@ -62,7 +62,7 @@ Formato: actor, precondición, flujo principal, excepciones, postcondición y tr
 - **Excepciones:**
   - Nombre duplicado en la organización: `409` con el motivo.
   - Datos incompletos: `400` con el campo afectado.
-  - Intento de editar un edificio de otra organización: `403` o `404`, nunca datos.
+  - Intento de desactivar o eliminar un edificio:operación no permitida.
 - **Postcondición:** el edificio existe, está disponible para asignar unidades y quedó registrado en `events`.
 - **Trazabilidad:** RF-03, RF-13 · RN-01, RN-04 · ED-107, ED-114.
 

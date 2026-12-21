@@ -44,7 +44,7 @@ Los opcionales (mudanzas, notificaciones, KPIs, offline) no tienen contexto asig
 
 | Término | Significado preciso en EdiFlow |
 | --- | --- |
-| Organización | El cliente de la plataforma. Raíz del aislamiento. Agrupa edificios |
+| Organización | El cliente de la plataforma. Raíz del aislamiento. Agrupa edificios |Organización única administrada por EdiFlow. Agrupa los edificios gestionados por el sistema.
 | Edificio | Unidad de negocio visible para administración. Puede tener varias torres |
 | Torre | Subdivisión física de un edificio; agrupa unidades |
 | Unidad | Departamento o local, identificado por torre + código |

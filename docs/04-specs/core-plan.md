@@ -45,7 +45,9 @@ para evitar restricciones RLS.
 - Gestión de torres mediante rutas dependientes del edificio.
 - UnitsController y UnitsService.
 - Validación de relaciones entre edificio, torre y unidad.
-- Desactivación lógica.
+- Edificios: creación, consulta y edición de nombre
+  y dirección, sin desactivación ni borrado.
+- Unidades: desactivación lógica, conservando historial.
 - Identificadores y relaciones inmutables.
 
 ### Bloque 3 — Personas y membresías
@@ -114,3 +116,15 @@ especialmente units_building_tower_code_unique.
 
 No modificar las políticas de acceso relacionadas con
 el QR sin coordinar con ED-115.
+
+## 8. Decisiones de arquitectura
+
+- El sistema está dedicado a una única organización.
+- No se implementa gestión de múltiples organizaciones.
+- Se conservan org_id y las restricciones RLS existentes.
+- Los edificios no pueden desactivarse.
+- Se restringirá la escritura de buildings.is_active
+  mediante una nueva migración, conservando el esquema
+  y el valor predeterminado existente.
+- La vinculación de cuentas permanece pendiente de
+  confirmación del TL.

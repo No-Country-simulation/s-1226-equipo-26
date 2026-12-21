@@ -294,6 +294,11 @@ erDiagram
 - Adjuntos: referencia a Storage privado; exactamente un padre (ticket o delivery), controlado por CHECK. No almacenar URLs públicas ni firmas o códigos en el payload de auditoría.
 - Baja lógica: preservar historia de entidades desactivadas; resolver retención de fotos y anonimización (RNF-23/24). No incluir opcionales no aprobados.
 - Seed: organización A con Torre Andes (60 unidades) y edificio B (10 propuestas); organización C con edificio C (5 propuestas). QA comprueba aislamiento entre tenants y dentro del mismo tenant.
+- EdiFlow administra una única organización por instalación.
+- Se mantienen org_id, las claves foráneas compuestas y las
+  políticas RLS como mecanismos de integridad y seguridad.
+- La administración de múltiples organizaciones no forma
+  parte del alcance funcional del producto.
 
 ## Restricciones SQL previstas (aún no aplicadas)
 

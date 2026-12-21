@@ -19,7 +19,7 @@ El TL informó que Supabase ya está levantado para Auth. El Compose actual solo
 
 ## 2. Ámbitos
 
-- Admin: todos los edificios de su organización; nunca otra organización.
+- Admin: todos los edificios de la organización, según los permisos de la operación.
 - Portería: rol asignado, cuenta/persona/staff activos y turno vigente en el edificio (`starts_at <= now() < ends_at`). La política consulta los turnos, no claims de edificio.
 - Residente: rol asignado y membresía vigente de la unidad. Nunca otra unidad sin membresía.
 - Sistema: operaciones internas con permisos mínimos y actor explícito.
@@ -52,6 +52,9 @@ C crear, R leer, U actualizar, D desactivar; — denegado. Ámbitos anteriores o
 | attachments | R (según recurso) | CR (entregas autorizadas) | CR (tickets autorizados) |
 
 La lectura de una fila no implica autorización para ver todas sus columnas: exponer DTOs/proyecciones mínimas, proteger hashes y datos personales. Las escrituras pasan por API; clientes directos no reciben permisos de escritura por defecto. Las operaciones sobre cuentas y roles requieren autorización específica. El sistema emite eventos en la transacción de dominio, no mediante inserciones arbitrarias del frontend.
+
+Los edificios pueden crearse, consultarse y editarse.
+No pueden desactivarse ni eliminarse.
 
 ## 4. Aplicación y base
 

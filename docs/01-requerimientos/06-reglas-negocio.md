@@ -15,7 +15,7 @@ Una RN es una verdad del dominio que se cumple siempre, incluso si nadie la pidi
 | RN-01 | Toda entidad operativa pertenece a un edificio, y todo edificio a una organización. No hay datos huérfanos de tenant | FK `NOT NULL` + RLS + guard en el endpoint |
 | RN-02 | Una unidad pertenece a un solo edificio y su código es único dentro del edificio | `UNIQUE (building_id, code)` |
 | RN-03 | Un usuario ve solo datos de los edificios donde tiene rol. El edificio activo no se elige por URL, se resuelve por sesión | Guard de tenant en cada endpoint |
-| RN-04 | Ninguna entidad con historia se borra físicamente: se desactiva (`deleted_at` o `is_active`) | Repositorio; el borrado real queda prohibido por diseño |
+| RN-04 | Ninguna entidad con historia se borra físicamente. La desactivación lógica se admite en las entidades que la contemplan; los edificios no pueden desactivarse | Restricciones de PostgreSQL y validaciones de los servicios |
 
 ## Personas y membresías
 
