@@ -1,0 +1,132 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+# Un push nuevo al mismo PR cancela la ejecución anterior.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      # El lint usa tipos, así que necesita el cliente de Prisma generado.
+      - name: Generar el cliente de Prisma
+        run: npm run db:generate
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Pruebas unitarias
+        if: ${{ !cancelled() }}
+        run: npm test
+
+      - name: Build
+        if: ${{ !cancelled() }}
+        run: npm run build
+
+  database:
+    name: Base de datos
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    # Valores de prueba: la base se crea y se descarta en cada ejecución.
+    env:
+      DIRECT_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+      DATABASE_URL: postgresql://ediflow_app:ci_local_only@127.0.0.1:54322/postgres
+      EDIFLOW_APP_DB_PASSWORD: ci_local_only
+      SUPABASE_URL: http://127.0.0.1:54321
+      SUPABASE_JWT_ISSUER: http://127.0.0.1:54321/auth/v1
+      # Las pruebas no llaman a Supabase Auth, pero la API exige que exista.
+      SUPABASE_SERVICE_ROLE_KEY: ci-placeholder
+      SEED_AUTH_ADMIN_A: c1000000-0000-4000-8000-000000000001
+      SEED_AUTH_ADMIN_C: c1000000-0000-4000-8000-000000000002
+      SEED_AUTH_PORTER_ANDES: c1000000-0000-4000-8000-000000000003
+      SEED_AUTH_PORTER_B: c1000000-0000-4000-8000-000000000004
+      SEED_AUTH_RESIDENT_ANDES: c1000000-0000-4000-8000-000000000005
+      SEED_AUTH_RESIDENT_B: c1000000-0000-4000-8000-000000000006
+      SEED_AUTH_RESIDENT_C: c1000000-0000-4000-8000-000000000007
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            backend/package-lock.json
+
+      - name: Instalar Supabase CLI
+        working-directory: .
+        run: npm ci
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      # Solo Postgres: las pruebas no usan Auth, Storage ni Studio.
+      - name: Levantar Postgres
+        working-directory: .
+        run: npx supabase db start
+
+      - name: Generar el cliente de Prisma
+        run: npm run db:generate
+
+      - name: Aplicar migraciones
+        run: npm run db:deploy
+
+      - name: Asignar contraseña a ediflow_app
+        run: |
+          docker exec -i -e PGPASSWORD=postgres supabase_db_ediflow \
+            psql -X -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            <<< "ALTER ROLE ediflow_app PASSWORD '${EDIFLOW_APP_DB_PASSWORD}';"
+
+      - name: Cargar el seed
+        run: npm run db:seed
+
+      - name: Comparar el esquema de Prisma con la base
+        run: npm run db:drift
+
+      - name: Integridad de la base
+        if: ${{ !cancelled() }}
+        run: |
+          docker exec -i -e PGPASSWORD=postgres supabase_db_ediflow \
+            psql -X -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            < test/sql/integrity.sql
+
+      # Algunas pruebas leen backend/.env; los valores salen de `env`.
+      - name: Pruebas de integración y RLS
+        if: ${{ !cancelled() }}
+        run: |
+          touch .env
+          npm run test:e2e
