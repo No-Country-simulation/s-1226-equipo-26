@@ -50,10 +50,55 @@ import {
   RlsIdentityService,
 } from './services/rls-identity.service.js';
 
+import {
+  BuildingsController,
+} from './controllers/buildings.controller.js';
+
+import {
+  BuildingsService,
+} from './services/buildings.service.js';
+
+import {
+  UnitsController,
+} from './controllers/units.controller.js';
+
+import {
+  UnitsService,
+} from './services/units.service.js';
+
+import {
+  PeopleController,
+} from './controllers/people.controller.js';
+
+import {
+  PeopleService,
+} from './services/people.service.js';
+
+import {
+  MembershipsController,
+} from './controllers/memberships.controller.js';
+
+import {
+  MembershipsService,
+} from './services/memberships.service.js';
+
+import {
+  StaffController,
+} from './controllers/staff.controller.js';
+
+import {
+  StaffService,
+} from './services/staff.service.js';
+
 @Module({
   controllers: [
     HealthController,
     AuthController,
+    BuildingsController,
+    UnitsController,
+    PeopleController,
+    MembershipsController,
+    StaffController,
   ],
 
   providers: [
@@ -65,6 +110,11 @@ import {
     SessionService,
     RlsContextService,
     RlsIdentityService,
+    BuildingsService,
+    UnitsService,
+    PeopleService,
+    MembershipsService,
+    StaffService,
 
     {
       provide: APP_GUARD,

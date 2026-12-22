@@ -2,7 +2,7 @@ import type { OpenAPIObject } from '@nestjs/swagger';
 
 // ED-112: borrador de contrato S1; no registra rutas HTTP.
 // Revisar con responsables de ED-106/113/114/115/116/117 y frontend.
-// camelCase en JSON, fechas ISO 8601, estados del dominio en español.
+// camelCase en JSON, fechas ISO 8601, estados del dominio en espaÃ±ol.
 // orgId y actor se obtienen del contexto autenticado, nunca del body.
 type Schemas = NonNullable<NonNullable<OpenAPIObject['components']>['schemas']>;
 type Paths = OpenAPIObject['paths'];
@@ -38,12 +38,12 @@ function operation(path: string, operationId: string, tag: string,
     parameters.push({ name, in: 'query', required: false, schema });
   }
   const responses: Operation['responses'] = {
-    [options.code]: { description: 'Operación exitosa',
+    [options.code]: { description: 'OperaciÃ³n exitosa',
       content: { 'application/json': { schema: schemaFor(options.response) } } },
   };
   const errors: Record<number, string> = {
-    400: 'Solicitud inválida', 401: 'Sin autenticación válida',
-    403: 'Sin autorización', 404: 'Recurso no encontrado o no accesible',
+    400: 'Solicitud invÃ¡lida', 401: 'Sin autenticaciÃ³n vÃ¡lida',
+    403: 'Sin autorizaciÃ³n', 404: 'Recurso no encontrado o no accesible',
     409: 'Conflicto de estado o integridad',
   };
   for (const code of [400, 401, 403, 404, ...(options.extraErrors ?? [])]) {
@@ -52,7 +52,7 @@ function operation(path: string, operationId: string, tag: string,
   }
   return {
     operationId, tags: [tag], summary,
-    description: `BORRADOR — Roles previstos: ${options.roles}. ${options.notes ?? ''}`,
+    description: `BORRADOR â€” Roles previstos: ${options.roles}. ${options.notes ?? ''}`,
     security: [{ bearer: [] }], parameters, responses,
     ...(options.body ? { requestBody: { required: options.body !== 'SessionRequest',
       content: { 'application/json': { schema: ref(options.body) } } } } : {}),
@@ -99,11 +99,14 @@ const schemas: Schemas = {
     address: {"type": "string", "minLength": 1},
     towers: {"type": "array", "items": {"type": "string", "minLength": 1}},
   } },
-  BuildingUpdate: { type: 'object', properties: {
-    name: {"type": "string", "minLength": 1},
-    address: {"type": "string", "minLength": 1},
-    isActive: {"type": "boolean"},
-  } },
+  BuildingUpdate: {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      name: {"type": "string", "minLength": 1},
+      address: {"type": "string", "minLength": 1},
+    }
+  },
   Unit: { type: 'object', required: ["id", "orgId", "buildingId", "towerId", "code", "isActive"], properties: {
     id: {"type": "string", "format": "uuid"},
     orgId: {"type": "string", "format": "uuid"},
@@ -117,11 +120,14 @@ const schemas: Schemas = {
     towerId: {"type": "string", "format": "uuid", "nullable": true},
     code: {"type": "string", "minLength": 1},
   } },
-  UnitUpdate: { type: 'object', properties: {
-    towerId: {"type": "string", "format": "uuid", "nullable": true},
-    code: {"type": "string", "minLength": 1},
-    isActive: {"type": "boolean"},
-  } },
+  UnitUpdate: {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      code: {"type": "string", "minLength": 1},
+      isActive: {"type": "boolean"},
+    }
+  },
   Person: { type: 'object', required: ["id", "orgId", "fullName", "email", "phone", "isActive"], properties: {
     id: {"type": "string", "format": "uuid"},
     orgId: {"type": "string", "format": "uuid"},
@@ -130,13 +136,12 @@ const schemas: Schemas = {
     phone: {"type": "string", "nullable": true},
     isActive: {"type": "boolean"},
   } },
-  PersonCreate: { type: 'object', required: ["fullName"], properties: {
+  PersonCreate: { type: 'object', additionalProperties: false, required: ["fullName"], properties: {
     fullName: {"type": "string", "minLength": 1},
     email: {"type": "string", "format": "email", "nullable": true},
     phone: {"type": "string", "nullable": true},
-    authUserId: {"type": "string", "format": "uuid"},
   } },
-  PersonUpdate: { type: 'object', properties: {
+  PersonUpdate: { type: 'object', additionalProperties: false, properties: {
     fullName: {"type": "string", "minLength": 1},
     email: {"type": "string", "format": "email", "nullable": true},
     phone: {"type": "string", "nullable": true},
@@ -152,15 +157,26 @@ const schemas: Schemas = {
     validFrom: {"type": "string", "format": "date"},
     validTo: {"type": "string", "format": "date", "nullable": true},
   } },
-  MembershipCreate: { type: 'object', required: ["personId", "role", "validFrom"], properties: {
-    personId: {"type": "string", "format": "uuid"},
-    role: {"type": "string", "enum": ["owner", "tenant"]},
-    validFrom: {"type": "string", "format": "date"},
-    validTo: {"type": "string", "format": "date", "nullable": true},
-  } },
-  MembershipClose: { type: 'object', required: ["validTo"], properties: {
-    validTo: {"type": "string", "format": "date"},
-  } },
+  MembershipCreate: {
+    type: 'object',
+    additionalProperties: false,
+    required: ["personId", "role", "validFrom"],
+    properties: {
+      personId: {"type": "string", "format": "uuid"},
+      role: {"type": "string", "enum": ["owner", "tenant"]},
+      validFrom: {"type": "string", "format": "date"},
+      validTo: {"type": "string", "format": "date", "nullable": true},
+    }
+  },
+
+  MembershipClose: {
+    type: 'object',
+    additionalProperties: false,
+    required: ["validTo"],
+    properties: {
+      validTo: {"type": "string", "format": "date"},
+    }
+  },
   Staff: { type: 'object', required: ["id", "orgId", "buildingId", "personId", "position", "isActive"], properties: {
     id: {"type": "string", "format": "uuid"},
     orgId: {"type": "string", "format": "uuid"},
@@ -169,12 +185,12 @@ const schemas: Schemas = {
     position: {"type": "string", "minLength": 1},
     isActive: {"type": "boolean"},
   } },
-  StaffCreate: { type: 'object', required: ["buildingId", "personId", "position"], properties: {
+  StaffCreate: { type: 'object', additionalProperties: false, required: ["buildingId", "personId", "position"], properties: {
     buildingId: {"type": "string", "format": "uuid"},
     personId: {"type": "string", "format": "uuid"},
     position: {"type": "string", "minLength": 1},
   } },
-  StaffUpdate: { type: 'object', properties: {
+  StaffUpdate: { type: 'object', additionalProperties: false, properties: {
     position: {"type": "string", "minLength": 1},
     isActive: {"type": "boolean"},
   } },
@@ -186,11 +202,11 @@ const schemas: Schemas = {
     startsAt: {"type": "string", "format": "date-time"},
     endsAt: {"type": "string", "format": "date-time"},
   } },
-  ShiftCreate: { type: 'object', required: ["startsAt", "endsAt"], properties: {
+  ShiftCreate: { type: 'object', additionalProperties: false, required: ["startsAt", "endsAt"], properties: {
     startsAt: {"type": "string", "format": "date-time"},
     endsAt: {"type": "string", "format": "date-time"},
   } },
-  ShiftUpdate: { type: 'object', properties: {
+  ShiftUpdate: { type: 'object', additionalProperties: false, properties: {
     startsAt: {"type": "string", "format": "date-time"},
     endsAt: {"type": "string", "format": "date-time"},
   } },
@@ -232,7 +248,7 @@ const schemas: Schemas = {
   } },
   PassPresentation: { type: 'object', required: ["pass", "qrToken", "manualCode"], properties: {
     pass: {"$ref": "#/components/schemas/Pass"},
-    qrToken: {"type": "string", "description": "Token firmado; solo para titular autorizado, nunca en auditoría."},
+    qrToken: {"type": "string", "description": "Token firmado; solo para titular autorizado, nunca en auditorÃ­a."},
     manualCode: {"type": "string", "pattern": "^[0-9]{6}$"},
   } },
   VisitCreated: { type: 'object', required: ["visit", "passes"], properties: {
@@ -318,7 +334,7 @@ const schemas: Schemas = {
 
 const paths: Paths = {
   "/auth/session": {
-    post: operation("/auth/session", "resolveSession", "Auth", "Resolver sesión y ámbito", {"code": 200, "response": "Session", "roles": "authenticated", "body": "SessionRequest", "notes": "JWT obtenido mediante Supabase Auth. Selección de edificio y forma de sesión pendientes de ED-113; no recibe contraseña."}),
+    post: operation("/auth/session", "resolveSession", "Auth", "Resolver sesiÃ³n y Ã¡mbito", {"code": 200, "response": "Session", "roles": "authenticated", "body": "SessionRequest", "notes": "JWT obtenido mediante Supabase Auth. SelecciÃ³n de edificio y forma de sesiÃ³n pendientes de ED-113; no recibe contraseÃ±a."}),
   },
   "/buildings": {
     get: operation("/buildings", "listBuilding", "Buildings", "Listar Buildings", {"code": 200, "response": "BuildingPage", "roles": "admin", "query": ["page", "pageSize", "q"]}),
@@ -326,7 +342,7 @@ const paths: Paths = {
   },
   "/buildings/{id}": {
     get: operation("/buildings/{id}", "getBuilding", "Buildings", "Consultar Building", {"code": 200, "response": "Building", "roles": "admin"}),
-    patch: operation("/buildings/{id}", "updateBuilding", "Buildings", "Editar o desactivar Building", {"code": 200, "response": "Building", "roles": "admin", "body": "BuildingUpdate", "extraErrors": [409]}),
+    patch: operation("/buildings/{id}", "updateBuilding", "Buildings", "Editar Building", {"code": 200, "response": "Building", "roles": "admin", "body": "BuildingUpdate", "extraErrors": [409]}),
   },
   "/units": {
     get: operation("/units", "listUnit", "Units", "Listar Units", {"code": 200, "response": "UnitPage", "roles": "admin", "query": ["page", "pageSize", "q", "buildingId"]}),
@@ -354,25 +370,25 @@ const paths: Paths = {
   },
   "/buildings/{id}/towers": {
     get: operation("/buildings/{id}/towers", "listTowers", "Buildings", "Listar torres", {"code": 200, "response": "Tower[]", "roles": "admin", "notes": "Ruta propuesta para selector de unidades."}),
-    post: operation("/buildings/{id}/towers", "createTower", "Buildings", "Crear torre", {"code": 201, "response": "Tower", "roles": "admin", "body": "TowerCreate", "extraErrors": [409], "notes": "Ruta propuesta para gestión de torres."}),
+    post: operation("/buildings/{id}/towers", "createTower", "Buildings", "Crear torre", {"code": 201, "response": "Tower", "roles": "admin", "body": "TowerCreate", "extraErrors": [409], "notes": "Ruta propuesta para gestiÃ³n de torres."}),
   },
   "/units/{id}/memberships": {
-    get: operation("/units/{id}/memberships", "listMemberships", "Memberships", "Consultar membresías", {"code": 200, "response": "MembershipPage", "roles": "admin", "query": ["page", "pageSize"]}),
-    post: operation("/units/{id}/memberships", "createMembership", "Memberships", "Crear membresía", {"code": 201, "response": "Membership", "roles": "admin", "body": "MembershipCreate", "extraErrors": [409]}),
+    get: operation("/units/{id}/memberships", "listMemberships", "Memberships", "Consultar membresÃ­as", {"code": 200, "response": "MembershipPage", "roles": "admin", "query": ["page", "pageSize"]}),
+    post: operation("/units/{id}/memberships", "createMembership", "Memberships", "Crear membresÃ­a", {"code": 201, "response": "Membership", "roles": "admin", "body": "MembershipCreate", "extraErrors": [409]}),
   },
   "/units/{id}/memberships/{membershipId}": {
     patch: operation("/units/{id}/memberships/{membershipId}", "closeMembership", "Memberships", "Cerrar vigencia", {"code": 200, "response": "Membership", "roles": "admin", "body": "MembershipClose", "extraErrors": [409], "notes": "No sobrescribe el historial."}),
   },
   "/staff/{id}/shifts": {
     get: operation("/staff/{id}/shifts", "listShifts", "Staff", "Consultar turnos", {"code": 200, "response": "ShiftPage", "roles": "admin", "query": ["page", "pageSize"]}),
-    post: operation("/staff/{id}/shifts", "createShift", "Staff", "Crear turno", {"code": 201, "response": "Shift", "roles": "admin", "body": "ShiftCreate"}),
+    post: operation("/staff/{id}/shifts", "createShift", "Staff", "Crear turno", {"code": 201, "response": "Shift", "roles": "admin", "body": "ShiftCreate", "extraErrors": [409]}),
   },
   "/staff/{id}/shifts/{shiftId}": {
     patch: operation("/staff/{id}/shifts/{shiftId}", "updateShift", "Staff", "Editar turno", {"code": 200, "response": "Shift", "roles": "admin", "body": "ShiftUpdate"}),
   },
   "/visits": {
     get: operation("/visits", "listVisits", "Visits", "Consultar visitas propias", {"code": 200, "response": "VisitPage", "roles": "resident", "query": ["page", "pageSize", "unitId"]}),
-    post: operation("/visits", "createVisit", "Visits", "Preautorizar visita", {"code": 201, "response": "VisitCreated", "roles": "resident", "body": "VisitCreate", "notes": "Emisión inicial de pases en la misma operación; formato de recurrencia pendiente."}),
+    post: operation("/visits", "createVisit", "Visits", "Preautorizar visita", {"code": 201, "response": "VisitCreated", "roles": "resident", "body": "VisitCreate", "notes": "EmisiÃ³n inicial de pases en la misma operaciÃ³n; formato de recurrencia pendiente."}),
   },
   "/visits/{id}": {
     get: operation("/visits/{id}", "getVisit", "Visits", "Consultar visita", {"code": 200, "response": "Visit", "roles": "resident"}),
@@ -382,36 +398,36 @@ const paths: Paths = {
   },
   "/visits/{id}/passes": {
     get: operation("/visits/{id}/passes", "listPasses", "Passes", "Listar pases", {"code": 200, "response": "PassPage", "roles": "resident", "query": ["page", "pageSize"]}),
-    post: operation("/visits/{id}/passes", "issuePass", "Passes", "Emitir pase", {"code": 201, "response": "PassPresentation", "roles": "resident", "body": "PassIssue", "extraErrors": [409], "notes": "Emisión adicional y su relación con UC-07 pendientes de ED-115."}),
+    post: operation("/visits/{id}/passes", "issuePass", "Passes", "Emitir pase", {"code": 201, "response": "PassPresentation", "roles": "resident", "body": "PassIssue", "extraErrors": [409], "notes": "EmisiÃ³n adicional y su relaciÃ³n con UC-07 pendientes de ED-115."}),
   },
   "/visits/{id}/passes/{passId}": {
-    get: operation("/visits/{id}/passes/{passId}", "getPassPresentation", "Passes", "Consultar QR de un pase vigente", {"code": 200, "response": "PassPresentation", "roles": "resident", "extraErrors": [409], "notes": "Recuperación segura del token pendiente de ED-115; nunca exponer hashes."}),
+    get: operation("/visits/{id}/passes/{passId}", "getPassPresentation", "Passes", "Consultar QR de un pase vigente", {"code": 200, "response": "PassPresentation", "roles": "resident", "extraErrors": [409], "notes": "RecuperaciÃ³n segura del token pendiente de ED-115; nunca exponer hashes."}),
   },
   "/visits/{id}/passes/{passId}/revoke": {
-    post: operation("/visits/{id}/passes/{passId}/revoke", "revokePass", "Passes", "Revocar pase", {"code": 200, "response": "Pass", "roles": "resident", "extraErrors": [409], "notes": "Ruta de revocación propuesta."}),
+    post: operation("/visits/{id}/passes/{passId}/revoke", "revokePass", "Passes", "Revocar pase", {"code": 200, "response": "Pass", "roles": "resident", "extraErrors": [409], "notes": "Ruta de revocaciÃ³n propuesta."}),
   },
   "/access-events/check-in": {
-    post: operation("/access-events/check-in", "checkIn", "Access", "Validar pase y registrar ingreso", {"code": 201, "response": "AccessEvent", "roles": "porter", "body": "CheckInRequest", "extraErrors": [409], "notes": "QR o código manual, nunca ambos. Ámbito solicitado se contrasta con turno y pase; errores de pase inválido/vencido/usado/revocado pendientes de unificar con ED-115/116."}),
+    post: operation("/access-events/check-in", "checkIn", "Access", "Validar pase y registrar ingreso", {"code": 201, "response": "AccessEvent", "roles": "porter", "body": "CheckInRequest", "extraErrors": [409], "notes": "QR o cÃ³digo manual, nunca ambos. Ãmbito solicitado se contrasta con turno y pase; errores de pase invÃ¡lido/vencido/usado/revocado pendientes de unificar con ED-115/116."}),
   },
   "/access-events/{id}/check-out": {
     post: operation("/access-events/{id}/check-out", "checkOut", "Access", "Cerrar acceso y registrar egreso", {"code": 200, "response": "CheckOutResult", "roles": "porter", "extraErrors": [409], "notes": "id propuesto: identificador del acceso de ingreso abierto."}),
   },
   "/porteria/board": {
-    get: operation("/porteria/board", "getPorteriaBoard", "Porteria", "Consultar panel del día", {"code": 200, "response": "PorteriaBoard", "roles": "porter", "query": ["buildingId"]}),
+    get: operation("/porteria/board", "getPorteriaBoard", "Porteria", "Consultar panel del dÃ­a", {"code": 200, "response": "PorteriaBoard", "roles": "porter", "query": ["buildingId"]}),
   },
   "/porteria/visits/today": {
-    get: operation("/porteria/visits/today", "getTodayVisits", "Porteria", "Precache de visitas del día", {"code": 200, "response": "Visit[]", "roles": "porter", "query": ["buildingId"], "notes": "Zona horaria del día y forma del precache pendientes de ED-117."}),
+    get: operation("/porteria/visits/today", "getTodayVisits", "Porteria", "Precache de visitas del dÃ­a", {"code": 200, "response": "Visit[]", "roles": "porter", "query": ["buildingId"], "notes": "Zona horaria del dÃ­a y forma del precache pendientes de ED-117."}),
   },
 };
 
 export const sprint1Document: OpenAPIObject = {
   openapi: '3.0.3',
   info: {
-    title: 'EdiFlow API — Contrato previsto S1',
+    title: 'EdiFlow API â€” Contrato previsto S1',
     version: '0.1.0-draft',
     description: 'BORRADOR ED-112. Rutas previstas, no implementadas por este archivo. ' +
-      'Métodos, campos, errores y paginación sujetos a revisión del equipo. ' +
-      'No usar como API activa. El ámbito de acceso se valida en servidor.',
+      'MÃ©todos, campos, errores y paginaciÃ³n sujetos a revisiÃ³n del equipo. ' +
+      'No usar como API activa. El Ã¡mbito de acceso se valida en servidor.',
   },
   paths,
   components: {
