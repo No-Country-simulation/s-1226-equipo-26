@@ -1,6 +1,6 @@
 ---
 estado: revisión
-version: 0.5
+version: 0.6
 fecha: 2026-12-21
 ---
 Implementación de ED-113 verificada en el entorno local.
@@ -102,12 +102,13 @@ desechables con la cadena completa de migraciones (incluida T-05), con seeds
 históricos mediante helpers transaccionales documentados solo en setup de
 test.
 
-**Diseño vs. aplicado en la base principal:** la base principal llega hasta
-`20261221180000_local_day` (T-02). T-03/T-04/T-05 existen como archivos de
-migración y se verifican en bases desechables; no se han aplicado en la
-principal. El rol `ediflow_qr_pass_writer` existe a nivel cluster como efecto
-colateral de los tests (los roles son globales), pero sin GRANTs ni políticas
-en la base principal: allí no tiene ningún privilegio.
+**Aplicado en la base principal:** después del checkpoint C-1 y con autorización
+expresa de Kevin, T-03/T-04/T-05 se aplicaron en la base principal local mediante
+`prisma migrate deploy`. Las 22 migraciones están aplicadas; `prisma migrate status`
+confirma que el esquema está al día y `db:drift` no detecta diferencias. Las
+evidencias de ejecución están en `output/t03-t05-main-migrate-deploy.log`,
+`output/post-t03-t05-main-status.log` y `output/post-t03-t05-main-drift.log`
+(directorio `output/` no versionado).
 
 ### 7.1 Rol `ediflow_qr_pass_writer`
 

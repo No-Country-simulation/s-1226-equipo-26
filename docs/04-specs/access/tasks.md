@@ -19,7 +19,7 @@ fecha: 2026-12-21
 | Spec de referencia | `docs/04-specs/access/spec.md` · vigente en la rama (hash se completa al pushear) |
 | Plan de referencia | `docs/04-specs/access/plan.md` · v0.6 · aprobado el 2026-12-21 (hash se completa al pushear) |
 | Decisiones | frentes de issue #25 por vencimiento de plazo + decisiones de trabajo del área (detalle en spec §7 y plan §9) |
-| Estado | en curso (T-01, T-02, T-03, T-04 y T-05 implementadas) |
+| Estado | Fase 1 implementada y aplicada en la base local principal; Fase 2 pendiente (comienza en T-10) |
 | Estrategia | una fase por historia (spec §5), con fundaciones primero |
 | Fuera de esta entrega | check-in/out y endpoint público de consumo (ED-116), panel y precache (ED-110/ED-117), emisión adicional, revocación individual, rate limit (ED-406), rotación de `QR_SECRET` |
 
