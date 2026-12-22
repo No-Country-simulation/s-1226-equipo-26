@@ -95,12 +95,13 @@ Migración `backend/prisma/migrations/20261221210000_qr_pass_writer_guards/`.
 Verificada en bases desechables con `backend/test/qr-pass-writer-rls.e2e-spec.ts`
 (catálogo del rol/funciones, default deny, caminos app/writer, cascada,
 concurrencia del advisory lock, ramas de ventana del guard, validación
-anti-DoS del helper y GRANTs transitorios; el número de escenarios crece con
-cada ronda y no se fija aquí). `local-day.e2e-spec.ts` y
-`audit-operational.e2e-spec.ts` también corren sobre bases PostgreSQL
-desechables con la cadena completa de migraciones (incluida T-05), con seeds
-históricos mediante helpers transaccionales documentados solo en setup de
-test.
+anti-DoS del helper, permisos productivos de T-11 y revocación del INSERT
+directo de la app; el número de escenarios crece con cada ronda y no se fija
+aquí). `local-day.e2e-spec.ts`, `audit-operational.e2e-spec.ts` y
+`qr-pass-emission.e2e-spec.ts` también corren sobre bases PostgreSQL
+desechables con la cadena completa de migraciones (incluidas T-05 y T-11),
+con seeds históricos mediante helpers transaccionales documentados solo en
+setup de test.
 
 **Aplicado en la base principal:** después del checkpoint C-1 y con autorización
 expresa de Kevin, T-03/T-04/T-05 se aplicaron en la base principal local mediante
@@ -108,7 +109,9 @@ expresa de Kevin, T-03/T-04/T-05 se aplicaron en la base principal local mediant
 confirma que el esquema está al día y `db:drift` no detecta diferencias. Las
 evidencias de ejecución están en `output/t03-t05-main-migrate-deploy.log`,
 `output/post-t03-t05-main-status.log` y `output/post-t03-t05-main-drift.log`
-(directorio `output/` no versionado).
+(directorio `output/` no versionado). Es una constancia histórica de ese
+checkpoint: T-11 se verifica en base desechable y esta tarea no la aplica ni
+ejecuta drift contra la base principal.
 
 ### 7.1 Rol `ediflow_qr_pass_writer`
 
@@ -128,16 +131,16 @@ tabla del dominio QR.
 ### 7.2 GRANTs, EXECUTE y políticas del writer
 
 Principio (revisión pre-auditoría): producción otorga al writer **solo lo que
-sus funciones controladas existentes necesitan**. Hoy solo existe la cascada
-`revoke_cancelled_visit_passes`, que requiere SELECT de validación +
-`UPDATE(status)`. No se otorguan permisos especulativos para funciones que
-aún no existen; cada tarea futura amplía los GRANT en su propia migración,
-junto con su función controlada (frontera en §7.2.1).
+sus funciones controladas existentes necesitan**. T-05 partió de la cascada
+`revoke_cancelled_visit_passes` (SELECT de validación + `UPDATE(status)`);
+T-11 agregó `issue_qr_pass` con sus 10 permisos INSERT de columnas y su política
+INSERT. No se otorgaron permisos especulativos: cada tarea amplía los GRANT
+en su propia migración, junto con su función controlada (§7.2.1).
 
 | Recurso | Permiso |
 | --- | --- |
 | `public.visits` | `SELECT` de columnas: `id, org_id, building_id, unit_id, authorized_by_person_id, status, valid_from, valid_to`. Sin `UPDATE`/`DELETE`. |
-| `public.qr_passes` | `SELECT` de columnas: `id, org_id, building_id, unit_id, visit_id, status, valid_from, valid_to, used_at`; `UPDATE (status)`. **Sin `INSERT` directo en T-05** (lo agregará T-11 con su función de emisión). |
+| `public.qr_passes` | `SELECT` de columnas: `id, org_id, building_id, unit_id, visit_id, status, valid_from, valid_to, used_at`; `UPDATE (status)`; `INSERT` solo de `id, org_id, building_id, unit_id, visit_id, token_hash, nonce, manual_code_hash, valid_from, valid_to` (10 columnas, T-11). `status` usa su default `emitido` y `used_at` queda NULL. |
 | Funciones | `EXECUTE` en `current_account()`, `has_org_role(uuid,text)`, `can_access_unit(uuid,uuid,uuid,text)`, `can_manage_visit_pass(uuid,uuid,uuid,uuid,boolean)` y `lock_qr_visit(uuid,uuid)`. |
 
 Sobre nonce/hashes y `used_at`: la restricción **permanente** de no leerlos
@@ -154,6 +157,7 @@ parámetros arbitrarios):
 | Política | Tabla / comando | Regla |
 | --- | --- | --- |
 | `qr_writer_visits_select` | visits · SELECT | `org_id` = org de `current_account()` |
+| `qr_writer_qr_passes_insert` | qr_passes · INSERT | T-11: `status='emitido'`, `used_at IS NULL`, vigencia futura y dentro de la ventana del padre; scope gestionable y membresía/rol sobre la unidad, todo derivado con `current_account()` y la visita visible |
 | `qr_writer_qr_passes_select` | qr_passes · SELECT | `org_id` = org de `current_account()` |
 | `qr_writer_qr_passes_update` | qr_passes · UPDATE | `USING` solo `emitido` gestionable; `WITH CHECK` solo `revocado` con `used_at` nulo (cascada de revocación). T-31 la extenderá para el consumo |
 
@@ -161,7 +165,7 @@ parámetros arbitrarios):
 
 | Tarea | Amplía en su propia migración | Motivo |
 | --- | --- | --- |
-| T-11 (emisión) | `GRANT INSERT` de las 11 columnas del pase + política INSERT (mismo dominio que la transitoria de la app) | función controlada de emisión (plan §5.2: `INSERT ... ON CONFLICT DO NOTHING RETURNING` con reintento acotado) |
+| T-11 (emisión) · **aplicada** | `GRANT INSERT` de 10 columnas (sin `status` ni `used_at`) + política INSERT; revoca a la app INSERT tabla/columnas y elimina `app_qr_passes_insert` | función controlada `issue_qr_pass` (plan §5.2: `INSERT ... ON CONFLICT DO NOTHING RETURNING` con reintento acotado) |
 | T-14 (reconsulta) | `GRANT SELECT (nonce)` | devolver `vigente` con nonce solo dentro del backend (plan §5.2.4) |
 | T-30 (validación) | `GRANT SELECT (token_hash, manual_code_hash)` | lookup de la fila real por hash (plan §5.2.2-3) |
 | T-31 (consumo) | columna `used_by_staff_id` + `GRANT UPDATE (used_at, used_by_staff_id)` + extensión de `qr_writer_qr_passes_update` (`WITH CHECK` para `emitido→usado`) + `GRANT EXECUTE` en `can_access_building(uuid,uuid,text)` **solo si** su función valida el turno de portería llamándolo directamente | `UPDATE ... SET used_at/used_by_staff_id` condicional (tasks T-31) |
@@ -170,7 +174,8 @@ Notas: `can_access_unit` envuelve `can_access_building` y los helpers de día
 (`local_today`/`local_day_range`) internamente como SECURITY DEFINER de
 `ediflow_rls_reader`, así que el writer **no** necesita EXECUTE directo en
 esos helpers hoy; solo si una función futura los llama directamente. El
-allowlist del guard de emisión ya incluye al writer, preparado para T-11.
+allowlist del guard de emisión incluye al writer desde T-05 y T-11 lo ejercita
+con los permisos productivos anteriores.
 
 ### 7.3 Matriz de guards
 
@@ -197,8 +202,8 @@ allowlist del guard de emisión ya incluye al writer, preparado para T-11.
   (bigint), **inalterada** por la validación. Derivable solo de
   `(org_id, visit_id)`. Una colisión de hash solo serializa de más, no rompe
   correctitud.
-- La **misma clave y orden** deben usarla emisión (T-11), cancelación (T-20)
-  y consumo (T-31).
+- La **misma clave y orden** ya los usa la emisión controlada (T-11);
+  cancelación (T-20) y consumo (T-31) deben conservarla.
 - `enforce_visit_app_update` lo adquiere en toda escritura allowlistada de la
   app sobre la visita: equivale al row lock `FOR UPDATE` del guard anterior,
   pero sin exigir `UPDATE` al writer (PostgreSQL pide `UPDATE` incluso para
@@ -209,39 +214,75 @@ allowlist del guard de emisión ya incluye al writer, preparado para T-11.
   (mismo alcance que sus escrituras normales); el helper no limita el número
   de claves ni la duración más allá del fin de la transacción.
 
-### 7.5 Secuencia transitoria de GRANT QR (decisión Kevin 2026-12-21)
+### 7.5 Secuencia de GRANT QR (decisión Kevin 2026-12-21 y cierre de T-11)
 
-1. T-05 crea el rol, sus permisos base y endurece los guards; **no revoca**
-   los GRANT directos de ED-113: `ediflow_app` conserva `INSERT` (11 columnas)
-   y `UPDATE(status)` sobre `qr_passes`, e `INSERT`/`UPDATE` de columnas sobre
-   `visits`, hasta T-11/T-20/T-31. Esa conservación transitoria es de la
-   **app**, no del writer: el writer no recibe escrituras directas en T-05
-   (§7.2.1).
+1. **Histórico T-05:** creó el rol, sus permisos base y endureció los guards;
+   **no revocó** los GRANT directos de ED-113. `ediflow_app` conservó
+   temporalmente `INSERT` (11 columnas) y `UPDATE(status)` sobre `qr_passes`,
+   e `INSERT`/`UPDATE` de columnas sobre `visits`. Esa conservación transitoria
+   era de la **app**, no del writer.
 2. La app sigue **sin** `SELECT` de `nonce`/`token_hash`/`manual_code_hash`
    y **sin** `UPDATE` de `used_at` (restricción permanente de la app; el
-   writer las ampliará cuando sus tareas lo requieran, §7.2.1).
-3. T-05 no crea funciones de emisión/recuperación/consumo ni
-   `used_by_staff_id`: pertenecen a T-11/T-14/T-30/T-31, que ampliarán los
-   GRANT del writer en sus propias migraciones (§7.2.1) y cerrarán los GRANT
-   directos de la app, usando funciones controladas owned by el writer y esta
-   misma clave de advisory lock.
-4. Default deny sin excepción para postgres/seed: los fixtures históricos que
-   lo necesiten usan setup privilegiada **solo en setup de test**, sin bypass
-   en el SQL de producción ni aserciones debilitadas. Patrones usados en
+   writer los amplía solo cuando sus tareas controladas lo requieren,
+   §7.2.1).
+3. **Histórico T-05:** no creó funciones de emisión/recuperación/consumo ni
+   `used_by_staff_id`. Esos permisos se agregan en T-11/T-14/T-30/T-31, cada
+   uno con su función controlada owned by el writer y la misma clave de
+   advisory lock.
+4. **Aplicado T-11:** `20261222000000_qr_pass_emission` agrega la emisión
+   controlada, los 10 permisos INSERT y la política mínima del writer (§7.6). Revoca a
+   `ediflow_app` `INSERT` sobre `public.qr_passes` **tanto a nivel tabla como
+   por las 11 columnas transitorias** y elimina `app_qr_passes_insert`.
+   Conserva `UPDATE(status)`, los grants de `visits` y los demás permisos
+   previstos para T-12/T-20/T-31.
+5. Default deny sin excepción para postgres/seed: los fixtures que lo
+   necesiten usan setup privilegiada **solo en setup de test**, sin bypass en
+   el SQL de producción ni aserciones debilitadas. Patrones usados en
    `backend/test/`: (a) deshabilitar el trigger durante el seed dentro de la
-   transacción del fixture y rehabilitarlo antes de cualquier aserción
-   (`audit-operational`); (b) GRANT/política de fixture **dentro de la
-   transacción** que se revierte con ROLLBACK, sin residuos
-   (`qr-pass-writer-rls`, para ejercitar el guard de emisión bajo el writer).
-   Los roles de fixture (p. ej. `ediflow_t05_rogue`) se crean a nivel cluster
-   y se eliminan en `afterAll`; las bases desechables se droppean.
-5. Idempotencia: el `DO` del rol es re-ejecutable entre bases (los roles son
+   transacción y rehabilitarlo antes de cualquier aserción; (b) históricamente
+   en T-05, GRANT/política de fixture dentro de una transacción revertida con
+   ROLLBACK. Desde T-11, `qr-pass-writer-rls` ejercita al writer con sus
+   permisos productivos y sus helpers solo hacen ROLLBACK: no agregan GRANT ni
+   políticas permisivas. Los roles de fixture se crean a nivel cluster y se
+   eliminan en `afterAll`; las bases desechables se droppean con `FORCE`.
+6. Idempotencia: el `DO` del rol es re-ejecutable entre bases (los roles son
    globales al cluster; el chequeo de membresías excluye al `CURRENT_USER` de
    migración y falla cerrado ante membresías de otros usuarios). La re-aplicación
-   de la migración **en la misma base** no está soportada (falla en
-   `CREATE POLICY`, con rollback limpio), igual que las migraciones
-   anteriores del repo: Prisma registra las aplicadas en `_prisma_migrations`
-   y no las re-ejecuta.
+   de una migración **en la misma base** no está soportada, igual que en las
+   migraciones anteriores del repo: Prisma registra las aplicadas en
+   `_prisma_migrations` y no las re-ejecuta.
+
+### 7.6 Emisión controlada de pases QR (T-11 · ED-115)
+
+Migración `backend/prisma/migrations/20261222000000_qr_pass_emission/`.
+Verificada con `backend/test/qr-pass-emission.e2e-spec.ts` y la suite T-05
+actualizada sobre bases desechables.
+
+- **Función:** `ediflow_private.issue_qr_pass(uuid, uuid, text, text, text,
+  timestamptz, timestamptz)`; la firma es posicional y devuelve `uuid` nullable.
+  Es `VOLATILE`, `SECURITY DEFINER`, owned by **`ediflow_qr_pass_writer`**, con
+  `search_path = pg_catalog, pg_temp` y nombres calificados. Se revoca
+  `EXECUTE` a PUBLIC/anon/authenticated/service_role y se concede solo a
+  `ediflow_app` (el owner conserva sus privilegios inherentes).
+- **Identidad y ámbito:** no recibe org, edificio, unidad ni actor. Deriva la
+  org con `current_account()`, toma `lock_qr_visit` y lee la visita padre
+  visible bajo RLS. `can_manage_visit_pass` corrobora el dominio; cross-org o
+  cross-unidad termina en `42501` sin pase ni evento.
+- **Escritura:** inserta solo las 10 columnas otorgadas al writer; `status`
+  usa el default `emitido` y `used_at` permanece NULL. Ejecuta
+  `INSERT ... ON CONFLICT DO NOTHING RETURNING id` **sin target** y devuelve
+  el id insertado o NULL ante una colisión de unicidad. La política
+  `qr_writer_qr_passes_insert` exige el dominio aprobado, vigencia dentro de
+  la del padre y `valid_to > now()`.
+- **Transacción y reintento:** `QrPassService.emitir(tx)` usa solo la tx del
+  llamador. Genera `passId` una vez; ante NULL recalcula nonce y material hasta
+  5 intentos totales, sin capturar excepciones SQL. Solo tras el INSERT se
+  emite `qr_pass:created` por el emisor operativo en la misma tx y sin releer el
+  evento. Al agotarse lanza `QrPassEmissionConflictException` (409,
+  `QR_PASS_EMISSION_EXHAUSTED`), que propaga para revertir toda la tx exterior.
+- **Material público:** devuelve únicamente `{ passId, qrToken, manualCode }`.
+  No expone nonce/hashes como campos separados ni los registra en logs; el
+  nonce viaja únicamente dentro del token firmado entregado al titular.
 
 ## Resultados de implementación ED-113
 

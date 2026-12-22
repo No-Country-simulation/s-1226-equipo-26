@@ -167,6 +167,8 @@ Autorización con motivo obligatorio y membresía vigente; estados según 04-est
 | `recurrence` | jsonb | Sí | — |
 | `status` | VisitStatus | No | — |
 
+En una visita simple, `recurrence` es `NULL`. En una recurrente, cada ocurrencia guarda su propio objeto canónico camelCase `{validFrom, validTo, passWindow:{validFrom, validTo}}`, con `passWindow` efectivo siempre presente y fechas serializadas con `Date.toISOString()` (UTC, milisegundos y `Z`). Es metadato de trazabilidad, no una serie con estado; las ventanas operativas continúan en `valid_from`/`valid_to`. Formato aprobado en `../04-specs/access/plan.md` §5.1.
+
 ### `qr_passes` — QrPass
 
 Pase por fecha, hash y nonce; consumo atómico único; nunca almacenar token en claro.

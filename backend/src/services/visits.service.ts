@@ -1,0 +1,270 @@
+import { randomUUID } from 'node:crypto';
+
+import { Inject, Injectable } from '@nestjs/common';
+
+import type { Prisma } from '../generated/prisma/client.js';
+import { ActorKind } from '../generated/prisma/enums.js';
+import type { AuthenticatedUser } from '../models/auth-user.model.js';
+import {
+  canonicalRecurrence,
+  toPassResponse,
+  toVisitResponse,
+  type CanonicalRecurrence,
+  type VisitCreatedItem,
+  type VisitStatusResponse,
+} from '../models/visit-created.dto.js';
+import type {
+  ParsedVisitCreate,
+  VisitOccurrence,
+} from '../models/visit.dto.js';
+import { AuditService } from './audit.service.js';
+import { QrPassService } from './qr-passes.service.js';
+import { RlsContextService } from './rls-context.service.js';
+
+export type CreateVisitsResult =
+  | { kind: 'created'; items: VisitCreatedItem[] }
+  | { kind: 'forbidden' };
+
+type AccountRow = {
+  person_id: string;
+  org_id: string;
+};
+
+type UnitRow = {
+  id: string;
+  org_id: string;
+  building_id: string;
+  allowed: boolean;
+};
+
+type VisitRow = {
+  id: string;
+  org_id: string;
+  building_id: string;
+  unit_id: string;
+  authorized_by_person_id: string;
+  visitor_name: string;
+  reason: string;
+  valid_from: Date | string;
+  valid_to: Date | string;
+  recurrence: unknown;
+  status: string;
+};
+
+type VisitScope = {
+  actorPersonId: string;
+  orgId: string;
+  buildingId: string;
+  unitId: string;
+};
+
+@Injectable()
+export class VisitsService {
+  constructor(
+    @Inject(RlsContextService)
+    private readonly rls: RlsContextService,
+    @Inject(QrPassService)
+    private readonly qrPasses: QrPassService,
+    @Inject(AuditService)
+    private readonly audit: AuditService,
+  ) {}
+
+  async create(
+    user: AuthenticatedUser,
+    input: ParsedVisitCreate,
+  ): Promise<CreateVisitsResult> {
+    // Una sola transacción para el precheck, todas las occurrencias, sus
+    // eventos y la emisión QR. Ningún error de creación se captura aquí.
+    return this.rls.run<CreateVisitsResult>(
+      {
+        authUserId: user.authUserId,
+        orgId: user.orgId,
+        roles: user.roles,
+      },
+      async (tx) => {
+        const scope = await this.findAuthorizedScope(
+          tx,
+          user.orgId,
+          input.unitId,
+        );
+        if (!scope) {
+          return { kind: 'forbidden' };
+        }
+
+        const items: VisitCreatedItem[] = [];
+        for (const occurrence of input.occurrences) {
+          items.push(
+            await this.createOccurrence(tx, scope, input, occurrence),
+          );
+        }
+        return { kind: 'created', items };
+      },
+    );
+  }
+
+  private async createOccurrence(
+    tx: Prisma.TransactionClient,
+    scope: VisitScope,
+    input: ParsedVisitCreate,
+    occurrence: VisitOccurrence,
+  ): Promise<VisitCreatedItem> {
+    const recurrence =
+      input.kind === 'recurrente'
+        ? canonicalRecurrence(occurrence)
+        : null;
+    const recurrenceJson =
+      recurrence === null ? null : JSON.stringify(recurrence);
+    const visitId = randomUUID();
+
+    const rows = await tx.$queryRaw<VisitRow[]>`
+      INSERT INTO public.visits (
+        id,
+        org_id,
+        building_id,
+        unit_id,
+        authorized_by_person_id,
+        visitor_name,
+        reason,
+        valid_from,
+        valid_to,
+        recurrence,
+        status
+      ) VALUES (
+        ${visitId}::uuid,
+        ${scope.orgId}::uuid,
+        ${scope.buildingId}::uuid,
+        ${scope.unitId}::uuid,
+        ${scope.actorPersonId}::uuid,
+        ${input.visitorName},
+        ${input.reason},
+        ${occurrence.validFrom}::timestamptz,
+        ${occurrence.validTo}::timestamptz,
+        ${recurrenceJson}::jsonb,
+        'programada'
+      )
+      RETURNING
+        id,
+        org_id,
+        building_id,
+        unit_id,
+        authorized_by_person_id,
+        visitor_name,
+        reason,
+        valid_from,
+        valid_to,
+        recurrence,
+        status
+    `;
+    const row = rows[0];
+    if (!row) {
+      throw new Error('INSERT de visita no devolvió la fila insertada');
+    }
+
+    await this.audit.emit(tx, {
+      actorKind: ActorKind.USER,
+      actorPersonId: scope.actorPersonId,
+      orgId: scope.orgId,
+      buildingId: scope.buildingId,
+      unitId: scope.unitId,
+      entityType: 'visit',
+      entityId: row.id,
+      action: 'created',
+      payload: {},
+    });
+
+    // QrPassService ya emite qr_pass:created en esta misma tx; no se duplica.
+    const material = await this.qrPasses.emitir(tx, {
+      visitId: row.id,
+      validFrom: occurrence.passWindow.validFrom,
+      validTo: occurrence.passWindow.validTo,
+    });
+
+    const visit = toVisitResponse({
+      id: row.id,
+      orgId: row.org_id,
+      buildingId: row.building_id,
+      unitId: row.unit_id,
+      authorizedByPersonId: row.authorized_by_person_id,
+      visitorName: row.visitor_name,
+      reason: row.reason,
+      validFrom: row.valid_from,
+      validTo: row.valid_to,
+      recurrence: row.recurrence as CanonicalRecurrence | null,
+      status: row.status as VisitStatusResponse,
+    });
+    const pass = toPassResponse({
+      id: material.passId,
+      orgId: row.org_id,
+      buildingId: row.building_id,
+      unitId: row.unit_id,
+      visitId: row.id,
+      validFrom: occurrence.passWindow.validFrom,
+      validTo: occurrence.passWindow.validTo,
+      usedAt: null,
+      status: 'emitido',
+    });
+
+    return {
+      visit,
+      presentation: {
+        pass,
+        qrToken: material.qrToken,
+        manualCode: material.manualCode,
+      },
+    };
+  }
+
+  private async findAuthorizedScope(
+    tx: Prisma.TransactionClient,
+    identityOrgId: string,
+    unitId: string,
+  ): Promise<VisitScope | null> {
+    const accounts = await tx.$queryRaw<AccountRow[]>`
+      SELECT person_id, org_id
+      FROM ediflow_private.current_account()
+    `;
+    const account = accounts[0];
+    if (
+      accounts.length !== 1 ||
+      !account ||
+      account.org_id !== identityOrgId
+    ) {
+      return null;
+    }
+
+    // RLS oculta unidades inexistentes/invisibles. can_access_unit aplica la
+    // membresía real con local_today() y valid_to exclusivo; no se usa UTC ni
+    // current_date ni se confía en un building/person del body.
+    const units = await tx.$queryRaw<UnitRow[]>`
+      SELECT
+        u.id,
+        u.org_id,
+        u.building_id,
+        ediflow_private.can_access_unit(
+          u.org_id,
+          u.building_id,
+          u.id,
+          'resident'
+        ) AS allowed
+      FROM public.units u
+      WHERE u.id = ${unitId}::uuid
+        AND u.org_id = ${account.org_id}::uuid
+    `;
+    const unit = units[0];
+    if (
+      units.length !== 1 ||
+      !unit ||
+      unit.org_id !== account.org_id ||
+      unit.allowed !== true
+    ) {
+      return null;
+    }
+
+    return {
+      actorPersonId: account.person_id,
+      orgId: account.org_id,
+      buildingId: unit.building_id,
+      unitId: unit.id,
+    };
+  }
+}

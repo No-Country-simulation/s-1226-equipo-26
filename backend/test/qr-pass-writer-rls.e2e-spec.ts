@@ -14,26 +14,22 @@ import {
 
 import { assertLocalDatabase } from '../src/config/local-database.js';
 
-// T-05 (R-ACC-03, R-ACC-06, R-ACC-07; plan §5.4): rol dedicado
+// T-05/T-11 (R-ACC-03, R-ACC-06, R-ACC-07; plan §5.4): rol dedicado
 // ediflow_qr_pass_writer, guards default deny sin excepción para
-// postgres/seed, helper de advisory lock lock_qr_visit(org_id, visit_id) y
-// cascada de revocación SECURITY DEFINER owned by el writer. Los GRANT
-// directos QR de ED-113 sobre qr_passes/visits se conservan de forma
-// transitoria hasta T-11/T-20/T-31 (decisión Kevin 2026-12-21).
+// postgres/seed, helper de advisory lock lock_qr_visit(org_id, visit_id),
+// cascada de revocación y emisión controlada SECURITY DEFINER owned by el
+// writer. T-11 revocó el INSERT directo transitorio de ediflow_app sobre
+// qr_passes; conserva los demás grants para T-12/T-20/T-31.
 //
-// Frontera de permisos del writer (revisión pre-auditoría): producción
-// otorga al writer SOLO lo que sus funciones controladas existentes
-// necesitan (la cascada de revocación: SELECTs de validación + UPDATE(status)
-// + políticas). No hay INSERT directo ni SELECT de nonce/hashes ni UPDATE de
-// used_at para el writer en T-05: son permisos especulativos para funciones
-// que aún no existen (decisión 5) y los amplían T-11 (INSERT de emisión),
-// T-14 (SELECT nonce), T-30 (SELECT token_hash/manual_code_hash para lookup)
+// Frontera actual de permisos del writer: SELECTs de validación, UPDATE(status)
+// de la cascada y los 10 INSERT de columnas + política INSERT que necesita
+// issue_qr_pass. T-14 (SELECT nonce), T-30 (SELECT token_hash/manual_code_hash)
 // y T-31 (UPDATE used_at/used_by_staff_id + extensión de la política UPDATE)
-// en sus propias migraciones, junto con su función controlada. La restricción
+// ampliarán esos permisos en sus propias migraciones. La restricción
 // permanente de no leer nonce/hashes ni actualizar used_at es de ediflow_app,
-// no del writer. Para ejercitar el guard de emisión bajo el writer, este
-// archivo otorga INSERT + política SOLO como fixture transaccional en la base
-// desechable (se revierte con ROLLBACK; no deja residuos).
+// no del writer. Los guards de emisión se ejercitan bajo el writer con sus
+// permisos productivos; los helpers transaccionales solo hacen ROLLBACK y no
+// agregan GRANT ni políticas permisivas de fixture.
 
 const WRITER = 'ediflow_qr_pass_writer';
 const ROGUE = 'ediflow_t05_rogue';
@@ -420,28 +416,14 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
     }
   }
 
-  // Fixture SOLO en la base desechable para ejercitar el guard de emisión
-  // bajo el writer: T-05 no otorgua INSERT al writer en producción (least
-  // privilege: el writer escribe solo mediante funciones controladas; T-11
-  // otorgará INSERT junto con su función de emisión). El GRANT y la política
-  // viven dentro de la transacción y se revierten con ROLLBACK: no dejan
-  // residuos en la base ni en el cluster.
-  async function asWriterWithFixtureInsert<T>(
+  // Ejercita el guard con los permisos productivos de T-11 y revierte la
+  // escritura al terminar. No otorga GRANT ni crea políticas de fixture.
+  async function asWriterWithRollback<T>(
     claims: Claims,
     fn: (client: Client) => Promise<T>,
   ): Promise<T> {
     await admin.query('BEGIN');
     try {
-      await admin.query(
-        `GRANT INSERT (id, org_id, building_id, unit_id, visit_id,
-                      token_hash, nonce, manual_code_hash,
-                      valid_from, valid_to, status)
-         ON public.qr_passes TO ${WRITER}`,
-      );
-      await admin.query(
-        `CREATE POLICY t05_fixture_writer_insert ON public.qr_passes
-         FOR INSERT TO ${WRITER} WITH CHECK (true)`,
-      );
       await setClaims(admin, claims);
       await admin.query(`SET LOCAL ROLE ${WRITER}`);
       const result = await fn(admin);
@@ -463,11 +445,13 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
     validTo: string,
   ): { text: string; values: unknown[] } {
     return {
+      // Las 10 columnas del GRANT productivo de T-11; status usa su default
+      // 'emitido' y used_at permanece NULL.
       text: `INSERT INTO public.qr_passes
              (id, org_id, building_id, unit_id, visit_id, token_hash, nonce,
-              manual_code_hash, valid_from, valid_to, status)
+              manual_code_hash, valid_from, valid_to)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-                     $9::timestamptz, $10::timestamptz, 'emitido')`,
+                     $9::timestamptz, $10::timestamptz)`,
       values: [
         passId,
         orgId,
@@ -706,7 +690,7 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
     ]);
   });
 
-  it('otorga al writer solo lo que su función controlada existente (la cascada) necesita: sin INSERT directo, sin UPDATE/DELETE sobre visits y UPDATE solo de status', async () => {
+  it('otorga al writer solo los permisos de sus funciones controladas: INSERT de emisión, sin UPDATE/DELETE sobre visits y UPDATE solo de status', async () => {
     const tablePrivs = await admin.query<{
       visits_update: boolean;
       visits_delete: boolean;
@@ -784,13 +768,26 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
       ].sort(),
     );
 
-    // Least privilege: T-05 no otorgua INSERT directo al writer (no existe
-    // todavía la función controlada de emisión). T-11 otorgará INSERT de las
-    // 11 columnas junto con su función de emisión y su política INSERT.
-    const inserts = columnPrivs.rows.filter(
-      (row) => row.privilege_type === 'INSERT',
+    // T-11: issue_qr_pass inserta estas 10 columnas. status usa su default y
+    // used_at queda NULL; no se otorga INSERT de ninguna otra columna/tabla.
+    const inserts = columnPrivs.rows
+      .filter((row) => row.privilege_type === 'INSERT')
+      .map((row) => `${row.table_name}.${row.column_name}`)
+      .sort();
+    expect(inserts).toEqual(
+      [
+        'qr_passes.id',
+        'qr_passes.org_id',
+        'qr_passes.building_id',
+        'qr_passes.unit_id',
+        'qr_passes.visit_id',
+        'qr_passes.token_hash',
+        'qr_passes.nonce',
+        'qr_passes.manual_code_hash',
+        'qr_passes.valid_from',
+        'qr_passes.valid_to',
+      ].sort(),
     );
-    expect(inserts).toEqual([]);
   });
 
   it('crea las políticas RLS propias del writer con actor/org desde current_account()', async () => {
@@ -807,10 +804,14 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
       [WRITER],
     );
 
-    // Línea base T-05: solo las políticas que la cascada controlada y las
-    // lecturas de validación necesitan. T-11 agregará la política INSERT con
-    // su función de emisión; T-31 extenderá la UPDATE para el consumo.
+    // T-05/T-11: lecturas, cascada y emisión controlada. T-31 extenderá la
+    // UPDATE para el consumo; no hay políticas permisivas de fixture.
     expect(result.rows).toEqual([
+      {
+        tablename: 'qr_passes',
+        policyname: 'qr_writer_qr_passes_insert',
+        cmd: 'INSERT',
+      },
       {
         tablename: 'qr_passes',
         policyname: 'qr_writer_qr_passes_select',
@@ -829,7 +830,7 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
     ]);
   });
 
-  it('preserva los GRANT QR transitorios de la app y sigue sin exponer nonce/hashes ni UPDATE de used_at', async () => {
+  it('revoca el INSERT QR transitorio de la app y sigue sin exponer nonce/hashes ni UPDATE de used_at', async () => {
     const result = await admin.query<{
       table_name: string;
       privilege_type: string;
@@ -851,22 +852,9 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
         .map((row) => row.column_name)
         .sort();
 
-    // Transitorios de ED-113 conservados hasta T-11/T-20/T-31.
-    expect(columns('qr_passes', 'INSERT')).toEqual(
-      [
-        'id',
-        'org_id',
-        'building_id',
-        'unit_id',
-        'visit_id',
-        'token_hash',
-        'nonce',
-        'manual_code_hash',
-        'valid_from',
-        'valid_to',
-        'status',
-      ].sort(),
-    );
+    // T-11 revocó los 11 column-grants transitorios de ED-113; la emisión
+    // solo ocurre mediante issue_qr_pass. Se conservan UPDATE y visits.
+    expect(columns('qr_passes', 'INSERT')).toEqual([]);
     expect(columns('qr_passes', 'UPDATE')).toEqual(['status']);
     expect(columns('visits', 'INSERT')).toEqual(
       [
@@ -1013,7 +1001,7 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
   // Guard de emisión (lock_visit_for_qr_issue)
   // -----------------------------------------------
 
-  it('la app emite un pase válido por su GRANT transitorio con el guard activo', async () => {
+  it('T-11 revoca el INSERT directo de la app; el writer emite un pase válido con el guard activo', async () => {
     const visitId = randomUUID();
     await seedVisit(
       visitId,
@@ -1033,14 +1021,21 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
       new Date(Date.now() + 90 * 60_000).toISOString(),
     );
 
-    await asApp(residentClaims, (client) =>
+    await expect(
+      asApp(residentClaims, (client) =>
+        client.query(insert.text, insert.values),
+      ),
+    ).rejects.toThrow(/permission denied for table qr_passes/i);
+    expect(await passRow(passId)).toBeNull();
+
+    await asWriter(residentClaims, (client) =>
       client.query(insert.text, insert.values),
     );
 
     expect(await passRow(passId)).toEqual({ status: 'emitido', used: false });
   });
 
-  it('el guard rechaza a la app una ventana fuera de la del padre', async () => {
+  it('T-11 revoca el INSERT directo de la app; el guard rechaza bajo el writer una ventana fuera de la del padre', async () => {
     const visitId = randomUUID();
     await seedVisit(
       visitId,
@@ -1064,15 +1059,20 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
       asApp(residentClaims, (client) =>
         client.query(insert.text, insert.values),
       ),
+    ).rejects.toThrow(/permission denied for table qr_passes/i);
+    await expect(
+      asWriterWithRollback(residentClaims, (client) =>
+        client.query(insert.text, insert.values),
+      ),
     ).rejects.toThrow('Vigencia del pase no autorizada');
     expect(await passRow(passId)).toBeNull();
   });
 
-  // Ramas del guard de ventana no cubiertas antes: valid_from < parent_from
-  // y valid_to <= now(), ejercitadas por app y por writer (fixture
-  // transaccional). El padre siembra ventana now-1h .. now+2h.
+  // Ramas del guard de ventana: valid_from < parent_from y valid_to <= now(),
+  // ejercitadas bajo el writer con sus permisos productivos. El padre siembra
+  // ventana now-1h .. now+2h; la app ya no tiene INSERT directo desde T-11.
 
-  it('el guard rechaza a la app un pase que empieza antes que el padre (valid_from < parent_from)', async () => {
+  it('T-11 revoca el INSERT directo de la app; el guard rechaza bajo el writer un pase que empieza antes que el padre (valid_from < parent_from)', async () => {
     const visitId = randomUUID();
     await seedVisit(
       visitId,
@@ -1096,11 +1096,16 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
       asApp(residentClaims, (client) =>
         client.query(insert.text, insert.values),
       ),
+    ).rejects.toThrow(/permission denied for table qr_passes/i);
+    await expect(
+      asWriterWithRollback(residentClaims, (client) =>
+        client.query(insert.text, insert.values),
+      ),
     ).rejects.toThrow('Vigencia del pase no autorizada');
     expect(await passRow(passId)).toBeNull();
   });
 
-  it('el guard rechaza a la app un pase ya vencido (valid_to <= now())', async () => {
+  it('T-11 revoca el INSERT directo de la app; el guard rechaza bajo el writer un pase ya vencido (valid_to <= now())', async () => {
     const visitId = randomUUID();
     await seedVisit(
       visitId,
@@ -1122,6 +1127,11 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
 
     await expect(
       asApp(residentClaims, (client) =>
+        client.query(insert.text, insert.values),
+      ),
+    ).rejects.toThrow(/permission denied for table qr_passes/i);
+    await expect(
+      asWriterWithRollback(residentClaims, (client) =>
         client.query(insert.text, insert.values),
       ),
     ).rejects.toThrow('Vigencia del pase no autorizada');
@@ -1149,7 +1159,7 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
     );
 
     await expect(
-      asWriterWithFixtureInsert(residentClaims, (client) =>
+      asWriterWithRollback(residentClaims, (client) =>
         client.query(insert.text, insert.values),
       ),
     ).rejects.toThrow('Vigencia del pase no autorizada');
@@ -1177,14 +1187,14 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
     );
 
     await expect(
-      asWriterWithFixtureInsert(residentClaims, (client) =>
+      asWriterWithRollback(residentClaims, (client) =>
         client.query(insert.text, insert.values),
       ),
     ).rejects.toThrow('Vigencia del pase no autorizada');
     expect(await passRow(passId)).toBeNull();
   });
 
-  it('el guard rechaza emitir sobre una visita cancelada', async () => {
+  it('T-11 revoca el INSERT directo de la app; el guard rechaza bajo el writer una visita cancelada', async () => {
     const visitId = randomUUID();
     await seedVisit(
       visitId,
@@ -1209,16 +1219,19 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
       asApp(residentClaims, (client) =>
         client.query(insert.text, insert.values),
       ),
+    ).rejects.toThrow(/permission denied for table qr_passes/i);
+    await expect(
+      asWriterWithRollback(residentClaims, (client) =>
+        client.query(insert.text, insert.values),
+      ),
     ).rejects.toThrow('Visita no disponible para emitir pases');
     expect(await passRow(passId)).toBeNull();
   });
 
-  // El guard de emisión es código de producción y se ejercita bajo el writer
-  // con INSERT de fixture transaccional (ver asWriterWithFixtureInsert):
-  // T-05 no otorgua INSERT al writer en producción; T-11 lo hará junto con
-  // su función controlada de emisión.
+  // El guard se ejercita bajo el writer con los permisos productivos de T-11;
+  // asWriterWithRollback no agrega GRANT ni políticas permisivas de fixture.
 
-  it('el guard de emisión acepta bajo el writer un pase válido (INSERT de fixture; sin residuos tras ROLLBACK)', async () => {
+  it('el guard de emisión acepta bajo el writer un pase válido (INSERT productivo; la fila se revierte con ROLLBACK)', async () => {
     const visitId = randomUUID();
     await seedVisit(
       visitId,
@@ -1238,7 +1251,7 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
       new Date(Date.now() + 90 * 60_000).toISOString(),
     );
 
-    const stored = await asWriterWithFixtureInsert(
+    const stored = await asWriterWithRollback(
       residentClaims,
       async (client) => {
         await client.query(insert.text, insert.values);
@@ -1251,8 +1264,8 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
     );
 
     expect(stored).toBe('emitido');
-    // El fixture se revirtió con ROLLBACK: ni la fila ni los GRANT/política
-    // de fixture quedaron en la base, y el trigger sigue habilitado.
+    // La escritura se revirtió con ROLLBACK: no quedó la fila, se conservan
+    // exactamente los permisos productivos y el trigger sigue habilitado.
     expect(await passRow(passId)).toBeNull();
     const residue = await admin.query<{
       grants: number;
@@ -1264,15 +1277,16 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
            WHERE grantee = $1 AND table_schema = 'public'
              AND table_name = 'qr_passes' AND privilege_type = 'INSERT') AS grants,
          (SELECT count(*)::int FROM pg_catalog.pg_policies
-           WHERE schemaname = 'public'
-             AND policyname = 't05_fixture_writer_insert') AS policies,
+           WHERE schemaname = 'public' AND $1 = ANY(roles)) AS policies,
          (SELECT tgenabled FROM pg_catalog.pg_trigger
            WHERE tgname = 'qr_passes_issue_guard') AS trigger_enabled`,
       [WRITER],
     );
+    // Baseline productivo T-11: 10 INSERT y 4 políticas. Un GRANT/política
+    // residual de fixture elevaría estos conteos y haría fallar el test.
     expect(residue.rows[0]).toEqual({
-      grants: 0,
-      policies: 0,
+      grants: 10,
+      policies: 4,
       trigger_enabled: 'O',
     });
   });
@@ -1305,7 +1319,7 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
     expect(trigger.rows[0]?.tgenabled).toBe('O');
   });
 
-  it('los fixtures transaccionales no dejan residuos tras éxito ni tras fallo', async () => {
+  it('los helpers transaccionales no dejan residuos tras éxito ni tras fallo', async () => {
     const visitId = randomUUID();
     await seedVisit(
       visitId,
@@ -1315,7 +1329,7 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
       ids.residentPerson,
     );
 
-    // Éxito con fixture de INSERT (se revierte con ROLLBACK).
+    // Éxito con INSERT productivo del writer (se revierte con ROLLBACK).
     const passOk = randomUUID();
     const insertOk = insertPassSql(
       passOk,
@@ -1326,11 +1340,11 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
       new Date(Date.now() + 30 * 60_000).toISOString(),
       new Date(Date.now() + 90 * 60_000).toISOString(),
     );
-    await asWriterWithFixtureInsert(residentClaims, (client) =>
+    await asWriterWithRollback(residentClaims, (client) =>
       client.query(insertOk.text, insertOk.values),
     );
 
-    // Fallo en el guard con fixture de INSERT (también se revierte).
+    // Fallo en el guard con INSERT productivo (también se revierte).
     const passBad = randomUUID();
     const insertBad = insertPassSql(
       passBad,
@@ -1342,7 +1356,7 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
       new Date(Date.now() + 3 * 60 * 60_000).toISOString(),
     );
     await expect(
-      asWriterWithFixtureInsert(residentClaims, (client) =>
+      asWriterWithRollback(residentClaims, (client) =>
         client.query(insertBad.text, insertBad.values),
       ),
     ).rejects.toThrow('Vigencia del pase no autorizada');
@@ -1354,8 +1368,8 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
       }),
     ).rejects.toThrow('fallo de seed simulado');
 
-    // Ausencia de residuos: ni filas, ni GRANT de fixture, ni política de
-    // fixture, ni trigger deshabilitado.
+    // Ausencia de residuos: ni filas ni trigger deshabilitado; los conteos
+    // deben ser exactamente el baseline productivo, sin GRANT/política extra.
     expect(await passRow(passOk)).toBeNull();
     expect(await passRow(passBad)).toBeNull();
     const residue = await admin.query<{
@@ -1368,15 +1382,16 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
            WHERE grantee = $1 AND table_schema = 'public'
              AND table_name = 'qr_passes' AND privilege_type = 'INSERT') AS grants,
          (SELECT count(*)::int FROM pg_catalog.pg_policies
-           WHERE schemaname = 'public'
-             AND policyname = 't05_fixture_writer_insert') AS policies,
+           WHERE schemaname = 'public' AND $1 = ANY(roles)) AS policies,
          (SELECT tgenabled FROM pg_catalog.pg_trigger
            WHERE tgname = 'qr_passes_issue_guard') AS trigger_enabled`,
       [WRITER],
     );
+    // Baseline productivo T-11: 10 INSERT y 4 políticas. Un GRANT/política
+    // residual de fixture elevaría estos conteos y haría fallar el test.
     expect(residue.rows[0]).toEqual({
-      grants: 0,
-      policies: 0,
+      grants: 10,
+      policies: 4,
       trigger_enabled: 'O',
     });
   });
@@ -1402,7 +1417,7 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
     );
 
     await expect(
-      asWriterWithFixtureInsert(residentClaims, (client) =>
+      asWriterWithRollback(residentClaims, (client) =>
         client.query(insert.text, insert.values),
       ),
     ).rejects.toThrow('Vigencia del pase no autorizada');
@@ -1431,7 +1446,7 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
     );
 
     await expect(
-      asWriterWithFixtureInsert(residentClaims, (client) =>
+      asWriterWithRollback(residentClaims, (client) =>
         client.query(insert.text, insert.values),
       ),
     ).rejects.toThrow('Visita no disponible para emitir pases');
@@ -1459,7 +1474,7 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
     );
 
     await expect(
-      asWriterWithFixtureInsert(residentClaims, (client) =>
+      asWriterWithRollback(residentClaims, (client) =>
         client.query(insert.text, insert.values),
       ),
     ).rejects.toThrow('Lock QR: organizacion no autorizada');
@@ -1639,8 +1654,8 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
   // Este GRANT UPDATE(status) existe porque la función controlada YA existente
   // (la cascada revoke_cancelled_visit_passes, SECURITY DEFINER owned by el
   // writer) lo necesita para ejecutarse; el test verifica que ese Grant y su
-  // política funcionan bajo FORCE RLS. A diferencia del INSERT de emisión
-  // (que T-11 agregará con su función), este permiso no es especulativo.
+  // política funcionan bajo FORCE RLS. Es independiente del INSERT de emisión
+  // agregado por T-11 y no lo amplía.
   it('el UPDATE(status) que la cascada controlada necesita funciona bajo RLS y no toca un usado', async () => {
     const visitId = randomUUID();
     await seedVisit(
@@ -1952,7 +1967,7 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
     expect(await visitStatus(visitId)).toBe('cancelada');
   });
 
-  it('el guard de emisión toma el mismo lock: no se emite mientras otro mantiene la visita', async () => {
+  it('el guard de emisión del writer toma el mismo lock: no se emite mientras la app mantiene la visita', async () => {
     const visitId = randomUUID();
     await seedVisit(
       visitId,
@@ -1981,16 +1996,12 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
         visitId,
       ]);
 
-      await app.query('BEGIN');
-      try {
-        await setClaims(app, residentClaims);
-        await app.query(`SET LOCAL lock_timeout = '400ms'`);
-        await expect(
-          app.query(insert.text, insert.values),
-        ).rejects.toThrow(/lock timeout/);
-      } finally {
-        await app.query('ROLLBACK').catch(() => undefined);
-      }
+      await expect(
+        asWriter(residentClaims, async (client) => {
+          await client.query(`SET LOCAL lock_timeout = '400ms'`);
+          await client.query(insert.text, insert.values);
+        }),
+      ).rejects.toThrow(/lock timeout/);
     } finally {
       await lockA.query('COMMIT').catch(() => undefined);
       await lockA.end().catch(() => undefined);
@@ -1998,8 +2009,8 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
 
     expect(await passRow(passId)).toBeNull();
 
-    // Sin el lock ajeno, la misma emisión pasa.
-    await asApp(residentClaims, (client) =>
+    // Sin el lock ajeno, la misma emisión del writer pasa.
+    await asWriter(residentClaims, (client) =>
       client.query(insert.text, insert.values),
     );
     expect(await passRow(passId)).toEqual({ status: 'emitido', used: false });

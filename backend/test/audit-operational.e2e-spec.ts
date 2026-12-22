@@ -409,17 +409,22 @@ describe('R-ACC-09 · emisor operativo de auditoría', () => {
     visitId: string,
     passId: string,
   ): Promise<void> {
-    await tx.$executeRaw`
-      INSERT INTO public.qr_passes
-      (id, org_id, building_id, unit_id, visit_id, token_hash, nonce,
-       manual_code_hash, valid_from, valid_to)
-      SELECT
-        ${passId}::uuid, v.org_id, v.building_id, v.unit_id, v.id,
-        ${`t03-token-${passId}`}, ${`t03-nonce-${passId}`},
-        ${`t03-manual-${passId}`}, v.valid_from, v.valid_to
+    // T-11 revocó el INSERT directo de ediflow_app: el fixture usa el mismo
+    // camino controlado de producción, dentro de la tx y con el padre visible.
+    const inserted = await tx.$queryRaw<{ id: string | null }[]>`
+      SELECT ediflow_private.issue_qr_pass(
+        ${passId}::uuid, v.id,
+        ${`t03-token-${passId}`}::text,
+        ${`t03-nonce-${passId}`}::text,
+        ${`t03-manual-${passId}`}::text,
+        v.valid_from, v.valid_to
+      ) AS id
       FROM public.visits v
       WHERE v.id = ${visitId}::uuid
     `;
+    if (inserted.length !== 1 || inserted[0].id !== passId) {
+      throw new Error('Fixture T-03: issue_qr_pass no insertó el pase');
+    }
   }
 
   async function storedEvent(id: string): Promise<StoredEvent | undefined> {
