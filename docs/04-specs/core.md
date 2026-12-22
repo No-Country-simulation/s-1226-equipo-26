@@ -21,15 +21,19 @@ fecha: 2026-12-21
 ## 2. Comportamiento actual
 
 - El modelo de edificios, torres, unidades, personas,
-  membresías, personal y turnos existe en
-  backend/prisma/schema.prisma.
-- Los contratos preliminares están definidos en
-  backend/src/config/sprint1.openapi.ts:323-372.
+  membresías, personal y turnos se encuentra implementado.
+- Core expone 24 endpoints administrativos.
 - ED-113 proporciona autenticación, RBAC y contexto RLS.
-- AuditService permite emitir eventos administrativos.
-- El emisor de auditoría todavía no admite la entidad tower.
-- Los endpoints administrativos de Core todavía no están
-  implementados en AppModule.
+- AuditService admite la emisión administrativa
+  para las entidades de Core, incluida tower.
+- Las operaciones administrativas se ejecutan con
+  el rol restringido ediflow_app.
+- Las relaciones estructurales permanecen protegidas.
+- Los edificios no admiten desactivación.
+- La gestión de cuentas y credenciales permanece
+  separada del CRUD administrativo.
+- El contrato OpenAPI se encuentra alineado con las
+  operaciones implementadas.
 
 ## 3. Requisitos y criterios de aceptación
 
