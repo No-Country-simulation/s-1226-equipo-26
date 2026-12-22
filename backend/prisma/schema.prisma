@@ -230,7 +230,7 @@ model QrPass {
   @@unique([orgId, buildingId, unitId, id])
   @@index([visitId])
   @@index([orgId, buildingId, status])
-  @@index([orgId, buildingId, manualCodeHash])
+  @@unique([orgId, manualCodeHash])
   @@map("qr_passes")
 }
 
