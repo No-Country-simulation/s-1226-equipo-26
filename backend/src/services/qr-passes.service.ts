@@ -14,6 +14,11 @@ import type {
   Prisma,
 } from '../generated/prisma/client.js';
 import { ActorKind } from '../generated/prisma/enums.js';
+import {
+  toPassResponse,
+  type PassPresentation,
+  type PassStatusResponse,
+} from '../models/visit-created.dto.js';
 
 import {
   AuditService,
@@ -52,6 +57,32 @@ export interface QrPassMaterial {
   qrToken: string;
   manualCode: string;
 }
+
+export type QrPassNotCurrentReason =
+  | 'used'
+  | 'revoked'
+  | 'expired'
+  | 'not_yet_valid';
+
+export type ReconsultQrPassResult =
+  | { kind: 'no_visible' }
+  | { kind: 'no_vigente'; reason: QrPassNotCurrentReason }
+  | { kind: 'vigente'; presentation: PassPresentation };
+
+type ReconsultRow = {
+  result: 'no_visible' | 'no_vigente' | 'vigente';
+  reason: QrPassNotCurrentReason | null;
+  pass_id: string | null;
+  org_id: string | null;
+  building_id: string | null;
+  unit_id: string | null;
+  visit_id: string | null;
+  valid_from: Date | string | null;
+  valid_to: Date | string | null;
+  used_at: Date | string | null;
+  status: string | null;
+  nonce: string | null;
+};
 
 export const MAX_EMIT_ATTEMPTS = 5;
 
@@ -188,6 +219,72 @@ export class QrPassService {
     }
 
     throw new QrPassEmissionConflictException();
+  }
+
+  async reconsultar(
+    tx: Prisma.TransactionClient,
+    visitId: string,
+    passId: string,
+  ): Promise<ReconsultQrPassResult> {
+    const rows = await tx.$queryRaw<ReconsultRow[]>`
+      SELECT
+        result, reason, pass_id, org_id, building_id, unit_id, visit_id,
+        valid_from, valid_to, used_at, status, nonce
+      FROM ediflow_private.reconsult_qr_pass(
+        ${visitId}::uuid,
+        ${passId}::uuid
+      )
+    `;
+    const row = rows[0];
+    if (rows.length !== 1 || !row) {
+      throw new Error('Reconsulta QR: la función no devolvió un resultado');
+    }
+    if (row.result === 'no_visible') {
+      return { kind: 'no_visible' };
+    }
+    if (row.result === 'no_vigente') {
+      if (!row.reason) {
+        throw new Error('Reconsulta QR: motivo no vigente ausente');
+      }
+      return { kind: 'no_vigente', reason: row.reason };
+    }
+
+    if (
+      !row.pass_id ||
+      !row.org_id ||
+      !row.building_id ||
+      !row.unit_id ||
+      !row.visit_id ||
+      !row.valid_from ||
+      !row.valid_to ||
+      !row.status ||
+      !row.nonce
+    ) {
+      throw new Error('Reconsulta QR: resultado vigente incompleto');
+    }
+    const derived = deriveQrPassMaterial(
+      this.qrSecret,
+      row.pass_id,
+      row.nonce,
+    );
+    return {
+      kind: 'vigente',
+      presentation: {
+        pass: toPassResponse({
+          id: row.pass_id,
+          orgId: row.org_id,
+          buildingId: row.building_id,
+          unitId: row.unit_id,
+          visitId: row.visit_id,
+          validFrom: row.valid_from,
+          validTo: row.valid_to,
+          usedAt: row.used_at,
+          status: row.status as PassStatusResponse,
+        }),
+        qrToken: derived.qrToken,
+        manualCode: derived.manualCode,
+      },
+    };
   }
 
   private async deriveContext(

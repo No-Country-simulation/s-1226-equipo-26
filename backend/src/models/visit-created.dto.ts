@@ -44,17 +44,26 @@ export interface PassResponse {
   status: PassStatusResponse;
 }
 
+export interface PassPresentation {
+  pass: PassResponse;
+  qrToken: string;
+  manualCode: string;
+}
+
 export interface VisitCreatedItem {
   visit: VisitResponse;
-  presentation: {
-    pass: PassResponse;
-    qrToken: string;
-    manualCode: string;
-  };
+  presentation: PassPresentation;
 }
 
 export interface VisitCreated {
   items: VisitCreatedItem[];
+}
+
+export interface Page<T> {
+  items: T[];
+  page: number;
+  pageSize: number;
+  total: number;
 }
 
 export interface VisitRecord {

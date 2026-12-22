@@ -1,6 +1,12 @@
 import { BadRequestException } from '@nestjs/common';
 
-import { MAX_OCCURRENCES, parseVisitCreate } from './visit.dto.js';
+import {
+  MAX_OCCURRENCES,
+  parsePageQuery,
+  parseUuidParam,
+  parseVisitCreate,
+  parseVisitListQuery,
+} from './visit.dto.js';
 
 // Reloj inyectable: NOW es el instante de creación en todos los tests (nunca el reloj real).
 const NOW = new Date('2026-12-20T12:00:00-03:00');
@@ -395,5 +401,67 @@ describe('parseVisitCreate · guarda de fecha inválida (caracterización de com
       },
       /^recurrence\.occurrences\[1\]\.validTo:/,
     );
+  });
+});
+
+describe('lectura de visitas · query y UUID (R-ACC-02)', () => {
+  function expectQueryRechazo(operation: () => unknown, ruta: RegExp): void {
+    let lanzado: unknown;
+    try {
+      operation();
+    } catch (error) {
+      lanzado = error;
+    }
+    expect(lanzado).toBeInstanceOf(BadRequestException);
+    const error = lanzado as BadRequestException;
+    expect(error.getStatus()).toBe(400);
+    expect(error.message).toMatch(ruta);
+  }
+
+  it('aplica page=1/pageSize=20 y normaliza unitId', () => {
+    expect(
+      parseVisitListQuery({ unitId: UNIT_ID.toUpperCase() }),
+    ).toEqual({ page: 1, pageSize: 20, unitId: UNIT_ID });
+  });
+
+  it('acepta page=2 y el máximo pageSize=100 sin clamp', () => {
+    expect(parsePageQuery({ page: '2', pageSize: '100' })).toEqual({
+      page: 2,
+      pageSize: 100,
+    });
+  });
+
+  it.each([
+    ['page=0', { page: '0' }, /^page:/],
+    ['page negativo', { page: '-1' }, /^page:/],
+    ['page no entero', { page: '1.5' }, /^page:/],
+    ['page no numérico', { page: 'abc' }, /^page:/],
+    ['pageSize=0', { pageSize: '0' }, /^pageSize:/],
+    ['pageSize=101', { pageSize: '101' }, /^pageSize:/],
+    ['pageSize no entero', { pageSize: '2.5' }, /^pageSize:/],
+  ] as Array<[string, Record<string, string>, RegExp]>) (
+    'rechaza %s con 400 en su campo',
+    (_name, query, ruta) => {
+      expectQueryRechazo(() => parsePageQuery(query), ruta);
+    },
+  );
+
+  it('rechaza un offset que excede enteros seguros', () => {
+    expectQueryRechazo(
+      () =>
+        parsePageQuery({
+          page: String(Number.MAX_SAFE_INTEGER),
+          pageSize: '100',
+        }),
+      /^page:/,
+    );
+  });
+
+  it('rechaza unitId y id que no son UUID con la ruta correspondiente', () => {
+    expectQueryRechazo(
+      () => parseVisitListQuery({ unitId: 'not-a-uuid' }),
+      /^unitId:/,
+    );
+    expectQueryRechazo(() => parseUuidParam('not-a-uuid', 'id'), /^id:/);
   });
 });

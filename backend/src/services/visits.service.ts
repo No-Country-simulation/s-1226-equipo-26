@@ -10,15 +10,24 @@ import {
   toPassResponse,
   toVisitResponse,
   type CanonicalRecurrence,
+  type Page,
+  type PassResponse,
+  type PassStatusResponse,
   type VisitCreatedItem,
+  type VisitResponse,
   type VisitStatusResponse,
 } from '../models/visit-created.dto.js';
 import type {
+  PageQuery,
   ParsedVisitCreate,
+  VisitListQuery,
   VisitOccurrence,
 } from '../models/visit.dto.js';
 import { AuditService } from './audit.service.js';
-import { QrPassService } from './qr-passes.service.js';
+import {
+  QrPassService,
+  type ReconsultQrPassResult,
+} from './qr-passes.service.js';
 import { RlsContextService } from './rls-context.service.js';
 
 export type CreateVisitsResult =
@@ -51,12 +60,54 @@ type VisitRow = {
   status: string;
 };
 
+type PassRow = {
+  id: string;
+  org_id: string;
+  building_id: string;
+  unit_id: string;
+  visit_id: string;
+  valid_from: Date | string;
+  valid_to: Date | string;
+  used_at: Date | string | null;
+  status: string;
+};
+
 type VisitScope = {
   actorPersonId: string;
   orgId: string;
   buildingId: string;
   unitId: string;
 };
+
+function mapVisitRow(row: VisitRow): VisitResponse {
+  return toVisitResponse({
+    id: row.id,
+    orgId: row.org_id,
+    buildingId: row.building_id,
+    unitId: row.unit_id,
+    authorizedByPersonId: row.authorized_by_person_id,
+    visitorName: row.visitor_name,
+    reason: row.reason,
+    validFrom: row.valid_from,
+    validTo: row.valid_to,
+    recurrence: row.recurrence as CanonicalRecurrence | null,
+    status: row.status as VisitStatusResponse,
+  });
+}
+
+function mapPassRow(row: PassRow): PassResponse {
+  return toPassResponse({
+    id: row.id,
+    orgId: row.org_id,
+    buildingId: row.building_id,
+    unitId: row.unit_id,
+    visitId: row.visit_id,
+    validFrom: row.valid_from,
+    validTo: row.valid_to,
+    usedAt: row.used_at,
+    status: row.status as PassStatusResponse,
+  });
+}
 
 @Injectable()
 export class VisitsService {
@@ -99,6 +150,156 @@ export class VisitsService {
         }
         return { kind: 'created', items };
       },
+    );
+  }
+
+  async list(
+    user: AuthenticatedUser,
+    query: VisitListQuery,
+  ): Promise<Page<VisitResponse>> {
+    return this.rls.run<Page<VisitResponse>>(
+      {
+        authUserId: user.authUserId,
+        orgId: user.orgId,
+        roles: user.roles,
+      },
+      async (tx) => {
+        const unitId = query.unitId ?? null;
+        const offset = (query.page - 1) * query.pageSize;
+        const totals = await tx.$queryRaw<{ total: number }[]>`
+          SELECT count(*)::int AS total
+          FROM public.visits v
+          INNER JOIN ediflow_private.current_account() a
+            ON a.org_id = v.org_id
+           AND a.person_id = v.authorized_by_person_id
+           AND 'resident' = ANY(a.app_roles)
+          WHERE ediflow_private.can_access_unit(
+            v.org_id, v.building_id, v.unit_id, 'resident'
+          )
+            AND (${unitId}::uuid IS NULL OR v.unit_id = ${unitId}::uuid)
+        `;
+        const rows = await tx.$queryRaw<VisitRow[]>`
+          SELECT
+            v.id, v.org_id, v.building_id, v.unit_id,
+            v.authorized_by_person_id, v.visitor_name, v.reason,
+            v.valid_from, v.valid_to, v.recurrence, v.status
+          FROM public.visits v
+          INNER JOIN ediflow_private.current_account() a
+            ON a.org_id = v.org_id
+           AND a.person_id = v.authorized_by_person_id
+           AND 'resident' = ANY(a.app_roles)
+          WHERE ediflow_private.can_access_unit(
+            v.org_id, v.building_id, v.unit_id, 'resident'
+          )
+            AND (${unitId}::uuid IS NULL OR v.unit_id = ${unitId}::uuid)
+          ORDER BY v.valid_from ASC, v.id ASC
+          LIMIT ${query.pageSize}::bigint OFFSET ${offset}::bigint
+        `;
+        return {
+          items: rows.map(mapVisitRow),
+          page: query.page,
+          pageSize: query.pageSize,
+          total: totals[0]?.total ?? 0,
+        };
+      },
+    );
+  }
+
+  async getById(
+    user: AuthenticatedUser,
+    visitId: string,
+  ): Promise<VisitResponse | null> {
+    return this.rls.run<VisitResponse | null>(
+      {
+        authUserId: user.authUserId,
+        orgId: user.orgId,
+        roles: user.roles,
+      },
+      async (tx) => {
+        const row = await this.findOwnVisit(tx, visitId);
+        return row ? mapVisitRow(row) : null;
+      },
+    );
+  }
+
+  async listPasses(
+    user: AuthenticatedUser,
+    visitId: string,
+    query: PageQuery,
+  ): Promise<Page<PassResponse> | null> {
+    return this.rls.run<Page<PassResponse> | null>(
+      {
+        authUserId: user.authUserId,
+        orgId: user.orgId,
+        roles: user.roles,
+      },
+      async (tx) => {
+        const parent = await this.findOwnVisit(tx, visitId);
+        if (!parent) {
+          return null;
+        }
+
+        const offset = (query.page - 1) * query.pageSize;
+        const totals = await tx.$queryRaw<{ total: number }[]>`
+          SELECT count(*)::int AS total
+          FROM public.qr_passes p
+          INNER JOIN public.visits v
+            ON v.id = p.visit_id
+           AND v.org_id = p.org_id
+           AND v.building_id = p.building_id
+           AND v.unit_id = p.unit_id
+          INNER JOIN ediflow_private.current_account() a
+            ON a.org_id = v.org_id
+           AND a.person_id = v.authorized_by_person_id
+           AND 'resident' = ANY(a.app_roles)
+          WHERE p.visit_id = ${visitId}::uuid
+            AND ediflow_private.can_access_unit(
+              p.org_id, p.building_id, p.unit_id, 'resident'
+            )
+        `;
+        const rows = await tx.$queryRaw<PassRow[]>`
+          SELECT
+            p.id, p.org_id, p.building_id, p.unit_id, p.visit_id,
+            p.valid_from, p.valid_to, p.used_at, p.status
+          FROM public.qr_passes p
+          INNER JOIN public.visits v
+            ON v.id = p.visit_id
+           AND v.org_id = p.org_id
+           AND v.building_id = p.building_id
+           AND v.unit_id = p.unit_id
+          INNER JOIN ediflow_private.current_account() a
+            ON a.org_id = v.org_id
+           AND a.person_id = v.authorized_by_person_id
+           AND 'resident' = ANY(a.app_roles)
+          WHERE p.visit_id = ${visitId}::uuid
+            AND ediflow_private.can_access_unit(
+              p.org_id, p.building_id, p.unit_id, 'resident'
+            )
+          ORDER BY p.valid_from ASC, p.id ASC
+          LIMIT ${query.pageSize}::bigint OFFSET ${offset}::bigint
+        `;
+        return {
+          items: rows.map(mapPassRow),
+          page: query.page,
+          pageSize: query.pageSize,
+          total: totals[0]?.total ?? 0,
+        };
+      },
+    );
+  }
+
+  async reconsultPass(
+    user: AuthenticatedUser,
+    visitId: string,
+    passId: string,
+  ): Promise<ReconsultQrPassResult> {
+    return this.rls.run<ReconsultQrPassResult>(
+      {
+        authUserId: user.authUserId,
+        orgId: user.orgId,
+        roles: user.roles,
+      },
+      (tx) => this.qrPasses.reconsultar(tx, visitId, passId),
     );
   }
 
@@ -212,6 +413,28 @@ export class VisitsService {
         manualCode: material.manualCode,
       },
     };
+  }
+
+  private async findOwnVisit(
+    tx: Prisma.TransactionClient,
+    visitId: string,
+  ): Promise<VisitRow | null> {
+    const rows = await tx.$queryRaw<VisitRow[]>`
+      SELECT
+        v.id, v.org_id, v.building_id, v.unit_id,
+        v.authorized_by_person_id, v.visitor_name, v.reason,
+        v.valid_from, v.valid_to, v.recurrence, v.status
+      FROM public.visits v
+      INNER JOIN ediflow_private.current_account() a
+        ON a.org_id = v.org_id
+       AND a.person_id = v.authorized_by_person_id
+       AND 'resident' = ANY(a.app_roles)
+      WHERE v.id = ${visitId}::uuid
+        AND ediflow_private.can_access_unit(
+          v.org_id, v.building_id, v.unit_id, 'resident'
+        )
+    `;
+    return rows[0] ?? null;
   }
 
   private async findAuthorizedScope(

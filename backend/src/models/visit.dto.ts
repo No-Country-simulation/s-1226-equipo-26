@@ -196,3 +196,76 @@ export function parseVisitCreate(body: unknown, now: Date): ParsedVisitCreate {
     occurrences: [parseOccurrence(body, '', now)],
   };
 }
+
+export interface PageQuery {
+  page: number;
+  pageSize: number;
+}
+
+export interface VisitListQuery extends PageQuery {
+  unitId?: string;
+}
+
+const MAX_PAGE_SIZE = 100;
+
+export function parseUuidParam(value: unknown, path: string): string {
+  if (typeof value !== 'string' || !UUID_RE.test(value)) {
+    reject(path, 'debe ser un UUID válido');
+  }
+  return value.toLowerCase();
+}
+
+function parsePageValue(
+  value: unknown,
+  path: string,
+  fallback: number,
+  maximum?: number,
+): number {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) {
+    reject(path, 'debe ser un entero positivo');
+  }
+  const parsed = Number(value);
+  if (
+    !Number.isSafeInteger(parsed) ||
+    (maximum !== undefined && parsed > maximum)
+  ) {
+    reject(
+      path,
+      maximum === undefined
+        ? 'está fuera del rango soportado'
+        : `debe ser como máximo ${maximum}`,
+    );
+  }
+  return parsed;
+}
+
+export function parsePageQuery(query: unknown): PageQuery {
+  if (!isObject(query)) {
+    throw new BadRequestException('La query debe ser un objeto');
+  }
+  const page = parsePageValue(query.page, 'page', 1);
+  const pageSize = parsePageValue(
+    query.pageSize,
+    'pageSize',
+    20,
+    MAX_PAGE_SIZE,
+  );
+  if (!Number.isSafeInteger((page - 1) * pageSize)) {
+    reject('page', 'produce un offset fuera del rango soportado');
+  }
+  return { page, pageSize };
+}
+
+export function parseVisitListQuery(query: unknown): VisitListQuery {
+  const page = parsePageQuery(query);
+  if (!isObject(query)) {
+    throw new BadRequestException('La query debe ser un objeto');
+  }
+  if (query.unitId === undefined) {
+    return page;
+  }
+  return { ...page, unitId: parseUuidParam(query.unitId, 'unitId') };
+}

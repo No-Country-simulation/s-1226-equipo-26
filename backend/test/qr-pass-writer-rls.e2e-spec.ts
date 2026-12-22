@@ -736,12 +736,10 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
       },
     ]);
 
-    // Línea base T-05 de lectura del writer. La restricción permanente de no
-    // leer nonce/hashes es de ediflow_app (test aparte), NO del writer:
-    // T-14 (recuperación) agregará SELECT(nonce) y T-30 (validación) agregará
-    // SELECT(token_hash, manual_code_hash) para el lookup por hash, cada una
-    // en su migración junto con su función controlada. Este assert es la
-    // línea base y debe revisarse en esas tareas.
+    // Lectura mínima del writer: T-14 agregó SELECT(nonce) para reconsultar;
+    // T-30 agregará SELECT(token_hash, manual_code_hash) para el lookup por hash.
+    // La restricción permanente de no leer nonce/hashes es de ediflow_app
+    // (test aparte), NO del writer.
     const selects = columnPrivs.rows
       .filter((row) => row.privilege_type === 'SELECT')
       .map((row) => `${row.table_name}.${row.column_name}`)
@@ -750,6 +748,7 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
       [
         'qr_passes.building_id',
         'qr_passes.id',
+        'qr_passes.nonce',
         'qr_passes.org_id',
         'qr_passes.status',
         'qr_passes.unit_id',
