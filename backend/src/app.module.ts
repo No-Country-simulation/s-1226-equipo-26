@@ -1,4 +1,3 @@
-
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 
@@ -90,6 +89,18 @@ import {
   StaffService,
 } from './services/staff.service.js';
 
+import {
+  SpacesController,
+} from './controllers/spaces.controller.js';
+
+import {
+  ReservationsController,
+} from './controllers/reservations.controller.js';
+
+import {
+  ReservationsService,
+} from './services/reservations.service.js';
+
 @Module({
   controllers: [
     HealthController,
@@ -99,6 +110,8 @@ import {
     PeopleController,
     MembershipsController,
     StaffController,
+    SpacesController,
+    ReservationsController,
   ],
 
   providers: [
@@ -115,6 +128,7 @@ import {
     PeopleService,
     MembershipsService,
     StaffService,
+    ReservationsService,
 
     {
       provide: APP_GUARD,
