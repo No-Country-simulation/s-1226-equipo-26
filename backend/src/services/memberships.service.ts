@@ -74,6 +74,13 @@ export class MembershipsService {
       const memberships =
         await tx.unitMembership.findMany({
           where,
+          include: {
+            person: {
+              select: {
+                fullName: true,
+              },
+            },
+          },
           skip: pagination.skip,
           take: pagination.pageSize,
           orderBy: [
@@ -224,6 +231,13 @@ export class MembershipsService {
       const membership =
         await tx.unitMembership.findUniqueOrThrow({
           where: { id },
+          include: {
+            person: {
+              select: {
+                fullName: true,
+              },
+            },
+          },
         });
 
       await this.audit.emit(tx, {
@@ -271,6 +285,13 @@ export class MembershipsService {
             unitId,
             orgId: user.orgId,
           },
+          include: {
+            person: {
+              select: {
+                fullName: true,
+              },
+            },
+          },
         });
 
       if (!previous) {
@@ -296,9 +317,47 @@ export class MembershipsService {
         }
 
         if (input.validTo > previous.validTo) {
-          throw new ConflictException(
-            'No se puede extender una membresia mediante el cierre',
-          );
+          const overlap =
+            await tx.unitMembership.findFirst({
+              where: {
+                orgId: user.orgId,
+                unitId,
+                personId: previous.personId,
+
+                // Excluir la membresia que se edita.
+
+                id: {
+                  not: membershipId,
+                },
+
+                // Intervalos [inicio, fin).
+
+                validFrom: {
+                  lt: input.validTo,
+                },
+
+                OR: [
+                  {
+                    validTo: null,
+                  },
+                  {
+                    validTo: {
+                      gt: previous.validFrom,
+                    },
+                  },
+                ],
+              },
+
+              select: {
+                id: true,
+              },
+            });
+
+          if (overlap) {
+            throw new ConflictException(
+              'La extension se superpone con otra membresia',
+            );
+          }
         }
       }
 
@@ -311,6 +370,13 @@ export class MembershipsService {
           },
           data: {
             validTo: input.validTo,
+          },
+          include: {
+            person: {
+              select: {
+                fullName: true,
+              },
+            },
           },
         });
 
@@ -399,6 +465,9 @@ export class MembershipsService {
       buildingId: string;
       unitId: string;
       personId: string;
+      person: {
+        fullName: string;
+      };
       role: MembershipRole;
       validFrom: Date;
       validTo: Date | null;
@@ -410,6 +479,7 @@ export class MembershipsService {
       buildingId: membership.buildingId,
       unitId: membership.unitId,
       personId: membership.personId,
+      personName: membership.person.fullName,
 
       role:
         membership.role === MembershipRole.OWNER

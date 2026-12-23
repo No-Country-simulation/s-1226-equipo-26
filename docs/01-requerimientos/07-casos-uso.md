@@ -99,17 +99,25 @@ Formato: actor, precondición, flujo principal, excepciones, postcondición y tr
 ## UC-05 — Gestionar la membresía de una persona en una unidad
 
 - **Actor:** administración.
-- **Precondición:** existen la persona y la unidad, ambas del mismo edificio.
+- **Precondición:** existen la persona y la unidad dentro
+  del ámbito autorizado de la organización.
 - **Flujo principal:**
   1. Administración abre la unidad y agrega una membresía.
   2. Elige la persona, el rol (propietario o inquilino) y la vigencia.
-  3. El sistema valida que la persona no tenga una membresía vigente solapada en la misma unidad con el mismo rol.
-  4. Guarda y emite el evento.
+  3. El sistema valida que la persona no tenga otra membresía
+     superpuesta en la misma unidad, independientemente del rol.
+  4. Guarda la membresía y emite el evento de auditoría.
+  5. Administración puede cerrar, reducir o extender su vigencia
+     respetando las restricciones de superposición.
 - **Excepciones:**
-  - Solapamiento con una membresía vigente del mismo rol: `409`.
-  - Fecha de fin anterior al inicio: `400`.
-  - Cambio de propietario (venta): se cierra la vigencia anterior y se abre la nueva; no se edita la histórica.
-- **Postcondición:** la membresía queda vigente y el residente opera la PWA sobre esa unidad.
+  - Solapamiento de membresías de la misma persona en la misma
+    unidad, independientemente del rol: `409`.
+  - Fecha de fin anterior o igual al inicio: `400`.
+  - Cambio de propietario (venta): se cierra la vigencia anterior
+    y se registra una nueva membresía, conservando el historial.
+- **Postcondición:** la membresía queda registrada y concede
+  acceso a la unidad únicamente mientras esté vigente y se
+  cumplan las demás condiciones de autorización.
 - **Trazabilidad:** RF-06, RF-13 · RN-05, RN-06 · ED-114.
 
 ## UC-06 — Gestionar personal y turnos

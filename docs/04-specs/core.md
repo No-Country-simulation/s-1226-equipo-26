@@ -1,8 +1,8 @@
 
 ---
 estado: borrador
-version: 0.1
-fecha: 2026-12-21
+version: 0.2
+fecha: 2026-12-23
 ---
 
 # SPEC — Core · ED-114
@@ -22,7 +22,10 @@ fecha: 2026-12-21
 
 - El modelo de edificios, torres, unidades, personas,
   membresías, personal y turnos se encuentra implementado.
-- Core expone 24 endpoints administrativos.
+- Core expone 24 operaciones: 22 exclusivas de administración
+  y 2 consultas de unidades compartidas con portería.
+- Portería puede consultar unidades de los edificios
+  en los que tiene un turno vigente.
 - ED-113 proporciona autenticación, RBAC y contexto RLS.
 - AuditService admite la emisión administrativa
   para las entidades de Core, incluida tower.
@@ -63,6 +66,12 @@ fecha: 2026-12-21
   - Se respeta la unicidad de edificio, torre y código.
   - No se modifica buildingId ni towerId al editar una unidad.
   - La desactivación lógica de unidades conserva los registros históricos.
+    - Portería puede listar y consultar unidades de los edificios
+    en los que tiene un turno vigente.
+  - La finalización del turno revoca el acceso de portería
+    a las unidades del edificio correspondiente.
+  - La creación y modificación de unidades son exclusivas
+    de administración.
 - Estado: vigente.
 
 ### R-CORE-03 — Gestión de personas
@@ -88,10 +97,18 @@ fecha: 2026-12-21
   - Una persona puede tener membresías en distintas unidades.
   - Propietarios e inquilinos diferentes pueden coexistir.
   - Se rechazan períodos inválidos.
+  - Los intervalos de vigencia incluyen la fecha de inicio
+    y excluyen la fecha de fin.
   - Se rechazan membresías superpuestas de una misma
-    persona en la misma unidad.
-  - El cierre de una membresía conserva su historial.
+    persona en la misma unidad, independientemente del rol.
+  - Administración puede cerrar, reducir o extender
+    la fecha de fin de una membresía.
+  - Una extensión que provoca una superposición devuelve 409.
+  - Una fecha de fin anterior o igual al inicio devuelve 400.
+  - Las modificaciones de vigencia conservan el identificador,
+    la persona, la unidad y el rol de la membresía.
   - Una membresía vencida no concede acceso.
+  - Las respuestas incluyen personId y personName.
 - Estado: vigente.
 
 ### R-CORE-05 — Personal y turnos
@@ -105,6 +122,8 @@ fecha: 2026-12-21
   - El fin del turno debe ser posterior al inicio.
   - El acceso de portería depende de un turno vigente.
   - El personal inactivo no obtiene acceso operativo.
+  - Las respuestas de personal incluyen personId y personName
+    sin incorporar los datos de contacto de la persona.
 - Estado: vigente.
 
 ### R-CORE-06 — Listados y búsqueda
@@ -122,8 +141,10 @@ fecha: 2026-12-21
 ### R-CORE-07 — Seguridad administrativa
 
 - Origen: RF-01, RF-02, RN-01, RN-03; ED-113.
-- Comportamiento: solamente administración puede ejecutar
-  los endpoints administrativos de Core.
+- Comportamiento: las operaciones administrativas de Core
+  son exclusivas de administración, excepto las consultas
+  GET /units y GET /units/{id}, que también se permiten
+  a portería según su turno vigente.
 - Criterios:
   - El sistema está dedicado a una única organización.
   - Un administrador puede gestionar todos sus edificios.
@@ -143,6 +164,8 @@ fecha: 2026-12-21
   - Una operación fallida no genera un evento de éxito.
   - Si falla la auditoría, se revierte la modificación.
   - Los registros de auditoría permanecen inmutables.
+  - Las solicitudes de actualización que no modifican
+    los datos existentes no generan eventos de auditoría.
 - Estado: vigente.
 
 ## 4. Fuera de alcance
@@ -166,9 +189,14 @@ fecha: 2026-12-21
   organización y no contempla gestión multi-organización.
 - Se preservan org_id, las relaciones y las restricciones
   de seguridad como mecanismos internos de integridad.
+- Confirmado por TL: portería puede listar y consultar
+  unidades de los edificios donde tiene un turno vigente.
+- Confirmado por TL: la fecha de fin de una membresía
+  puede extenderse siempre que no genere superposiciones.
 
 ## 6. Historial de cambios
 
 | Fecha | Versión | Cambio |
 | --- | --- | --- |
 | 2026-12-21 | 0.1 | Borrador inicial de Core para revisión de ED-114. |
+| 2026-12-23 | 0.2 | Correcciones del PR #63: permisos de portería, extensión de membresías, auditoría efectiva y nombres de personas en las respuestas. |

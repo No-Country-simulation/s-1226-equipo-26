@@ -239,8 +239,12 @@ privilegiadas ni deshabilitando RLS.
 
 ## Administración de Core — ED-114
 
-Los endpoints administrativos requieren autenticación
-mediante Supabase Auth y el rol admin.
+Los endpoints de Core requieren autenticación mediante
+Supabase Auth.
+
+Las operaciones administrativas requieren el rol admin.
+Las consultas GET /units y GET /units/:id también admiten
+el rol porter, limitado por RLS a los edificios con turno vigente.
 
 | Método | Ruta | Operación |
 | --- | --- | --- |
@@ -250,9 +254,9 @@ mediante Supabase Auth y el rol admin.
 | PATCH | /buildings/:id | Editar edificio |
 | GET | /buildings/:id/towers | Listar torres |
 | POST | /buildings/:id/towers | Crear torre |
-| GET | /units | Listar unidades |
+| GET | /units | Listar unidades (admin y porter) |
 | POST | /units | Crear unidad |
-| GET | /units/:id | Consultar unidad |
+| GET | /units/:id | Consultar unidad (admin y porter) |
 | PATCH | /units/:id | Editar unidad |
 | GET | /people | Listar personas |
 | POST | /people | Crear persona |
@@ -260,7 +264,7 @@ mediante Supabase Auth y el rol admin.
 | PATCH | /people/:id | Editar persona |
 | GET | /units/:id/memberships | Listar membresías |
 | POST | /units/:id/memberships | Crear membresía |
-| PATCH | /units/:id/memberships/:membershipId | Cerrar membresía |
+| PATCH | /units/:id/memberships/:membershipId | Cerrar, reducir o extender vigencia |
 | GET | /staff | Listar personal |
 | POST | /staff | Crear asignación de personal |
 | GET | /staff/:id | Consultar personal |
@@ -283,6 +287,15 @@ mediante Supabase Auth y el rol admin.
 - La auditoría se emite dentro de la misma transacción.
 - La vinculación con cuentas de Supabase Auth permanece
   separada del CRUD de personas.
+- Portería puede consultar unidades únicamente durante
+  un turno vigente en el edificio correspondiente.
+- Administración puede extender la vigencia de membresías
+  siempre que no exista superposición para la misma
+  persona y unidad, independientemente del rol.
+- Las membresías vencidas no conceden acceso.
+- Las respuestas de membresías y personal incluyen personName.
+- Las actualizaciones sin modificaciones efectivas no
+  generan eventos de auditoría.
 
 ### Documentación OpenAPI
 
@@ -295,6 +308,8 @@ mediante Supabase Auth y el rol admin.
 Ejecutar desde la raíz del repositorio:
 
     docker compose exec api npm run test:e2e -- test/core.e2e-spec.ts
+    docker compose exec api npm run test:e2e -- test/membership-validity.e2e-spec.ts
+    docker compose exec api npm run test:e2e -- test/porter-scope.e2e-spec.ts
 
 Las pruebas de Core utilizan la autenticación simulada
 y las políticas RLS reales de PostgreSQL.

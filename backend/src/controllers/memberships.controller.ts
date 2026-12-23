@@ -85,7 +85,11 @@ export class MembershipsController {
 
   @Patch(':membershipId')
   @ApiOperation({
-    summary: 'Cerrar vigencia de membresia',
+    summary: 'Modificar la fecha de fin de vigencia',
+    description:
+      'Permite cerrar, reducir o extender la vigencia ' +
+      'sin generar superposiciones entre membresias ' +
+      'de la misma persona en la unidad.',
   })
   close(
     @CurrentUser() user: AuthenticatedUser,

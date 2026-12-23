@@ -175,7 +175,21 @@ export class BuildingsService {
       return await this.rls.run(
         user,
         async (tx) => {
-          await this.findBuilding(tx, user, id);
+
+          const previous = await this.findBuilding(
+            tx,
+            user,
+            id,
+          );
+
+          if (
+            (input.name === undefined ||
+              input.name === previous.name) &&
+            (input.address === undefined ||
+              input.address === previous.address)
+          ) {
+            return previous;
+          }
 
           const building = await tx.building.update({
             where: {

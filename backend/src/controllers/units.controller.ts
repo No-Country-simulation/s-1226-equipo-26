@@ -43,7 +43,6 @@ import {
 
 @ApiTags('Units')
 @ApiBearerAuth()
-@Roles('admin')
 @Controller('units')
 export class UnitsController {
   constructor(
@@ -51,9 +50,14 @@ export class UnitsController {
     private readonly units: UnitsService,
   ) {}
 
+  // ==========================================
+  // LISTAR UNIDADES
+  // ==========================================
+
   @Get()
+  @Roles('admin', 'porter')
   @ApiOperation({
-    summary: 'Listar unidades',
+    summary: 'Listar unidades autorizadas',
   })
   list(
     @CurrentUser() user: AuthenticatedUser,
@@ -65,7 +69,12 @@ export class UnitsController {
     );
   }
 
+  // ==========================================
+  // CREAR UNIDAD
+  // ==========================================
+
   @Post()
+  @Roles('admin')
   @ApiOperation({
     summary: 'Crear unidad',
   })
@@ -79,9 +88,14 @@ export class UnitsController {
     );
   }
 
+  // ==========================================
+  // CONSULTAR UNIDAD
+  // ==========================================
+
   @Get(':id')
+  @Roles('admin', 'porter')
   @ApiOperation({
-    summary: 'Consultar unidad',
+    summary: 'Consultar unidad autorizada',
   })
   get(
     @CurrentUser() user: AuthenticatedUser,
@@ -93,7 +107,12 @@ export class UnitsController {
     );
   }
 
+  // ==========================================
+  // EDITAR UNIDAD
+  // ==========================================
+
   @Patch(':id')
+  @Roles('admin')
   @ApiOperation({
     summary: 'Editar o desactivar unidad',
   })

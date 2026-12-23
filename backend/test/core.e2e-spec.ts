@@ -444,6 +444,35 @@ describe('ED-114 Core (e2e)', () => {
     });
   });
 
+  it('no emite auditoria si el edificio no cambia', async () => {
+    const response = await request(app.getHttpServer())
+      .get(`/buildings/${seedId(10)}`)
+      .set('Authorization', ADMIN)
+      .expect(200);
+
+    const building = response.body as BuildingResponse;
+
+    const audit = vi.spyOn(
+      app.get(AuditService),
+      'emit',
+    );
+
+    try {
+      await request(app.getHttpServer())
+        .patch(`/buildings/${seedId(10)}`)
+        .set('Authorization', ADMIN)
+        .send({
+          name: building.name,
+          address: building.address,
+        })
+        .expect(200);
+
+      expect(audit).not.toHaveBeenCalled();
+    } finally {
+      audit.mockRestore();
+    }
+  });
+
   it('rechaza la desactivacion de edificios', async () => {
     await request(app.getHttpServer())
       .patch(`/buildings/${seedId(10)}`)
@@ -776,6 +805,38 @@ describe('ED-114 Core (e2e)', () => {
       });
     });
 
+    it('no emite auditoria si la unidad no cambia', async () => {
+      const response = await request(app.getHttpServer())
+        .get(`/units/${seedId(101)}`)
+        .set('Authorization', ADMIN)
+        .expect(200);
+
+      const unit = response.body as {
+        code: string;
+        isActive: boolean;
+      };
+
+      const audit = vi.spyOn(
+        app.get(AuditService),
+        'emit',
+      );
+
+      try {
+        await request(app.getHttpServer())
+          .patch(`/units/${seedId(101)}`)
+          .set('Authorization', ADMIN)
+          .send({
+            code: unit.code,
+            isActive: unit.isActive,
+          })
+          .expect(200);
+
+        expect(audit).not.toHaveBeenCalled();
+      } finally {
+        audit.mockRestore();
+      }
+    });
+
     it('permite desactivar logicamente una unidad', async () => {
       const response = await request(
         app.getHttpServer(),
@@ -1044,6 +1105,26 @@ describe('ED-114 Core (e2e)', () => {
 
   describe('Memberships', () => {
 
+    it('devuelve el nombre de la persona en las membresias', async () => {
+      const response = await request(app.getHttpServer())
+        .get(`/units/${seedId(101)}/memberships`)
+        .set('Authorization', ADMIN)
+        .expect(200);
+
+      expect(response.body.items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            personId: seedId(405),
+            personName: 'Residente Andes',
+          }),
+          expect.objectContaining({
+            personId: seedId(408),
+            personName: 'Familiar Andes',
+          }),
+        ]),
+      );
+    });
+
     it('lista membresias de una unidad', async () => {
       const response = await request(
         app.getHttpServer(),
@@ -1291,6 +1372,40 @@ describe('ED-114 Core (e2e)', () => {
       personId: seedId(408),
       position: 'Auxiliar de portería',
     };
+
+    it('devuelve el nombre de la persona en el personal', async () => {
+      const listed = await request(app.getHttpServer())
+        .get('/staff')
+        .set('Authorization', ADMIN)
+        .query({
+          buildingId: seedId(10),
+        })
+        .expect(200);
+
+      expect(listed.body.items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: staffId,
+            personId: seedId(403),
+            personName: 'Conserje Andes',
+          }),
+        ]),
+      );
+
+      const response = await request(app.getHttpServer())
+        .get(`/staff/${staffId}`)
+        .set('Authorization', ADMIN)
+        .expect(200);
+
+      expect(response.body).toMatchObject({
+        personId: seedId(403),
+        personName: 'Conserje Andes',
+      });
+
+      expect(response.body).not.toHaveProperty('person');
+      expect(response.body).not.toHaveProperty('email');
+      expect(response.body).not.toHaveProperty('phone');
+    });
 
     it('lista personal con paginación', async () => {
       const response = await request(app.getHttpServer())
@@ -1759,7 +1874,39 @@ describe('ED-114 Core (e2e)', () => {
       );
     }
 
-    it('documenta las 24 operaciones administrativas', () => {
+    it('documenta el nombre de personas en membresias y personal', () => {
+      const document = createDocument();
+
+      applyCoreOpenApi(document);
+
+      const schemas = document.components?.schemas;
+
+      expect(schemas?.Membership).toMatchObject({
+        required: expect.arrayContaining(['personName']),
+        properties: {
+          personName: {
+            type: 'string',
+          },
+        },
+      });
+
+      expect(schemas?.Staff).toMatchObject({
+        required: expect.arrayContaining(['personName']),
+        properties: {
+          personName: {
+            type: 'string',
+          },
+        },
+      });
+
+      expect(schemas?.MembershipCreate)
+        .not.toHaveProperty('properties.personName');
+
+      expect(schemas?.StaffCreate)
+        .not.toHaveProperty('properties.personName');
+    });
+
+    it('documenta las 24 operaciones de Core', () => {
       const document = createDocument();
 
       applyCoreOpenApi(document);
@@ -1793,6 +1940,48 @@ describe('ED-114 Core (e2e)', () => {
       }
 
       expect(total).toBe(24);
+    });
+
+    it('documenta los permisos de porteria sobre unidades', () => {
+      const document = createDocument();
+
+      applyCoreOpenApi(document);
+
+      expect(
+        document.paths['/units'].get?.description,
+      ).toContain('admin, porter');
+
+      expect(
+        document.paths['/units/{id}'].get?.description,
+      ).toContain('admin, porter');
+
+      expect(
+        document.paths['/units'].post?.description,
+      ).not.toContain('porter');
+
+      expect(
+        document.paths['/units/{id}'].patch?.description,
+      ).not.toContain('porter');
+    });
+
+    it('documenta la extension de vigencia de membresias', () => {
+      const document = createDocument();
+
+      applyCoreOpenApi(document);
+
+      const operation =
+        document.paths[
+          '/units/{id}/memberships/{membershipId}'
+        ].patch;
+
+      expect(operation?.description)
+        .toContain('extender');
+
+      expect(operation?.responses['409'])
+        .toBeDefined();
+
+      expect(operation?.operationId)
+        .toBe('closeMembership');
     });
 
     it('documenta las propiedades protegidas', () => {

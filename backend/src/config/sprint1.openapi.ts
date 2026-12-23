@@ -147,16 +147,31 @@ const schemas: Schemas = {
     phone: {"type": "string", "nullable": true},
     isActive: {"type": "boolean"},
   } },
-  Membership: { type: 'object', required: ["id", "orgId", "buildingId", "unitId", "personId", "role", "validFrom", "validTo"], properties: {
-    id: {"type": "string", "format": "uuid"},
-    orgId: {"type": "string", "format": "uuid"},
-    buildingId: {"type": "string", "format": "uuid"},
-    unitId: {"type": "string", "format": "uuid"},
-    personId: {"type": "string", "format": "uuid"},
-    role: {"type": "string", "enum": ["owner", "tenant"]},
-    validFrom: {"type": "string", "format": "date"},
-    validTo: {"type": "string", "format": "date", "nullable": true},
-  } },
+  Membership: {
+    type: 'object',
+    required: [
+      "id",
+      "orgId",
+      "buildingId",
+      "unitId",
+      "personId",
+      "personName",
+      "role",
+      "validFrom",
+      "validTo"
+    ],
+    properties: {
+      id: {"type": "string", "format": "uuid"},
+      orgId: {"type": "string", "format": "uuid"},
+      buildingId: {"type": "string", "format": "uuid"},
+      unitId: {"type": "string", "format": "uuid"},
+      personId: {"type": "string", "format": "uuid"},
+      personName: {"type": "string"},
+      role: {"type": "string", "enum": ["owner", "tenant"]},
+      validFrom: {"type": "string", "format": "date"},
+      validTo: {"type": "string", "format": "date", "nullable": true},
+    }
+  },
   MembershipCreate: {
     type: 'object',
     additionalProperties: false,
@@ -177,14 +192,27 @@ const schemas: Schemas = {
       validTo: {"type": "string", "format": "date"},
     }
   },
-  Staff: { type: 'object', required: ["id", "orgId", "buildingId", "personId", "position", "isActive"], properties: {
-    id: {"type": "string", "format": "uuid"},
-    orgId: {"type": "string", "format": "uuid"},
-    buildingId: {"type": "string", "format": "uuid"},
-    personId: {"type": "string", "format": "uuid"},
-    position: {"type": "string", "minLength": 1},
-    isActive: {"type": "boolean"},
-  } },
+  Staff: {
+    type: 'object',
+    required: [
+      "id",
+      "orgId",
+      "buildingId",
+      "personId",
+      "personName",
+      "position",
+      "isActive"
+    ],
+    properties: {
+      id: {"type": "string", "format": "uuid"},
+      orgId: {"type": "string", "format": "uuid"},
+      buildingId: {"type": "string", "format": "uuid"},
+      personId: {"type": "string", "format": "uuid"},
+      personName: {"type": "string"},
+      position: {"type": "string", "minLength": 1},
+      isActive: {"type": "boolean"},
+    }
+  },
   StaffCreate: { type: 'object', additionalProperties: false, required: ["buildingId", "personId", "position"], properties: {
     buildingId: {"type": "string", "format": "uuid"},
     personId: {"type": "string", "format": "uuid"},
@@ -345,12 +373,35 @@ const paths: Paths = {
     patch: operation("/buildings/{id}", "updateBuilding", "Buildings", "Editar Building", {"code": 200, "response": "Building", "roles": "admin", "body": "BuildingUpdate", "extraErrors": [409]}),
   },
   "/units": {
-    get: operation("/units", "listUnit", "Units", "Listar Units", {"code": 200, "response": "UnitPage", "roles": "admin", "query": ["page", "pageSize", "q", "buildingId"]}),
-    post: operation("/units", "createUnit", "Units", "Crear Unit", {"code": 201, "response": "Unit", "roles": "admin", "body": "UnitCreate", "extraErrors": [409]}),
+    get: operation("/units", "listUnit", "Units", "Listar Units", {
+      "code": 200,
+      "response": "UnitPage",
+      "roles": "admin, porter",
+      "query": ["page", "pageSize", "q", "buildingId"],
+      "notes": "Porteria solo consulta unidades de los edificios en los que tiene un turno vigente."
+    }),
+    post: operation("/units", "createUnit", "Units", "Crear Unit", {
+      "code": 201,
+      "response": "Unit",
+      "roles": "admin",
+      "body": "UnitCreate",
+      "extraErrors": [409]
+    }),
   },
   "/units/{id}": {
-    get: operation("/units/{id}", "getUnit", "Units", "Consultar Unit", {"code": 200, "response": "Unit", "roles": "admin"}),
-    patch: operation("/units/{id}", "updateUnit", "Units", "Editar o desactivar Unit", {"code": 200, "response": "Unit", "roles": "admin", "body": "UnitUpdate", "extraErrors": [409]}),
+    get: operation("/units/{id}", "getUnit", "Units", "Consultar Unit", {
+      "code": 200,
+      "response": "Unit",
+      "roles": "admin, porter",
+      "notes": "Porteria requiere un turno vigente en el edificio correspondiente."
+    }),
+    patch: operation("/units/{id}", "updateUnit", "Units", "Editar o desactivar Unit", {
+      "code": 200,
+      "response": "Unit",
+      "roles": "admin",
+      "body": "UnitUpdate",
+      "extraErrors": [409]
+    }),
   },
   "/people": {
     get: operation("/people", "listPerson", "People", "Listar People", {"code": 200, "response": "PersonPage", "roles": "admin", "query": ["page", "pageSize", "q", "buildingId"]}),
@@ -377,7 +428,20 @@ const paths: Paths = {
     post: operation("/units/{id}/memberships", "createMembership", "Memberships", "Crear membresÃ­a", {"code": 201, "response": "Membership", "roles": "admin", "body": "MembershipCreate", "extraErrors": [409]}),
   },
   "/units/{id}/memberships/{membershipId}": {
-    patch: operation("/units/{id}/memberships/{membershipId}", "closeMembership", "Memberships", "Cerrar vigencia", {"code": 200, "response": "Membership", "roles": "admin", "body": "MembershipClose", "extraErrors": [409], "notes": "No sobrescribe el historial."}),
+    patch: operation(
+      "/units/{id}/memberships/{membershipId}",
+      "closeMembership",
+      "Memberships",
+      "Modificar la fecha de fin de vigencia",
+      {
+        "code": 200,
+        "response": "Membership",
+        "roles": "admin",
+        "body": "MembershipClose",
+        "extraErrors": [409],
+        "notes": "Permite cerrar, reducir o extender la vigencia sin superponer otras membresias de la misma persona en la misma unidad, independientemente del rol. Conserva el historial."
+      }
+    ),
   },
   "/staff/{id}/shifts": {
     get: operation("/staff/{id}/shifts", "listShifts", "Staff", "Consultar turnos", {"code": 200, "response": "ShiftPage", "roles": "admin", "query": ["page", "pageSize"]}),

@@ -220,11 +220,21 @@ export class UnitsService {
       return await this.rls.run(
         user,
         async (tx) => {
+
           const previous = await this.findUnit(
             tx,
             user,
             id,
           );
+
+          if (
+            (input.code === undefined ||
+              input.code === previous.code) &&
+            (input.isActive === undefined ||
+              input.isActive === previous.isActive)
+          ) {
+            return previous;
+          }
 
           const unit = await tx.unit.update({
             where: {

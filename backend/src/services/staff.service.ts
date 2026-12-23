@@ -51,6 +51,13 @@ export class StaffService {
         orgId,
         id,
       },
+      include: {
+        person: {
+          select: {
+            fullName: true,
+          },
+        },
+      },
     });
 
     if (!staff) {
@@ -60,6 +67,28 @@ export class StaffService {
     }
 
     return staff;
+  }
+
+  private toResponse(
+    staff: Prisma.StaffGetPayload<{
+      include: {
+        person: {
+          select: {
+            fullName: true;
+          };
+        };
+      };
+    }>,
+  ) {
+    return {
+      id: staff.id,
+      orgId: staff.orgId,
+      buildingId: staff.buildingId,
+      personId: staff.personId,
+      personName: staff.person.fullName,
+      position: staff.position,
+      isActive: staff.isActive,
+    };
   }
 
   private async lockStaff(
@@ -199,6 +228,14 @@ export class StaffService {
       const items = await tx.staff.findMany({
         where,
 
+        include: {
+          person: {
+            select: {
+              fullName: true,
+            },
+          },
+        },
+
         orderBy: [
           { position: 'asc' },
           { id: 'asc' },
@@ -211,7 +248,9 @@ export class StaffService {
       const total = await tx.staff.count({ where });
 
       return {
-        items,
+        items: items.map(
+          (staff) => this.toResponse(staff),
+        ),
         page,
         pageSize,
         total,
@@ -225,9 +264,15 @@ export class StaffService {
   ) {
     const id = readUuid(rawId, 'id');
 
-    return this.rls.run(user, (tx) =>
-      this.findStaff(tx, user.orgId, id),
-    );
+    return this.rls.run(user, async (tx) => {
+      const staff = await this.findStaff(
+        tx,
+        user.orgId,
+        id,
+      );
+
+      return this.toResponse(staff);
+    });
   }
 
   async create(
@@ -299,7 +344,7 @@ export class StaffService {
         },
       });
 
-      return staff;
+      return this.toResponse(staff);
     });
   }
 
@@ -334,7 +379,7 @@ export class StaffService {
         position === current.position &&
         isActive === current.isActive
       ) {
-        return current;
+        return this.toResponse(current);
       }
 
       if (isActive && !current.isActive) {
@@ -351,6 +396,13 @@ export class StaffService {
         data: {
           position,
           isActive,
+        },
+        include: {
+          person: {
+            select: {
+              fullName: true,
+            },
+          },
         },
       });
 
@@ -377,7 +429,7 @@ export class StaffService {
         },
       });
 
-      return staff;
+      return this.toResponse(staff);
     });
   }
 
