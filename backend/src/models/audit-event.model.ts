@@ -31,11 +31,11 @@ type AuditEventKind = {
 }[AuditEntityType];
 
 type OperationalAuditEventKind = {
-  [E in 'visit' | 'qr_pass']: {
+  [E in 'visit' | 'qr_pass' | 'access']: {
     entityType: E;
     action: (typeof AUDIT_ACTIONS)[E][number];
   };
-}['visit' | 'qr_pass'];
+}['visit' | 'qr_pass' | 'access'];
 
 type AdministrativeAuditEventKind = Exclude<
   AuditEventKind,
@@ -80,8 +80,9 @@ export type EmitOperationalAuditEventInput = AuditEventBase &
     declaredUnitId?: string | null;
   };
 
-// El contrato administrativo excluye los eventos USER de visit/qr_pass;
-// los eventos SYSTEM conservan todo el catálogo y su retorno Event.
+// El contrato administrativo excluye los eventos USER de
+// visit/qr_pass/access; los eventos SYSTEM conservan todo el catálogo y su
+// retorno Event.
 export type EmitAuditEventInput = AuditEventBase &
   (
     | (AuditUserActor & AdministrativeAuditEventKind)
