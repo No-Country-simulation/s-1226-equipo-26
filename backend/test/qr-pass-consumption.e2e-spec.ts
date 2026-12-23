@@ -1,9 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
-import path from 'node:path';
 
 import { PrismaPg } from '@prisma/adapter-pg';
-import { parse } from 'dotenv';
 import { Client } from 'pg';
 import {
   afterAll,
@@ -13,7 +10,11 @@ import {
   it,
 } from 'vitest';
 
-import { assertLocalDatabase } from '../src/config/local-database.js';
+import {
+  createDisposableDatabase,
+  dropDisposableDatabase,
+  type DisposableDatabase,
+} from './helpers/e2e-database.js';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import type { AuthenticatedUser } from '../src/models/auth-user.model.js';
 import type {
@@ -93,59 +94,21 @@ function material() {
 }
 
 describe('T-31 · R-ACC-03/R-ACC-07 · consume', () => {
-  let root: Client;
+  let db: DisposableDatabase | undefined;
   let admin: Client;
   let appSql: Client;
   let app: PrismaClient;
   let rls: RlsContextService;
   let service: QrPassService;
-  let databaseName: string;
 
   beforeAll(async () => {
-    const env = parse(readFileSync('.env'));
-    const directUrl = process.env.DIRECT_URL ?? env.DIRECT_URL;
-    const password =
-      process.env.EDIFLOW_APP_DB_PASSWORD ??
-      env.EDIFLOW_APP_DB_PASSWORD;
+    db = await createDisposableDatabase({ prefix: 'ediflow_t31' });
+    admin = db.admin;
 
-    assertLocalDatabase(directUrl);
-    if (!directUrl || !password) {
-      throw new Error('Faltan las conexiones locales de prueba');
-    }
-
-    root = new Client({ connectionString: directUrl });
-    await root.connect();
-    databaseName = `ediflow_t31_${randomUUID().replaceAll('-', '')}`;
-    await root.query(`CREATE DATABASE "${databaseName}"`);
-
-    const disposableUrl = new URL(directUrl);
-    disposableUrl.pathname = `/${databaseName}`;
-    admin = new Client({ connectionString: disposableUrl.toString() });
-    await admin.connect();
-
-    const migrationsPath = path.resolve('prisma/migrations');
-    for (const migration of readdirSync(migrationsPath, {
-      withFileTypes: true,
-    })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name)
-      .sort()) {
-      await admin.query(
-        readFileSync(
-          path.join(migrationsPath, migration, 'migration.sql'),
-          'utf8',
-        ),
-      );
-    }
-
-    const appUrl = new URL(disposableUrl);
-    appUrl.username = 'ediflow_app';
-    appUrl.password = encodeURIComponent(password);
-    const appConnectionString = appUrl.toString();
-    appSql = new Client({ connectionString: appConnectionString });
+    appSql = new Client({ connectionString: db.appConnectionString });
     await appSql.connect();
     app = new PrismaClient({
-      adapter: new PrismaPg({ connectionString: appConnectionString }),
+      adapter: new PrismaPg({ connectionString: db.appConnectionString }),
     });
     await app.$connect();
     rls = new RlsContextService(app);
@@ -161,13 +124,7 @@ describe('T-31 · R-ACC-03/R-ACC-07 · consume', () => {
   afterAll(async () => {
     await app?.$disconnect().catch(() => undefined);
     await appSql?.end().catch(() => undefined);
-    await admin?.end().catch(() => undefined);
-    if (root && databaseName) {
-      await root
-        .query(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`)
-        .catch(() => undefined);
-    }
-    await root?.end().catch(() => undefined);
+    await dropDisposableDatabase(db);
   });
 
   async function seedBaseFixtures(): Promise<void> {

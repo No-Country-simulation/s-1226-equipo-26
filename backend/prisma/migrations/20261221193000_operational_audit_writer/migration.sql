@@ -8,9 +8,15 @@ BEGIN
         SELECT 1 FROM pg_catalog.pg_roles
         WHERE rolname = 'ediflow_operational_audit_writer'
     ) THEN
-        CREATE ROLE ediflow_operational_audit_writer
-        WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
-             NOINHERIT NOREPLICATION NOBYPASSRLS;
+        BEGIN
+            CREATE ROLE ediflow_operational_audit_writer
+            WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
+                 NOINHERIT NOREPLICATION NOBYPASSRLS;
+        EXCEPTION WHEN duplicate_object THEN
+            -- Los roles son globales al cluster: otra migración
+            -- concurrente en otra base desechable pudo crearlo.
+            NULL;
+        END;
     END IF;
 
     IF EXISTS (

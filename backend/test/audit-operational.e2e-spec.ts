@@ -1,9 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
-import path from 'node:path';
 
 import { PrismaPg } from '@prisma/adapter-pg';
-import { parse } from 'dotenv';
 import { Client } from 'pg';
 import {
   afterAll,
@@ -13,7 +10,11 @@ import {
   it,
 } from 'vitest';
 
-import { assertLocalDatabase } from '../src/config/local-database.js';
+import {
+  createDisposableDatabase,
+  dropDisposableDatabase,
+  type DisposableDatabase,
+} from './helpers/e2e-database.js';
 import {
   PrismaClient,
   type Prisma,
@@ -67,57 +68,17 @@ interface StoredEvent {
 }
 
 describe('R-ACC-09 · emisor operativo de auditoría', () => {
-  let rootAdmin: Client;
+  let db: DisposableDatabase | undefined;
   let admin: Client;
   let app: PrismaClient;
-  let databaseName: string;
   const audit = new AuditService();
 
   beforeAll(async () => {
-    const env = parse(readFileSync('.env'));
-    const directUrl = process.env.DIRECT_URL ?? env.DIRECT_URL;
-    const password =
-      process.env.EDIFLOW_APP_DB_PASSWORD ??
-      env.EDIFLOW_APP_DB_PASSWORD;
+    db = await createDisposableDatabase({ prefix: 'ediflow_t03' });
+    admin = db.admin;
 
-    assertLocalDatabase(directUrl);
-    if (!directUrl || !password) {
-      throw new Error('Faltan las conexiones locales de prueba');
-    }
-
-    rootAdmin = new Client({ connectionString: directUrl });
-    await rootAdmin.connect();
-
-    databaseName = `ediflow_t03_${randomUUID().replaceAll('-', '')}`;
-    await rootAdmin.query(`CREATE DATABASE "${databaseName}"`);
-
-    const disposableUrl = new URL(directUrl);
-    disposableUrl.pathname = `/${databaseName}`;
-    admin = new Client({ connectionString: disposableUrl.toString() });
-    await admin.connect();
-
-    const migrationsPath = path.resolve('prisma/migrations');
-    const migrations = readdirSync(migrationsPath, {
-      withFileTypes: true,
-    })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name)
-      .sort();
-
-    for (const migration of migrations) {
-      await admin.query(
-        readFileSync(
-          path.join(migrationsPath, migration, 'migration.sql'),
-          'utf8',
-        ),
-      );
-    }
-
-    const appUrl = new URL(disposableUrl);
-    appUrl.username = 'ediflow_app';
-    appUrl.password = encodeURIComponent(password);
     app = new PrismaClient({
-      adapter: new PrismaPg({ connectionString: appUrl.toString() }),
+      adapter: new PrismaPg({ connectionString: db.appConnectionString }),
     });
     await app.$connect();
 
@@ -126,14 +87,7 @@ describe('R-ACC-09 · emisor operativo de auditoría', () => {
 
   afterAll(async () => {
     await app?.$disconnect();
-    await admin?.end();
-
-    if (rootAdmin && databaseName) {
-      await rootAdmin.query(
-        `DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`,
-      );
-    }
-    await rootAdmin?.end();
+    await dropDisposableDatabase(db);
   });
 
   async function seedFixtures(): Promise<void> {

@@ -1,11 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
-import path from 'node:path';
 
 import { type INestApplication } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { parse } from 'dotenv';
 import { Client } from 'pg';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
@@ -20,7 +17,11 @@ import {
 } from 'vitest';
 
 import { AppModule } from '../src/app.module.js';
-import { assertLocalDatabase } from '../src/config/local-database.js';
+import {
+  createDisposableDatabase,
+  dropDisposableDatabase,
+  type DisposableDatabase,
+} from './helpers/e2e-database.js';
 import { SUPABASE_CLIENT } from '../src/config/supabase.provider.js';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import type { AuthenticatedUser } from '../src/models/auth-user.model.js';
@@ -123,12 +124,11 @@ function material() {
 }
 
 describe('T-20 / T-33 · R-ACC-08 · cancelar la visita y revocar sus pases', () => {
-  let root: Client;
+  let db: DisposableDatabase | undefined;
   let admin: Client;
   let appSql: Client;
   let app: INestApplication<App>;
   let moduleFixture: TestingModule | undefined;
-  let databaseName: string;
   let consumeApp: PrismaClient;
   let rls: RlsContextService;
   let qrPasses: QrPassService;
@@ -167,45 +167,10 @@ describe('T-20 / T-33 · R-ACC-08 · cancelar la visita y revocar sus pases', ()
   });
 
   beforeAll(async () => {
-    const env = parse(readFileSync('.env'));
-    const directUrl = process.env.DIRECT_URL ?? env.DIRECT_URL;
-    const password =
-      process.env.EDIFLOW_APP_DB_PASSWORD ?? env.EDIFLOW_APP_DB_PASSWORD;
+    db = await createDisposableDatabase({ prefix: 'ediflow_t20' });
+    admin = db.admin;
 
-    assertLocalDatabase(directUrl);
-    if (!directUrl || !password) {
-      throw new Error('Faltan las conexiones locales de prueba');
-    }
-
-    root = new Client({ connectionString: directUrl });
-    await root.connect();
-    databaseName = `ediflow_t20_${randomUUID().replaceAll('-', '')}`;
-    await root.query(`CREATE DATABASE "${databaseName}"`);
-
-    const disposableUrl = new URL(directUrl);
-    disposableUrl.pathname = `/${databaseName}`;
-    admin = new Client({ connectionString: disposableUrl.toString() });
-    await admin.connect();
-
-    const migrationsPath = path.resolve('prisma/migrations');
-    for (const migration of readdirSync(migrationsPath, {
-      withFileTypes: true,
-    })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name)
-      .sort()) {
-      await admin.query(
-        readFileSync(
-          path.join(migrationsPath, migration, 'migration.sql'),
-          'utf8',
-        ),
-      );
-    }
-
-    const appUrl = new URL(disposableUrl);
-    appUrl.username = 'ediflow_app';
-    appUrl.password = encodeURIComponent(password);
-    const appConnectionString = appUrl.toString();
+    const appConnectionString = db.appConnectionString;
     appSql = new Client({ connectionString: appConnectionString });
     await appSql.connect();
 
@@ -251,13 +216,7 @@ describe('T-20 / T-33 · R-ACC-08 · cancelar la visita y revocar sus pases', ()
     }
     await consumeApp?.$disconnect().catch(() => undefined);
     await appSql?.end().catch(() => undefined);
-    await admin?.end().catch(() => undefined);
-    if (root && databaseName) {
-      await root
-        .query(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`)
-        .catch(() => undefined);
-    }
-    await root?.end().catch(() => undefined);
+    await dropDisposableDatabase(db);
     vi.unstubAllEnvs();
   });
 

@@ -1,8 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
-import path from 'node:path';
 
-import { parse } from 'dotenv';
 import { Client } from 'pg';
 import {
   afterAll,
@@ -12,7 +9,12 @@ import {
   it,
 } from 'vitest';
 
-import { assertLocalDatabase } from '../src/config/local-database.js';
+import {
+  createDisposableDatabase,
+  dropDisposableDatabase,
+  loadLocalDatabaseConfig,
+  type DisposableDatabase,
+} from './helpers/e2e-database.js';
 
 const ids = {
   org: randomUUID(),
@@ -44,27 +46,14 @@ const visitIds = [
   ids.visitTomorrow,
 ];
 
-// Cadena real de migraciones (incluida T-05) aplicada sobre base desechable.
-const migrationsPath = path.resolve('prisma/migrations');
-
 describe('Día local de Argentina (integration)', () => {
-  let root: Client;
+  let db: DisposableDatabase | undefined;
   let admin: Client;
   let app: Client;
   let seeded = false;
-  let databaseName: string;
-  let disposableUrl: string;
 
   beforeAll(async () => {
-    const env = parse(readFileSync('.env'));
-    const directUrl = process.env.DIRECT_URL ?? env.DIRECT_URL;
-
-    assertLocalDatabase(directUrl);
-
-    if (!directUrl) {
-      throw new Error('DIRECT_URL no configurada');
-    }
-
+    const { directUrl } = loadLocalDatabaseConfig();
     const url = new URL(directUrl);
 
     // Esta prueba utiliza exclusivamente Supabase local.
@@ -73,61 +62,19 @@ describe('Día local de Argentina (integration)', () => {
       throw new Error('Puerto de Supabase local incorrecto');
     }
 
-    const password =
-      process.env.EDIFLOW_APP_DB_PASSWORD ?? env.EDIFLOW_APP_DB_PASSWORD;
-
-    if (!password) {
-      throw new Error('Falta EDIFLOW_APP_DB_PASSWORD');
-    }
-
     // Base desechable con cleanup: la cadena real de migraciones
     // (incluida T-05) se aplica aquí; la base principal no se toca.
-    root = new Client({ connectionString: directUrl });
-    await root.connect();
-
-    databaseName = `ediflow_t02_${randomUUID().replaceAll(/-/g, "")}`;
-    await root.query(`CREATE DATABASE "${databaseName}"`);
-
-    const disposable = new URL(directUrl);
-    disposable.pathname = `/${databaseName}`;
-    disposableUrl = disposable.toString();
-
-    admin = new Client({ connectionString: disposableUrl });
-    await admin.connect();
-
-    for (const migration of readdirSync(migrationsPath, {
-      withFileTypes: true,
-    })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name)
-      .sort()) {
-      await admin.query(
-        readFileSync(
-          path.join(migrationsPath, migration, "migration.sql"),
-          "utf8",
-        ),
-      );
-    }
+    db = await createDisposableDatabase({ prefix: 'ediflow_t02' });
+    admin = db.admin;
 
     // Conectar realmente con el rol restringido sobre la base desechable.
-    const appUrl = new URL(disposableUrl);
-    appUrl.username = 'ediflow_app';
-    appUrl.password = encodeURIComponent(password);
-    app = new Client({ connectionString: appUrl.toString() });
+    app = new Client({ connectionString: db.appConnectionString });
     await app.connect();
   }, 120_000);
 
   afterAll(async () => {
     await app?.end().catch(() => undefined);
-    await admin?.end().catch(() => undefined);
-
-    // Cleanup: la base desechable se elimina completa (fixtures incluidos).
-    if (root && databaseName) {
-      await root
-        .query(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`)
-        .catch(() => undefined);
-    }
-    await root?.end().catch(() => undefined);
+    await dropDisposableDatabase(db);
   });
 
   async function seedPolicyFixtures(): Promise<void> {

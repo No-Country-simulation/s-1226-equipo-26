@@ -1,10 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
-import path from 'node:path';
 
 import { type INestApplication } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
-import { parse } from 'dotenv';
 import { Client } from 'pg';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
@@ -18,7 +15,12 @@ import {
 } from 'vitest';
 
 import { AppModule } from '../src/app.module.js';
-import { assertLocalDatabase } from '../src/config/local-database.js';
+import {
+  createDisposableDatabase,
+  dropDisposableDatabase,
+  loadLocalDatabaseConfig,
+  type DisposableDatabase,
+} from './helpers/e2e-database.js';
 import { SUPABASE_CLIENT } from '../src/config/supabase.provider.js';
 import { QrPassService } from '../src/services/qr-passes.service.js';
 import { RlsContextService } from '../src/services/rls-context.service.js';
@@ -325,12 +327,11 @@ function expectPageShape<T>(body: Page<T>): void {
 }
 
 describe('T-13 · R-ACC-02 · lectura HTTP + RLS solo creador', () => {
-  let root: Client;
+  let db: DisposableDatabase | undefined;
   let admin: Client;
   let appSql: Client;
   let app: INestApplication<App>;
   let moduleFixture: TestingModule | undefined;
-  let databaseName: string;
   let today: string;
 
   const getClaims = vi.fn(async (token: string) => {
@@ -358,15 +359,7 @@ describe('T-13 · R-ACC-02 · lectura HTTP + RLS solo creador', () => {
   });
 
   beforeAll(async () => {
-    const env = parse(readFileSync('.env'));
-    const directUrl = process.env.DIRECT_URL ?? env.DIRECT_URL;
-    const password =
-      process.env.EDIFLOW_APP_DB_PASSWORD ?? env.EDIFLOW_APP_DB_PASSWORD;
-
-    assertLocalDatabase(directUrl);
-    if (!directUrl || !password) {
-      throw new Error('Faltan las conexiones locales de prueba');
-    }
+    const { directUrl } = loadLocalDatabaseConfig();
     const direct = new URL(directUrl);
     if (
       !['127.0.0.1', 'localhost'].includes(direct.hostname) ||
@@ -378,35 +371,10 @@ describe('T-13 · R-ACC-02 · lectura HTTP + RLS solo creador', () => {
       );
     }
 
-    root = new Client({ connectionString: directUrl });
-    await root.connect();
-    databaseName = `ediflow_t13_${randomUUID().replaceAll('-', '')}`;
-    await root.query(`CREATE DATABASE "${databaseName}"`);
+    db = await createDisposableDatabase({ prefix: 'ediflow_t13' });
+    admin = db.admin;
 
-    const disposableUrl = new URL(directUrl);
-    disposableUrl.pathname = `/${databaseName}`;
-    admin = new Client({ connectionString: disposableUrl.toString() });
-    await admin.connect();
-
-    const migrationsPath = path.resolve('prisma/migrations');
-    for (const migration of readdirSync(migrationsPath, {
-      withFileTypes: true,
-    })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name)
-      .sort()) {
-      await admin.query(
-        readFileSync(
-          path.join(migrationsPath, migration, 'migration.sql'),
-          'utf8',
-        ),
-      );
-    }
-
-    const appUrl = new URL(disposableUrl);
-    appUrl.username = 'ediflow_app';
-    appUrl.password = encodeURIComponent(password);
-    const appConnectionString = appUrl.toString();
+    const appConnectionString = db.appConnectionString;
     appSql = new Client({ connectionString: appConnectionString });
     await appSql.connect();
 
@@ -460,13 +428,7 @@ describe('T-13 · R-ACC-02 · lectura HTTP + RLS solo creador', () => {
       await moduleFixture?.close().catch(() => undefined);
     }
     await appSql?.end().catch(() => undefined);
-    await admin?.end().catch(() => undefined);
-    if (root && databaseName) {
-      await root
-        .query(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`)
-        .catch(() => undefined);
-    }
-    await root?.end().catch(() => undefined);
+    await dropDisposableDatabase(db);
     vi.unstubAllEnvs();
   });
 

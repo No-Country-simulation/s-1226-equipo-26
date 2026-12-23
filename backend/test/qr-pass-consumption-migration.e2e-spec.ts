@@ -1,61 +1,27 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
-import path from 'node:path';
 
-import { parse } from 'dotenv';
 import { Client } from 'pg';
 import { describe, expect, it } from 'vitest';
 
-import { assertLocalDatabase } from '../src/config/local-database.js';
+import {
+  createDisposableDatabase,
+  dropDisposableDatabase,
+  migrationSql,
+} from './helpers/e2e-database.js';
 
 const CONSUMPTION_MIGRATION = '20261222040000_qr_pass_consumption';
-const migrationsPath = path.resolve('prisma/migrations');
-
-function migrationSql(name: string): string {
-  return readFileSync(
-    path.join(migrationsPath, name, 'migration.sql'),
-    'utf8',
-  );
-}
 
 async function withPreMigrationDatabase(
   run: (admin: Client) => Promise<void>,
 ): Promise<void> {
-  const env = parse(readFileSync('.env'));
-  const directUrl = process.env.DIRECT_URL ?? env.DIRECT_URL;
-  assertLocalDatabase(directUrl);
-  if (!directUrl) throw new Error('DIRECT_URL ausente');
-
-  const root = new Client({ connectionString: directUrl });
-  const databaseName = `ediflow_t31_migration_${randomUUID().replaceAll('-', '')}`;
-  let admin: Client | undefined;
+  const db = await createDisposableDatabase({
+    prefix: 'ediflow_t31_migration',
+    migrations: { before: CONSUMPTION_MIGRATION },
+  });
   try {
-    await root.connect();
-    await root.query(`CREATE DATABASE "${databaseName}"`);
-    const disposableUrl = new URL(directUrl);
-    disposableUrl.pathname = `/${databaseName}`;
-    admin = new Client({ connectionString: disposableUrl.toString() });
-    await admin.connect();
-
-    for (const migration of readdirSync(migrationsPath, {
-      withFileTypes: true,
-    })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name)
-      .filter((name) => name < CONSUMPTION_MIGRATION)
-      .sort()) {
-      await admin.query(migrationSql(migration));
-    }
-
-    await run(admin);
+    await run(db.admin);
   } finally {
-    await admin?.end().catch(() => undefined);
-    if (root) {
-      await root
-        .query(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`)
-        .catch(() => undefined);
-      await root.end().catch(() => undefined);
-    }
+    await dropDisposableDatabase(db);
   }
 }
 
@@ -173,7 +139,7 @@ describe('T-31 · migración used_by_staff_id y backfill', () => {
       );
       expect(stored.rows[0].used_by_staff_id).toBe(ids.staff);
     });
-  });
+  }, 60_000);
 
   it('backfill · sin fuente histórica aborta y revierte toda la migración', async () => {
     await withPreMigrationDatabase(async (admin) => {
@@ -196,5 +162,5 @@ describe('T-31 · migración used_by_staff_id y backfill', () => {
       );
       expect(column.rows[0].n).toBe(0);
     });
-  });
+  }, 60_000);
 });

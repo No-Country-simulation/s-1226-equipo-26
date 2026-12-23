@@ -1,8 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
-import path from 'node:path';
 
-import { parse } from 'dotenv';
 import { Client } from 'pg';
 import {
   afterAll,
@@ -12,7 +9,11 @@ import {
   it,
 } from 'vitest';
 
-import { assertLocalDatabase } from '../src/config/local-database.js';
+import {
+  createDisposableDatabase,
+  dropDisposableDatabase,
+  type DisposableDatabase,
+} from './helpers/e2e-database.js';
 
 // T-05/T-11 (R-ACC-03, R-ACC-06, R-ACC-07; plan §5.4): rol dedicado
 // ediflow_qr_pass_writer, guards default deny sin excepción para
@@ -74,8 +75,6 @@ const adminClaims: Claims = {
   roles: ['admin'],
 };
 
-const migrationsPath = path.resolve('prisma/migrations');
-
 function claimsJson(claims: Claims): string {
   return JSON.stringify({
     sub: claims.sub,
@@ -86,56 +85,16 @@ function claimsJson(claims: Claims): string {
 }
 
 describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
-  let root: Client;
+  let db: DisposableDatabase | undefined;
   let admin: Client;
   let app: Client;
-  let databaseName: string;
-  let disposableUrl: string;
   let appConnectionString: string;
 
   beforeAll(async () => {
-    const env = parse(readFileSync('.env'));
-    const directUrl = process.env.DIRECT_URL ?? env.DIRECT_URL;
-    const password =
-      process.env.EDIFLOW_APP_DB_PASSWORD ??
-      env.EDIFLOW_APP_DB_PASSWORD;
+    db = await createDisposableDatabase({ prefix: 'ediflow_t05' });
+    admin = db.admin;
 
-    assertLocalDatabase(directUrl);
-    if (!directUrl || !password) {
-      throw new Error('Faltan las conexiones locales de prueba');
-    }
-
-    root = new Client({ connectionString: directUrl });
-    await root.connect();
-
-    databaseName = `ediflow_t05_${randomUUID().replaceAll('-', '')}`;
-    await root.query(`CREATE DATABASE "${databaseName}"`);
-
-    const url = new URL(directUrl);
-    url.pathname = `/${databaseName}`;
-    disposableUrl = url.toString();
-
-    admin = new Client({ connectionString: disposableUrl });
-    await admin.connect();
-
-    for (const migration of readdirSync(migrationsPath, {
-      withFileTypes: true,
-    })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name)
-      .sort()) {
-      await admin.query(
-        readFileSync(
-          path.join(migrationsPath, migration, 'migration.sql'),
-          'utf8',
-        ),
-      );
-    }
-
-    const appUrl = new URL(disposableUrl);
-    appUrl.username = 'ediflow_app';
-    appUrl.password = encodeURIComponent(password);
-    appConnectionString = appUrl.toString();
+    appConnectionString = db.appConnectionString;
     app = new Client({ connectionString: appConnectionString });
     await app.connect();
 
@@ -175,19 +134,12 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
 
   afterAll(async () => {
     await app?.end().catch(() => undefined);
-    await admin?.end().catch(() => undefined);
-
-    if (root && databaseName) {
-      await root
-        .query(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`)
-        .catch(() => undefined);
-    }
-    if (root) {
-      await root
+    if (db?.root) {
+      await db.root
         .query(`DROP ROLE IF EXISTS ${ROGUE}`)
         .catch(() => undefined);
-      await root.end().catch(() => undefined);
     }
+    await dropDisposableDatabase(db);
   });
 
   async function seedBaseFixtures(): Promise<void> {

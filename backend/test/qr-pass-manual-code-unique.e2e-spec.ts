@@ -1,16 +1,21 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
-import path from 'node:path';
 
-import { parse } from 'dotenv';
 import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { assertLocalDatabase } from '../src/config/local-database.js';
+import {
+  applyMigration,
+  createDisposableDatabase,
+  dropDisposableDatabase,
+  type DisposableDatabase,
+} from './helpers/e2e-database.js';
 
 // T-04 es la primera migración posterior a la base aprobada en el plan
-// (docs/04-specs/access/plan.md §5.2 y §5.4).
+// (docs/04-specs/access/plan.md §5.2 y §5.4). El nombre se ancla al directorio
+// exacto: elegir "la siguiente en orden alfabético" aplicaba otra migración si
+// se intercalaba una nueva.
 const PRE_T04_MIGRATION = '20261221193000_operational_audit_writer';
+const T04_MIGRATION = '20261221203000_qr_passes_manual_code_unique';
 const UNIQUE_INDEX_NAME = 'qr_passes_org_id_manual_code_hash_key';
 const OLD_INDEX_NAME = 'qr_passes_org_id_building_id_manual_code_hash_idx';
 
@@ -39,45 +44,6 @@ const SHARED_HASH_ACROSS_ORGS = 't04-shared-hist-hash';
 // Hash de un pase histórico ya usado: el índice único cubre TODAS las filas,
 // no solo las emitidas (plan §5.2).
 const USED_PASS_HASH = 't04-used-hist-hash';
-
-const migrationsPath = path.resolve('prisma/migrations');
-
-function listMigrationNames(): string[] {
-  return readdirSync(migrationsPath, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort();
-}
-
-function t04MigrationName(): string | undefined {
-  return listMigrationNames().find((name) => name > PRE_T04_MIGRATION);
-}
-
-async function applyMigration(client: Client, name: string): Promise<void> {
-  try {
-    await client.query(
-      readFileSync(path.join(migrationsPath, name, 'migration.sql'), 'utf8'),
-    );
-  } catch (error) {
-    // Si la migración abre su propia transacción y falla a mitad, la
-    // conexión queda en transacción abortada: se recupera antes de propagar.
-    // Nada llegó a confirmarse, así que el ROLLBACK no altera el estado.
-    await client.query('ROLLBACK').catch(() => undefined);
-    throw error;
-  }
-}
-
-async function applyMigrationsUpTo(
-  client: Client,
-  last: string,
-): Promise<void> {
-  for (const name of listMigrationNames()) {
-    if (name > last) {
-      break;
-    }
-    await applyMigration(client, name);
-  }
-}
 
 interface QrPassIndex {
   indexname: string;
@@ -187,53 +153,17 @@ async function seedPass(
 }
 
 describe('R-ACC-07 · T-04 · índice único histórico del código manual', () => {
-  let root: Client;
-  let directUrl: string;
+  let db: DisposableDatabase | undefined;
   let dbA: Client;
-  const disposableNames: string[] = [];
-
-  async function createDisposable(
-    prefix: string,
-  ): Promise<{ name: string; client: Client }> {
-    const name = `${prefix}_${randomUUID().replaceAll('-', '')}`;
-    await root.query(`CREATE DATABASE "${name}"`);
-    disposableNames.push(name);
-
-    const url = new URL(directUrl);
-    url.pathname = `/${name}`;
-    const client = new Client({ connectionString: url.toString() });
-    await client.connect();
-    return { name, client };
-  }
-
-  async function dropDisposable(name: string, client: Client): Promise<void> {
-    await client.end().catch(() => undefined);
-    await root.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
-    const index = disposableNames.indexOf(name);
-    if (index >= 0) {
-      disposableNames.splice(index, 1);
-    }
-  }
 
   beforeAll(async () => {
-    const env = parse(readFileSync('.env'));
-    const configuredUrl = process.env.DIRECT_URL ?? env.DIRECT_URL;
-
-    assertLocalDatabase(configuredUrl);
-    if (!configuredUrl) {
-      throw new Error('DIRECT_URL no configurada');
-    }
-    directUrl = configuredUrl;
-
-    root = new Client({ connectionString: directUrl });
-    await root.connect();
-
     // Base desechable A: esquema previo a T-04, sembrada sin duplicados
-    // dentro de cada org, con la migración T-04 aplicada si existe.
-    const disposable = await createDisposable('ediflow_t04_a');
-    dbA = disposable.client;
-
-    await applyMigrationsUpTo(dbA, PRE_T04_MIGRATION);
+    // dentro de cada org, con la migración T-04 aplicada.
+    db = await createDisposableDatabase({
+      prefix: 'ediflow_t04_a',
+      migrations: { through: PRE_T04_MIGRATION },
+    });
+    dbA = db.admin;
 
     await seedOrganization(dbA, ids.orgA, `T-04 org A ${ids.orgA}`);
     await seedOrganization(dbA, ids.orgB, `T-04 org B ${ids.orgB}`);
@@ -276,20 +206,11 @@ describe('R-ACC-07 · T-04 · índice único histórico del código manual', () 
     await seedPass(dbA, ids.passHistB, ids.visitB1, SHARED_HASH_ACROSS_ORGS);
     await seedPass(dbA, ids.passHistUsed, ids.visitA2, USED_PASS_HASH, true);
 
-    const t04 = t04MigrationName();
-    if (t04) {
-      await applyMigration(dbA, t04);
-    }
+    await applyMigration(dbA, T04_MIGRATION);
   }, 120_000);
 
   afterAll(async () => {
-    await dbA?.end().catch(() => undefined);
-    for (const name of disposableNames) {
-      await root
-        .query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`)
-        .catch(() => undefined);
-    }
-    await root?.end();
+    await dropDisposableDatabase(db);
   });
 
   it('tras migrar una base sembrada sin duplicados queda el índice único (org_id, manual_code_hash) y desaparece el índice por edificio', async () => {
@@ -399,19 +320,12 @@ describe('R-ACC-07 · T-04 · índice único histórico del código manual', () 
   });
 
   it('se detiene con mensaje claro si ya existen duplicados y conserva las filas y el índice viejo', async () => {
-    const t04 = t04MigrationName();
-    expect(
-      t04,
-      `No se encontró la migración T-04: se esperaba un directorio posterior a ${PRE_T04_MIGRATION} en prisma/migrations`,
-    ).toBeDefined();
-    if (!t04) {
-      return;
-    }
-
-    const { name, client } = await createDisposable('ediflow_t04_dup');
+    const dup = await createDisposableDatabase({
+      prefix: 'ediflow_t04_dup',
+      migrations: { through: PRE_T04_MIGRATION },
+    });
+    const client = dup.admin;
     try {
-      await applyMigrationsUpTo(client, PRE_T04_MIGRATION);
-
       // Duplicado sembrado a propósito: mismo (org_id, manual_code_hash) en
       // dos edificios; el índice viejo no único lo admite.
       const orgId = randomUUID();
@@ -437,7 +351,7 @@ describe('R-ACC-07 · T-04 · índice único histórico del código manual', () 
 
       let failure: unknown;
       try {
-        await applyMigration(client, t04);
+        await applyMigration(client, T04_MIGRATION);
       } catch (error) {
         failure = error;
       }
@@ -463,7 +377,7 @@ describe('R-ACC-07 · T-04 · índice único histórico del código manual', () 
       expect(names).toContain(OLD_INDEX_NAME);
       expect(names).not.toContain(UNIQUE_INDEX_NAME);
     } finally {
-      await dropDisposable(name, client);
+      await dropDisposableDatabase(dup);
     }
   }, 120_000);
 });
