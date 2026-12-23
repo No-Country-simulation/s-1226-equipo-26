@@ -19,6 +19,14 @@ import {
 } from './controllers/visits.controller.js';
 
 import {
+  SpacesController,
+} from './controllers/spaces.controller.js';
+
+import {
+  ReservationsController,
+} from './controllers/reservations.controller.js';
+
+import {
   HealthService,
 } from './services/health.service.js';
 
@@ -58,11 +66,17 @@ import {
   qrPassProviders,
 } from './services/qr-passes.provider.js';
 
+import {
+  ReservationsService,
+} from './services/reservations.service.js';
+
 @Module({
   controllers: [
     HealthController,
     AuthController,
     VisitsController,
+    SpacesController,
+    ReservationsController,
   ],
 
   providers: [
@@ -75,6 +89,7 @@ import {
     RlsContextService,
     RlsIdentityService,
     VisitsService,
+    ReservationsService,
 
     {
       provide: APP_GUARD,
