@@ -1,16 +1,18 @@
 ---
 estado: aprobado
-version: 0.9
-fecha: 2026-12-22
+version: 0.10
+fecha: 2026-12-23
 ---
 
-# PLAN — ED-115 · accesos · cómo se construye
+# PLAN — ACCESOS · cómo se construye
+
+> **Estado por incrementos:** las secciones 1–10 documentan ED-115 v0.9 aprobado como base histórica; la sección 11 contiene el plan ED-116 aprobado el 2026-12-23. Para ED-116, el delta de spec re-aprobado y la sección 11 aprobada predominan sobre alcances y asignaciones QA anteriores, solo para `R-ACC-11` y `R-ACC-12`.
 
 > **Estado:** aprobado. La v0.6 quedó aprobada el 2026-12-21 junto con `tasks.md` v0.3; las v0.7/v0.8 precisaron T-11/T-12 y la v0.9 precisa lectura, paginación y titularidad de T-13, con decisiones explícitas de Kevin del 2026-12-22 y sin cambiar requisitos. Autoriza la implementación por tareas (detalle en §9).
 > **Fuente de comportamiento:** `docs/04-specs/access/spec.md`. Este documento cita los `R-ACC-xx`, `RF-xx`, `RN-xx` y `UC-xx`; no los reescribe.
 > **Contraste realizado sobre:** `feature/ED-115-pase-qr` publicada en `origin`; las citas `archivo:línea` refieren al estado de la rama vigente al escribir este plan.
 
-## 1. Resumen
+## 1. Resumen de ED-115 (base aprobada)
 
 | Campo | Valor |
 | :--- | :--- |
@@ -303,3 +305,104 @@ Los cinco frentes de issue #25 quedaron como decisión de Kevin por vencimiento 
 ## 10. Salida
 
 Plan v0.6 **aprobado el 2026-12-21** (la v0.5 ya estaba aprobada). Planes v0.7, v0.8 y v0.9 **aprobados el 2026-12-22** únicamente para precisiones de implementación de T-11/T-12/T-13 decididas explícitamente por Kevin, sin cambiar requisitos. `tasks.md` v0.6 contiene 20 tareas en 6 fases, con las fundaciones SQL, la persistencia del validador, las pruebas de concurrencia/commit y el cierre externo explícitos. La reconsulta se implementa en T-14 y el borrador OpenAPI se alinea en T-15. Cada tarea de comportamiento entra con ATDD/TDD (test primero, rojo por la razón correcta). `tasks.md` y la implementación van en un PR aparte del PR #43 (spec + plan).
+
+## 11. Incremento ED-116 · plan mínimo
+
+> **Estado:** aprobado por Kevin el 2026-12-23. La spec del delta ED-116 quedó re-aprobada y la re-review independiente no encontró bloqueos de diseño. Habilita redactar tasks desde `T-44`; la implementación se ejecuta solo por tareas, una a la vez y con test rojo primero.
+> **Base de contraste:** `feature/ED-115-tasks` @ `acd076c` (PR #66 abierto). Si la base cambia al mergear, se refresca este contraste antes de implementar.
+> **Ajustes post-aprobación:** Kevin autorizó precisar el filtro de entradas, la dependencia de lista tardía de ED-110 y la cabecera de tasks para el primer commit ED-116.
+
+### 11.1 Alcance y contraste con el código real
+
+| Elemento | Qué existe hoy | Cambio mínimo |
+| :--- | :--- | :--- |
+| `R-ACC-11` | `QrPassService.consume(tx, ...)` valida, bloquea, consume y audita `qr_pass: used` (`backend/src/services/qr-passes.service.ts:284`); devuelve resultado tipado (`backend/src/models/qr-pass.dto.ts:49`) | Componerlo en un servicio HTTP de accesos; no duplicar validación QR ni consumo |
+| `R-ACC-12` | No existe servicio de cierre; `CheckOutResult { entry, exit }` ya está definido (`backend/src/config/sprint1.openapi.ts:283`) | Implementar `close_access_entry` y su composición transaccional, sin crear otro contrato de salida |
+| Modelo de acceso | `AccessEvent` ya tiene scope, pase, staff, dirección, `occurredAt` y `closedAt` (`backend/prisma/schema.prisma:240`); ya existen unicidad por pase/dirección y validación de cierre | No crear tabla ni cambiar `schema.prisma`; agregar solo el camino controlado de escritura |
+| Contrato HTTP | Ya están borroneados check-in, check-out, `AccessEvent` y `CheckOutResult` (`backend/src/config/sprint1.openapi.ts:271`, `backend/src/config/sprint1.openapi.ts:420`) | Implementar esos dos contratos y precisar errores; no agregar endpoints |
+| Escrituras | La app tiene revocado `INSERT/UPDATE` sobre `access_events` (`backend/prisma/migrations/20261217092832_rls_qr_passes_write_policies/migration.sql:366`). El trigger `visits_app_update_guard` (BEFORE UPDATE) ejecuta `enforce_visit_app_update` y rechaza todo `current_user <> 'ediflow_app'` (`backend/prisma/migrations/20261222050000_visit_cancel_cascade/migration.sql:125`) y solo allowlistea `programada → programada/cancelada` (`backend/prisma/migrations/20261222050000_visit_cancel_cascade/migration.sql:135`) | Reemplazar el trigger con allowlist **por rol**: app conserva solo sus transiciones actuales; `ediflow_access_writer` recibe únicamente `programada → en_curso` y `en_curso → finalizada`; todo otro rol sigue en `42501`. Crear además la policy RLS de UPDATE del writer; la policy sola no saltea el trigger. La app solo recibe `EXECUTE` de las funciones |
+| Auditoría | El catálogo TS declara `access`, pero el tipo operativo solo admite `visit`/`qr_pass` (`backend/src/models/audit-event.model.ts:33`); `AuditService` lo deriva al camino administrativo (`backend/src/services/audit.service.ts:27`), cuyo SQL ya lo rechaza. El emisor operativo y su policy de INSERT también allowlistean solo `visit`/`qr_pass` (`backend/prisma/migrations/20261221193000_operational_audit_writer/migration.sql:123`, `backend/prisma/migrations/20261221193000_operational_audit_writer/migration.sql:248`) | Extender los cinco puntos: tipo operativo TS, rama de `AuditService`, allowlists de entidad/acción/rol SQL, policy `audit_writer_operational_events_insert` y GRANT/policies de SELECT sobre accesos/pases/visits para el emisor. Sacar `access` del tipo y ruteo administrativo TS; no agregar `access: rejected` |
+| Check-out tardío | Las lecturas de portería limitan visits/pases al día local (`backend/prisma/migrations/20261222010000_qr_pass_read_ownership/migration.sql:50`, `backend/prisma/migrations/20261222010000_qr_pass_read_ownership/migration.sql:115`); el dominio exige no cerrar sola una visita `en_curso` al terminar el día (`docs/02-dominio/04-estados.md:38`) | El writer debe resolver una visita `en_curso` después de `valid_to` o del día local, sin abrir historial general a la app; la spec P1-7 ya incluye el escenario |
+| Dependencia ED-110 · lista de personas dentro | Con esas policies, la app tampoco puede armar la lista fuera de día; `InsideVisitor` exige `visitorName` desde visits (`backend/src/config/sprint1.openapi.ts:287`) | **ED-110** debe prover lectura acotada por edificio de visits/pases `en_curso` —policy por estado o función controlada— para mostrar la persona y obtener el ID, sin historial general. Es bloqueante para el E2E tardío; ED-116 no crea endpoint de panel ni cambia policies de app |
+
+Quedan fuera: panel y suscripción de ED-110, pantalla de ED-109, precache, escaneo de pase para egreso (límite S1 de UC-10), `access: rejected`, job o transición automática `programada → vencida`, nueva recurrencia, emisión/revocación individual, rate limit y cualquier nueva regla de negocio.
+
+### 11.2 Dónde vive cada regla
+
+| Pieza | Responsabilidad | Puede importar | Prohibido |
+| :--- | :--- | :--- | :--- |
+| `controllers/access-events.controller.ts` (nuevo) | Validar frontera, generar `requestId` con `randomUUID()` y mapear el resultado a HTTP fuera de `RlsContextService.run` | DTO y `AccessEventsService` | Prisma, SQL, HMAC o reglas de estado |
+| `services/access-events.service.ts` (nuevo) | Abrir una única transacción RLS y orquestar consumo, escritor controlado y auditoría | `RlsContextService`, `QrPassService`, `AuditService` | Escribir directamente `access_events`/`visits`; abrir otra transacción |
+| `models/access-event.dto.ts` (nuevo) | Parsers y tipos de entrada/respuesta | Utilidades de validación existentes | Reglas de dominio |
+| Migración SQL nueva + rol `ediflow_access_writer` | Funciones `register_access_entry` y `close_access_entry`, `SECURITY DEFINER`, `search_path` fijo, dueño `NOLOGIN`/`NOINHERIT`/`NOBYPASSRLS` y `EXECUTE` solo para la app | Lecturas mínimas derivadas de `current_account()` y relaciones | Permisos para PUBLIC/app directa, identidad o scope recibidos como autoridad |
+| `audit.service.ts` + `audit-event.model.ts` | Incorporar `access` al camino operativo con receipt `{id}`, sin `findUniqueOrThrow` | Emisor operativo dentro de la misma `tx` | `INSERT` directo de eventos o relectura bajo RLS |
+
+`app.module.ts` solo cablea controller/servicio. Las funciones del writer derivan actor, organización, edificio, unidad, staff y tiempos desde la cuenta autenticada y las relaciones; ningún valor de esas columnas se acepta como autoridad desde el body.
+
+La migración reemplaza `enforce_visit_app_update` con gate explícito por rol: `ediflow_app` conserva solo las transiciones ED-115; `ediflow_access_writer` admite únicamente las dos transiciones nuevas y sin editar datos de la visita; cualquier otro `current_user` —incluido postgres/seed— recibe `42501`. El reemplazo preserva intactos `details_changed`, la prohibición de editar visitas con pases y el guard T-20 que rechaza cancelar una visita con pase usado. Crea además las policies RLS del writer para lecturas mínimas, inserción de accesos, cierre de entrada y `UPDATE` de visits en esas transiciones; son necesarias pero no saltean el trigger. `app_visits_update` no se relaja y se otorga al writer `EXECUTE` del helper de lock existente.
+
+El cierre recibe `GRANT UPDATE (closed_at)` **solo a nivel de columna**, no UPDATE de tabla; el INSERT usa una lista explícita de columnas y las funciones derivan `occurred_at`, staff, pase y scope, que no son editables por el llamador. La extensión de auditoría actualiza función, allowlists de rol/acción y policy `audit_writer_operational_events_insert`, además de los GRANT/policies de SELECT mínimos sobre accesos/pases/visits. La app sigue sin `INSERT` directo en `events`. No se reutilizan los writers QR o administrativo para mezclar permisos.
+
+### 11.3 Contratos y transacciones
+
+**Entrada de check-in:** `buildingId`/`unitId` UUID y exactamente uno de `qrToken` o `manualCode`; código de seis dígitos y propiedades adicionales rechazadas con `400` indicando el campo. El `requestId` viaja a consumo y logs, nunca el token, código, nonce o hashes.
+
+**Entrada de check-out:** `POST /access-events/{id}/check-out`, con `id` UUID del ingreso abierto seleccionado y sin body. ED-109/ED-110 obtienen ese ID desde la lista de personas dentro; escanear el pase para salir queda fuera de S1 (UC-10 y spec §7-8). Al implementarlo se elimina de OpenAPI la palabra «propuesto» del parámetro.
+
+**Check-in, dentro de una sola `tx`:**
+
+1. `consume(...)` valida y consume; ya emite `qr_pass: used`.
+2. Si devuelve `rejected`, el callback retorna normalmente y `run` confirma la única transacción con el rechazo auditado cuando corresponda; después el controller mapea el HTTP fuera de `run`. No existe una segunda transacción ni un commit «fuera de run».
+3. Si devuelve `consumed`, `register_access_entry` revalida bajo el mismo lock, inserta la entrada y deja la visita `en_curso`.
+4. `AuditService` emite `access: checked_in`; cualquier fallo posterior a `consumed` **propaga y revierte todo**. No se convierte en un rechazo tipado que confirme un consumo sin acceso.
+
+**Check-out, dentro de una sola `tx`:**
+
+1. `close_access_entry` busca dentro del scope autorizado exactamente `id = p_id AND direction = 'in' AND closed_at IS NULL`; deriva entrada → pase → visita, valida staff activo/turno y adquiere la misma clave `lock_qr_visit`. Después relee con el mismo predicado. Un ID inexistente, ajeno, de una fila `out` o ya cerrado no coincide y recibe el mismo `409` genérico, sin escrituras.
+2. Cierra con `UPDATE ... WHERE id = p_id AND direction = 'in' AND closed_at IS NULL`; si afecta cero filas tras el lock, devuelve ese mismo `409` y no inserta salida. Si cierra, inserta la fila `out` con `closed_at = NULL` y deja la visita `finalizada`. Usa el mismo instante de transacción para cierre y salida; la salida guarda el staff actual, sin alterar el validador de la entrada.
+3. Devuelve `{ entry, exit }` y `AuditService` emite `access: checked_out`. Un rechazo anterior a escribir puede ser tipado; un fallo durante las escrituras o auditoría propaga y revierte.
+
+El writer y el guard comparten la clave/orden de lock existente y revalidan después de esperar. Sus políticas permiten resolver visitas del día vigente **y solo visitas `en_curso` con los pases/asociaciones necesarios** para cerrar accesos tardíos; no cambian las políticas generales de lectura de la app.
+
+**Auditoría `access`:** el emisor deriva scope y payload desde las relaciones, con payload vacío desde la app:
+
+| Acción | `entityId` | Payload derivado |
+| :--- | :--- | :--- |
+| `checked_in` | entrada | `{ visitId, passId, visitorName }` |
+| `checked_out` | salida | `{ entryId, visitId, passId }` |
+
+**Mapeo HTTP mínimo:**
+
+| Resultado | Respuesta |
+| :--- | :--- |
+| Entrada inválida / `malformed` | `400` con campo o motivo, sin datos del pase |
+| `not_found` en check-in | `404` genérico, sin oráculo de existencia |
+| `no_active_shift` | `403` genérico |
+| `tampered` | `409` con código de pase manipulado, sin revelar datos |
+| `building_mismatch`, `unit_mismatch`, `expired`, `not_yet_valid`, `used`, `revoked` | `409` con motivo; `usedAt`/`validatedByStaffId` solo cuando el scope está autorizado |
+| Check-out con ID que no identifica una entrada `in` abierta —inexistente, ajeno, fila `out` o ya cerrada— o que pierde la carrera | `409` genérico idéntico, sin oráculo; sin nueva salida ni `access: checked_out`/`access: rejected` (spec §7-9) |
+
+OpenAPI se limita a reflejar estos contratos y errores. Los errores inesperados no se capturan para convertirlos en respuestas de dominio.
+
+### 11.4 Chequeo de constitución
+
+| Principio | Cómo se cumple y verifica |
+| :--- | :--- |
+| `P-01` | Actor/org/scope derivados en SQL; pruebas de otro edificio, unidad y organización sin fuga |
+| `P-02` | Una migración Prisma SQL para writer, GRANT/RLS, guards y emisor; `db:drift` en base desechable |
+| `P-03` | `events` append-only; `access_events` solo admite el cierre controlado de `closed_at`, sin UPDATE/DELETE arbitrarios, borrado ni backfill |
+| `P-04` | Cada tarea entra con test rojo causal antes del diff de producción |
+| `P-05` | Sin secretos en diff/logs/payload; irreconocibles solo `requestId` + categoría |
+| `P-06` | Parsers de frontera con pruebas de UUID, `oneOf`, código manual y propiedades adicionales |
+
+### 11.5 Verificación, archivos y límites
+
+- **Unitarios:** parsers, mapeo de errores y payloads; no duplicar las pruebas de clasificación QR de ED-115.
+- **Integración HTTP + PostgreSQL real:** QR y manual; campos de entrada/salida; visita y unidad correctas; eventos y actor; rechazo auditado dentro de la única `tx` y mapeo HTTP fuera de `run`; doble check-in/check-out concurrente; salida sin ingreso o ya cerrada sin `access: rejected`; ID de una fila `out` → mismo `409` genérico, nunca `500`, `23514` o `23505`; rollback forzado en cada escritura y auditoría; staff distinto en entrada/salida; recurrencia independiente.
+- **Borde temporal y RLS:** check-out después de `valid_to` y del día local con turno vigente; rechazo sin turno; membresía residente vencida no bloquea el cierre (resolución RN-06/RN-17); escritura directa de app rechazada; app intentando `en_curso`/`finalizada`, writer fuera de sus dos transiciones y postgres/seed rechazados por el trigger; regresión de `details_changed`, edición con pases y cancelación con pase usado; INSERT de `access` rechazado si falta la policy del emisor; UPDATE de columnas distintas de `closed_at` rechazado; dueño/`SECURITY DEFINER`/`search_path`/`EXECUTE` y default deny verificados.
+- **Dependencia ED-110 (bloqueante para E2E tardío):** T-47 prueba el cierre con un ID sembrado, pero eso no certifica que la app pueda armar la lista. ED-110 debe entregar la lectura acotada de visitas/pases `en_curso` por edificio antes del TC-ACC-04 tardío E2E; sin esa entrega, el caso queda bloqueado y T-48 no declara completo el flujo tardío de extremo a extremo.
+- **QA y Realtime:** TC-ACC-03/04 se ejecutan conjuntamente con ED-109; TC-QR conserva el CSV; panel en vivo queda para ED-110. ED-116 solo verifica la publicación existente con `backend/test/sql/integrity.sql`; no crea GRANT/policies para `authenticated`/`anon`. El aislamiento de suscriptores por edificio y su prueba quedan para ED-110.
+- **Archivos previstos:** controller/servicio/modelo y sus tests nuevos; `app.module.ts`, `audit.service.ts`, `audit-event.model.ts`, `sprint1.openapi.ts`; una migración SQL y tests de integración/RLS; actualización de `docs/02-dominio/05-rls-permisos.md` al implementar.
+- **Datos existentes:** no hay backfill ni alteración de datos históricos. La migración verifica las restricciones existentes antes de aplicar los cambios de permisos; cualquier inconsistencia detiene el despliegue para remediación, no se inventa ni se borra.
+
+Plan aprobado el 2026-12-23: las tareas nuevas comienzan en `T-44` en el mismo `tasks.md` y todas las tareas existentes de ED-115 permanecen cerradas. La implementación solo comienza con las tasks disponibles, una a la vez y con test rojo causal primero.
