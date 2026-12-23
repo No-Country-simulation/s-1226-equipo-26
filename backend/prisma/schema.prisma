@@ -133,6 +133,7 @@ model Staff {
 
   shifts             Shift[]
   accessEvents       AccessEvent[]
+  validatedQrPasses  QrPass[]      @relation("QrPassValidatedBy")
   receivedDeliveries Delivery[]    @relation("DeliveryReceivedBy")
   pickedUpDeliveries Delivery[]    @relation("DeliveryPickedUpBy")
 
@@ -220,10 +221,12 @@ model QrPass {
   validFrom      DateTime     @map("valid_from") @db.Timestamptz(3)
   validTo        DateTime     @map("valid_to") @db.Timestamptz(3)
   usedAt         DateTime?    @map("used_at") @db.Timestamptz(3)
+  usedByStaffId  String?      @map("used_by_staff_id") @db.Uuid
   status         QrPassStatus @default(ISSUED)
 
-  visit Visit @relation(fields: [orgId, buildingId, unitId, visitId], references: [orgId, buildingId, unitId, id], onDelete: Restrict, onUpdate: Restrict)
-  unit  Unit  @relation(fields: [orgId, buildingId, unitId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
+  visit       Visit   @relation(fields: [orgId, buildingId, unitId, visitId], references: [orgId, buildingId, unitId, id], onDelete: Restrict, onUpdate: Restrict)
+  unit        Unit    @relation(fields: [orgId, buildingId, unitId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
+  usedByStaff Staff?  @relation("QrPassValidatedBy", fields: [orgId, buildingId, usedByStaffId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
 
   accessEvents AccessEvent[]
 

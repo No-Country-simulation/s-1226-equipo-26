@@ -24,8 +24,9 @@ import { assertLocalDatabase } from '../src/config/local-database.js';
 // Frontera actual de permisos del writer: SELECTs de validación, UPDATE(status)
 // de la cascada y los 10 INSERT de columnas + política INSERT que necesita
 // issue_qr_pass. T-14 (SELECT nonce), T-30 (SELECT token_hash/manual_code_hash)
-// y T-31 (UPDATE used_at/used_by_staff_id + extensión de la política UPDATE)
-// ampliarán esos permisos en sus propias migraciones. La restricción
+// y T-31 (SELECT de staff/used_by_staff_id, UPDATE used_at/used_by_staff_id,
+// EXECUTE can_access_building + extensión de la política UPDATE) ampliaron esos
+// permisos en sus propias migraciones. La restricción
 // permanente de no leer nonce/hashes ni actualizar used_at es de ediflow_app,
 // no del writer. Los guards de emisión se ejercitan bajo el writer con sus
 // permisos productivos; los helpers transaccionales solo hacen ROLLBACK y no
@@ -690,7 +691,7 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
     ]);
   });
 
-  it('otorga al writer solo los permisos de sus funciones controladas: INSERT de emisión, sin UPDATE/DELETE sobre visits y UPDATE solo de status', async () => {
+  it('otorga al writer solo los permisos de sus funciones controladas: emisión, consumo y cascada, sin UPDATE/DELETE sobre visits', async () => {
     const tablePrivs = await admin.query<{
       visits_update: boolean;
       visits_delete: boolean;
@@ -716,15 +717,13 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
       `SELECT table_name, privilege_type, column_name
        FROM information_schema.column_privileges
        WHERE grantee = $1 AND table_schema = 'public'
-         AND table_name IN ('visits', 'qr_passes')
+         AND table_name IN ('visits', 'qr_passes', 'staff')
        ORDER BY table_name, privilege_type, column_name`,
       [WRITER],
     );
 
-    // Línea base T-05: la cascada controlada necesita UPDATE(status).
-    // T-31 ampliará este GRANT con used_at/used_by_staff_id junto con su
-    // función de consumo y la extensión de la política UPDATE: este assert
-    // debe revisarse entonces (no es una restricción permanente del writer).
+    // T-05 otorgó UPDATE(status) para la cascada; T-31 añadió used_at y
+    // used_by_staff_id solo para el camino controlado de consumo.
     const updates = columnPrivs.rows.filter(
       (row) => row.privilege_type === 'UPDATE',
     );
@@ -734,10 +733,20 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
         privilege_type: 'UPDATE',
         column_name: 'status',
       },
+      {
+        table_name: 'qr_passes',
+        privilege_type: 'UPDATE',
+        column_name: 'used_at',
+      },
+      {
+        table_name: 'qr_passes',
+        privilege_type: 'UPDATE',
+        column_name: 'used_by_staff_id',
+      },
     ]);
 
-    // Lectura mínima del writer: T-14 agregó SELECT(nonce) para reconsultar;
-    // T-30 agregará SELECT(token_hash, manual_code_hash) para el lookup por hash.
+    // Lectura mínima del writer: T-14 agregó nonce; T-30 agregó los hashes de
+    // lookup; T-31 agregó used_by_staff_id para informar el primer consumo.
     // La restricción permanente de no leer nonce/hashes es de ediflow_app
     // (test aparte), NO del writer.
     const selects = columnPrivs.rows
@@ -748,14 +757,22 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
       [
         'qr_passes.building_id',
         'qr_passes.id',
+        'qr_passes.manual_code_hash',
         'qr_passes.nonce',
         'qr_passes.org_id',
         'qr_passes.status',
+        'qr_passes.token_hash',
         'qr_passes.unit_id',
         'qr_passes.used_at',
+        'qr_passes.used_by_staff_id',
         'qr_passes.valid_from',
         'qr_passes.valid_to',
         'qr_passes.visit_id',
+        'staff.building_id',
+        'staff.id',
+        'staff.is_active',
+        'staff.org_id',
+        'staff.person_id',
         'visits.authorized_by_person_id',
         'visits.building_id',
         'visits.id',
@@ -766,6 +783,18 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
         'visits.valid_to',
       ].sort(),
     );
+
+    const functionPrivs = await admin.query<{
+      can_access_building: boolean;
+    }>(
+      `SELECT has_function_privilege(
+         $1,
+         'ediflow_private.can_access_building(uuid, uuid, text)',
+         'EXECUTE'
+       ) AS can_access_building`,
+      [WRITER],
+    );
+    expect(functionPrivs.rows[0]).toEqual({ can_access_building: true });
 
     // T-11: issue_qr_pass inserta estas 10 columnas. status usa su default y
     // used_at queda NULL; no se otorga INSERT de ninguna otra columna/tabla.
@@ -803,8 +832,8 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
       [WRITER],
     );
 
-    // T-05/T-11: lecturas, cascada y emisión controlada. T-31 extenderá la
-    // UPDATE para el consumo; no hay políticas permisivas de fixture.
+    // T-05/T-11: lecturas, cascada y emisión; T-31 añadió consumo y la
+    // lectura del staff autenticado. No hay políticas permisivas de fixture.
     expect(result.rows).toEqual([
       {
         tablename: 'qr_passes',
@@ -820,6 +849,11 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
         tablename: 'qr_passes',
         policyname: 'qr_writer_qr_passes_update',
         cmd: 'UPDATE',
+      },
+      {
+        tablename: 'staff',
+        policyname: 'qr_writer_staff_select',
+        cmd: 'SELECT',
       },
       {
         tablename: 'visits',
@@ -1281,11 +1315,11 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
            WHERE tgname = 'qr_passes_issue_guard') AS trigger_enabled`,
       [WRITER],
     );
-    // Baseline productivo T-11: 10 INSERT y 4 políticas. Un GRANT/política
+    // Baseline productivo tras T-31: 10 INSERT y 5 políticas. Un GRANT/política
     // residual de fixture elevaría estos conteos y haría fallar el test.
     expect(residue.rows[0]).toEqual({
       grants: 10,
-      policies: 4,
+      policies: 5,
       trigger_enabled: 'O',
     });
   });
@@ -1386,11 +1420,11 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
            WHERE tgname = 'qr_passes_issue_guard') AS trigger_enabled`,
       [WRITER],
     );
-    // Baseline productivo T-11: 10 INSERT y 4 políticas. Un GRANT/política
+    // Baseline productivo tras T-31: 10 INSERT y 5 políticas. Un GRANT/política
     // residual de fixture elevaría estos conteos y haría fallar el test.
     expect(residue.rows[0]).toEqual({
       grants: 10,
-      policies: 4,
+      policies: 5,
       trigger_enabled: 'O',
     });
   });

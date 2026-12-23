@@ -31,6 +31,7 @@ erDiagram
     people ||--o{ visits : authorizedBy
     visits ||--o{ qr_passes : visit
     units ||--o{ qr_passes : unit
+    staff |o--o{ qr_passes : validatedBy
     qr_passes ||--o{ access_events : pass
     staff ||--o{ access_events : staff
     units ||--o{ access_events : unit
@@ -145,6 +146,7 @@ erDiagram
         timestamptz valid_from
         timestamptz valid_to
         timestamptz used_at "nullable"
+        uuid used_by_staff_id FK "nullable"
         QrPassStatus status
     }
     access_events {

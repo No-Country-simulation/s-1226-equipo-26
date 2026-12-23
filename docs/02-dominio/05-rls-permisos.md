@@ -41,7 +41,7 @@ C crear, R leer, U actualizar, D desactivar; — denegado. Ámbitos anteriores o
 | staff | CRUD | R (edificio autorizado) | — |
 | shifts | CRUD | R (propios) | — |
 | visits | CRUD | R (del día y edificio autorizado) | CR (visitas creadas por el residente); U (solo visitas creadas) |
-| qr_passes | R (sin secretos) | R (sin secretos; validación por API) | R (pases de visitas creadas por el residente; listado sin hashes ni material) |
+| qr_passes | R (sin secretos) | R (sin secretos; validación y consumo por API) | R (pases de visitas creadas por el residente; listado sin hashes ni material) |
 | access_events | R | CR (cierre mediante API) | R (propias unidades) |
 | events | R | R (solo eventos operativos autorizados) | — |
 | deliveries | R | CRU | R (propias unidades) |
@@ -140,16 +140,17 @@ en su propia migración, junto con su función controlada (§7.2.1).
 | Recurso | Permiso |
 | --- | --- |
 | `public.visits` | `SELECT` de columnas: `id, org_id, building_id, unit_id, authorized_by_person_id, status, valid_from, valid_to`. Sin `UPDATE`/`DELETE`. |
-| `public.qr_passes` | `SELECT` de columnas: `id, org_id, building_id, unit_id, visit_id, status, valid_from, valid_to, used_at`; `UPDATE (status)`; `INSERT` solo de `id, org_id, building_id, unit_id, visit_id, token_hash, nonce, manual_code_hash, valid_from, valid_to` (10 columnas, T-11). `status` usa su default `emitido` y `used_at` queda NULL. |
-| Funciones | `EXECUTE` en `current_account()`, `has_org_role(uuid,text)`, `can_access_unit(uuid,uuid,uuid,text)`, `can_manage_visit_pass(uuid,uuid,uuid,uuid,boolean)` y `lock_qr_visit(uuid,uuid)`. |
+| `public.staff` | `SELECT (id, org_id, building_id, person_id, is_active)` desde T-31, con RLS limitada al staff de la persona de `current_account()`. |
+| `public.qr_passes` | `SELECT` de columnas: `id, org_id, building_id, unit_id, visit_id, status, valid_from, valid_to, used_at`, más `nonce` (T-14), `token_hash, manual_code_hash` (T-30) y `used_by_staff_id` (T-31); `UPDATE (status, used_at, used_by_staff_id)`; `INSERT` solo de `id, org_id, building_id, unit_id, visit_id, token_hash, nonce, manual_code_hash, valid_from, valid_to` (10 columnas, T-11). En la emisión, `status` usa su default `emitido` y `used_at`/`used_by_staff_id` quedan NULL. |
+| Funciones | `EXECUTE` en `current_account()`, `has_org_role(uuid,text)`, `can_access_unit(uuid,uuid,uuid,text)`, `can_manage_visit_pass(uuid,uuid,uuid,uuid,boolean)`, `lock_qr_visit(uuid,uuid)` y `can_access_building(uuid,uuid,text)` desde T-31. |
 
-Sobre nonce/hashes y `used_at`: la restricción **permanente** de no leerlos
-ni actualizarlos es de `ediflow_app` (§7.5), no del writer. Que el writer no
-tenga hoy `SELECT` de `nonce`/`token_hash`/`manual_code_hash` ni `UPDATE` de
-`used_at` es la **línea base de T-05**, no una negación permanente: T-14/T-30/
-T-31 los amplían deliberadamente (§7.2.1). El writer es NOLOGIN/NOINHERIT y
-solo es asumible por el usuario de migración o por sus propias funciones
-controladas, así que sus lecturas quedan contenidas en el camino controlado.
+Sobre nonce/hashes, `used_at` y `used_by_staff_id`: la restricción
+**permanente** de no leerlos ni actualizarlos directamente es de `ediflow_app`
+(§7.5), no del writer. La línea base de T-05 no otorgaba esos permisos; T-14,
+T-30 y T-31 ampliaron deliberadamente los del writer (§7.2.1). El writer es
+NOLOGIN/NOINHERIT y solo es asumible por el usuario de migración o por sus
+propias funciones controladas, así que sus lecturas quedan contenidas en el
+camino controlado.
 
 Políticas RLS propias (actor/org siempre desde `current_account()`, nunca
 parámetros arbitrarios):
@@ -159,23 +160,25 @@ parámetros arbitrarios):
 | `qr_writer_visits_select` | visits · SELECT | `org_id` = org de `current_account()` |
 | `qr_writer_qr_passes_insert` | qr_passes · INSERT | T-11: `status='emitido'`, `used_at IS NULL`, vigencia futura y dentro de la ventana del padre; scope gestionable y membresía/rol sobre la unidad, todo derivado con `current_account()` y la visita visible |
 | `qr_writer_qr_passes_select` | qr_passes · SELECT | `org_id` = org de `current_account()` |
-| `qr_writer_qr_passes_update` | qr_passes · UPDATE | `USING` solo `emitido` gestionable; `WITH CHECK` solo `revocado` con `used_at` nulo (cascada de revocación). T-31 la extenderá para el consumo |
+| `qr_writer_qr_passes_update` | qr_passes · UPDATE | `USING`: `emitido`, `used_at` nulo y scope gestionable o edificio de portería autorizado. `WITH CHECK`: `revocado` con `used_at`/`used_by_staff_id` nulos y scope gestionable (cascada), o `usado` con ambos datos no nulos, dentro de la ventana, portería autorizada y staff activo del actor en el mismo edificio (consumo) |
 
-#### 7.2.1 Frontera de permisos: qué amplía cada tarea futura
+#### 7.2.1 Frontera de permisos: qué amplía cada tarea
 
 | Tarea | Amplía en su propia migración | Motivo |
 | --- | --- | --- |
 | T-11 (emisión) · **aplicada** | `GRANT INSERT` de 10 columnas (sin `status` ni `used_at`) + política INSERT; revoca a la app INSERT tabla/columnas y elimina `app_qr_passes_insert` | función controlada `issue_qr_pass` (plan §5.2: `INSERT ... ON CONFLICT DO NOTHING RETURNING` con reintento acotado) |
-| T-14 (reconsulta) | `GRANT SELECT (nonce)` | devolver `vigente` con nonce solo dentro del backend (plan §5.2.4) |
-| T-30 (validación) | `GRANT SELECT (token_hash, manual_code_hash)` | lookup de la fila real por hash (plan §5.2.2-3) |
-| T-31 (consumo) | columna `used_by_staff_id` + `GRANT UPDATE (used_at, used_by_staff_id)` + extensión de `qr_writer_qr_passes_update` (`WITH CHECK` para `emitido→usado`) + `GRANT EXECUTE` en `can_access_building(uuid,uuid,text)` **solo si** su función valida el turno de portería llamándolo directamente | `UPDATE ... SET used_at/used_by_staff_id` condicional (tasks T-31) |
+| T-14 (reconsulta) · **aplicada** | `GRANT SELECT (nonce)` | devolver `vigente` con nonce solo dentro del backend (plan §5.2.4) |
+| T-30 (validación) · **aplicada en base desechable** | `GRANT SELECT (token_hash, manual_code_hash)` + función controlada `inspect_qr_pass` | lookup de la fila real por hash, turno y ámbito declarado; no devuelve hashes (plan §5.2.2-3) |
+| T-31 (consumo) · **aplicada en base desechable** | Columna `used_by_staff_id` y su FK compuesta; `GRANT SELECT` de esa columna y de las columnas necesarias de `staff` + política `qr_writer_staff_select`; `GRANT UPDATE (used_at, used_by_staff_id)`; extensión de `qr_writer_qr_passes_update`; `GRANT EXECUTE` en `can_access_building(uuid,uuid,text)`; funciones controladas `inspect_qr_pass` de 5 argumentos y `consume_qr_pass` | Persistir el validador y ejecutar el `UPDATE` condicional bajo lock, con identidad, staff y turno derivados de `current_account()` |
 
 Notas: `can_access_unit` envuelve `can_access_building` y los helpers de día
 (`local_today`/`local_day_range`) internamente como SECURITY DEFINER de
-`ediflow_rls_reader`, así que el writer **no** necesita EXECUTE directo en
-esos helpers hoy; solo si una función futura los llama directamente. El
-allowlist del guard de emisión incluye al writer desde T-05 y T-11 lo ejercita
-con los permisos productivos anteriores.
+`ediflow_rls_reader`; por eso T-30 no necesitó EXECUTE directo en ellos. T-31
+sí otorga EXECUTE directo solo en `can_access_building`, porque
+`consume_qr_pass` y la política de consumo lo invocan directamente; no otorga
+EXECUTE directo en `local_today`/`local_day_range`. El allowlist del guard de
+emisión incluye al writer desde T-05 y T-11 lo ejercita con los permisos
+productivos anteriores.
 
 ### 7.3 Matriz de guards
 
@@ -221,10 +224,12 @@ con los permisos productivos anteriores.
    temporalmente `INSERT` (11 columnas) y `UPDATE(status)` sobre `qr_passes`,
    e `INSERT`/`UPDATE` de columnas sobre `visits`. Esa conservación transitoria
    era de la **app**, no del writer.
-2. La app sigue **sin** `SELECT` de `nonce`/`token_hash`/`manual_code_hash`
-   y **sin** `UPDATE` de `used_at` (restricción permanente de la app; el
-   writer los amplía solo cuando sus tareas controladas lo requieren,
-   §7.2.1).
+2. La app sigue **sin** `SELECT` directo de
+   `nonce`/`token_hash`/`manual_code_hash`/`used_by_staff_id` y **sin**
+   `UPDATE` directo de `used_at`/`used_by_staff_id` (restricción permanente de
+   la app; el writer los amplía solo cuando sus tareas controladas lo requieren,
+   §7.2.1). Los datos operativos del consumo se devuelven mediante las funciones
+   controladas, no mediante lectura o escritura directa de la tabla.
 3. **Histórico T-05:** no creó funciones de emisión/recuperación/consumo ni
    `used_by_staff_id`. Esos permisos se agregan en T-11/T-14/T-30/T-31, cada
    uno con su función controlada owned by el writer y la misma clave de
@@ -284,6 +289,58 @@ actualizada sobre bases desechables.
   No expone nonce/hashes como campos separados ni los registra en logs; el
   nonce viaja únicamente dentro del token firmado entregado al titular.
 
+### 7.7 Inspección controlada de pases QR (T-30/T-31 · ED-115)
+
+Migraciones `backend/prisma/migrations/20261222030000_qr_pass_validation/` y
+`20261222040000_qr_pass_consumption/`, verificadas en bases desechables con
+`backend/test/qr-pass-validation.e2e-spec.ts` y
+`backend/test/qr-pass-consumption.e2e-spec.ts`.
+
+- **Función actual:** `ediflow_private.inspect_qr_pass(text, text, uuid, uuid,
+  boolean)`; `VOLATILE`, `SECURITY DEFINER`, owned by
+  **`ediflow_qr_pass_writer`**, con `search_path = pg_catalog, pg_temp`.
+  `EXECUTE` solo para `ediflow_app` y el owner; revocado a
+  PUBLIC/anon/authenticated/service_role. La firma inicial de T-30, de 4
+  argumentos y `STABLE` sin lock, fue sustituida por T-31.
+- **Autorización previa:** deriva persona/org de `current_account()` y exige
+  `can_access_unit` de portería sobre el edificio/unidad declarados antes del
+  lookup. Sin staff activo y turno vigente devuelve `no_active_shift` sin datos
+  del pase.
+- **Lookup:** recibe kind/hash derivados por el backend y lee la fila real con
+  los `GRANT SELECT(token_hash, manual_code_hash)` del writer. Devuelve solo
+  metadatos operativos, `used_at`, `used_by_staff_id` y `evaluated_at`; nunca
+  devuelve nonce, token, código ni hashes. El servicio clasifica ámbito, estado
+  y ventana y añade el `requestId` recibido; solo el ámbito autorizado recibe
+  `usedAt`/`validatedByStaffId` en un rechazo por segundo uso.
+- **Lock opcional:** `validate` usa `p_lock = false`, sin escritura ni bloqueo.
+  `consume` usa `p_lock = true`: toma `lock_qr_visit`, relee la fila en una
+  sentencia nueva y revalida el turno después de esperar. Así ve el commit del
+  ganador antes de clasificar el rechazo.
+
+### 7.8 Consumo controlado de pases QR (T-31 · ED-115)
+
+Migración `backend/prisma/migrations/20261222040000_qr_pass_consumption/`,
+verificada en base desechable con `backend/test/qr-pass-consumption.e2e-spec.ts`
+y `backend/test/qr-pass-consumption-migration.e2e-spec.ts`.
+
+- **Persistencia:** `qr_passes.used_by_staff_id` es nullable y referencia
+  `(org_id, building_id, id)` de `staff` con la misma org y edificio del pase.
+  El backfill usa un `access_events.in` del mismo pase/ámbito con staff
+  existente en la misma org y edificio, aunque esté inactivo actualmente; si
+  algún pase usado queda sin fuente, aborta con SQLSTATE `22023` para
+  remediación manual y no inventa un validador.
+- **Función:** `ediflow_private.consume_qr_pass(uuid, uuid, uuid)`; `VOLATILE`,
+  `SECURITY DEFINER`, owned by **`ediflow_qr_pass_writer`**, con `search_path`
+  fijo y `EXECUTE` solo para `ediflow_app` y el owner. Deriva actor y staff de
+  `current_account()`, exige portería activa y turno vigente, y hace un `UPDATE`
+  condicional por pase/org/ámbito declarado, `status='emitido'`,
+  `used_at IS NULL` y ventana vigente.
+- **Transacción:** `QrPassService.consume` inspecciona bajo lock; si el UPDATE
+  no devuelve fila, reinspecciona para devolver el rechazo tipado. En el éxito
+  emite `qr_pass: used` en la misma transacción. Los errores inesperados
+  propagan y revierten consumo y auditoría; la app no tiene escritura directa
+  sobre `used_at`/`used_by_staff_id`.
+
 ## Resultados de implementación ED-113
 
 Verificaciones locales al 17/12/2026:
@@ -305,7 +362,7 @@ y no constituyen todavía una aprobación formal de QA.
 ## Pendientes de integración
 
 - Validar los criterios HTTP sobre endpoints CRUD reales.
-- Integrar consumo de QR y registro de accesos.
+- Integrar el endpoint público de consumo de QR y el registro de accesos (ED-116).
 - Extender la auditoría a operaciones de otros módulos.
 - Verificar aislamiento mediante Realtime y Storage.
 - Separar credenciales administrativas del proceso

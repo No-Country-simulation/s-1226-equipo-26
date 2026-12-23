@@ -186,7 +186,10 @@ Pase por fecha, hash y nonce; consumo atómico único; nunca almacenar token en 
 | `valid_from` | timestamptz | No | — |
 | `valid_to` | timestamptz | No | — |
 | `used_at` | timestamptz | Sí | — |
+| `used_by_staff_id` | uuid | Sí | FK |
 | `status` | QrPassStatus | No | — |
+
+`used_at` y `used_by_staff_id` se escriben juntos en el consumo atómico. El validador se referencia mediante `(org_id, building_id, used_by_staff_id)` hacia `staff(org_id, building_id, id)`, de modo que debe pertenecer al mismo edificio que el pase; ambos campos permanecen nulos hasta que el pase se usa.
 
 ### `access_events` — AccessEvent
 

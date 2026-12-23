@@ -3,11 +3,15 @@ import { Buffer } from 'node:buffer';
 import { ConflictException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 
+import type { Prisma } from '../generated/prisma/client.js';
+import type { AuthenticatedUser } from '../models/auth-user.model.js';
+import { AuditService } from './audit.service.js';
 import {
   deriveQrPassMaterial,
   MAX_EMIT_ATTEMPTS,
   NodeQrPassEntropy,
   QrPassEmissionConflictException,
+  QrPassService,
 } from './qr-passes.service.js';
 
 // T-11: ejercita la fuente REAL de producción (NodeQrPassEntropy), no
@@ -71,5 +75,480 @@ describe('NodeQrPassEntropy · fuente real de entropía QR', () => {
     expect(error).toBeInstanceOf(ConflictException);
     expect(error.getStatus()).toBe(409);
     expect(error.code).toBe('QR_PASS_EMISSION_EXHAUSTED');
+  });
+});
+
+describe('T-30/T-31 · QrPassService · presentación, validación y consumo', () => {
+  const secret = 't11-test-only-secret-no-productivo-0123456789';
+  const actor: AuthenticatedUser = {
+    authUserId: '10000000-0000-4000-8000-000000000001',
+    accountId: '10000000-0000-4000-8000-000000000002',
+    personId: '10000000-0000-4000-8000-000000000003',
+    orgId: '10000000-0000-4000-8000-000000000004',
+    roles: ['porter'],
+  };
+  const scope = {
+    buildingId: '10000000-0000-4000-8000-000000000005',
+    unitId: '10000000-0000-4000-8000-000000000006',
+  };
+  const validToken =
+    'v1.0e1a2b3c-0000-4000-8000-000000000001.AQIDBAUGBwgJCgsMDQ4PEA.' +
+    'UO9MH0nUQmJRUAZPQ9mMt15CzZUEPeNgD_njpQamYdE';
+
+  function service(): QrPassService {
+    return new QrPassService(
+      new AuditService(),
+      new NodeQrPassEntropy(),
+      secret,
+    );
+  }
+
+  function foundRow(overrides: Record<string, unknown> = {}) {
+    return {
+      result: 'found',
+      reason: null,
+      pass_id: '10000000-0000-4000-8000-000000000007',
+      org_id: actor.orgId,
+      building_id: scope.buildingId,
+      unit_id: scope.unitId,
+      visit_id: '10000000-0000-4000-8000-000000000008',
+      actor_person_id: actor.personId,
+      valid_from: new Date('2026-12-22T11:00:00.000Z'),
+      valid_to: new Date('2026-12-22T13:00:00.000Z'),
+      used_at: null,
+      status: 'emitido',
+      evaluated_at: new Date('2026-12-22T12:00:00.000Z'),
+      ...overrides,
+    };
+  }
+
+  function txReturning(row: unknown): Prisma.TransactionClient {
+    return {
+      $queryRaw: async () => [row],
+    } as unknown as Prisma.TransactionClient;
+  }
+
+  it('R-ACC-06 · rechaza la firma alterada como tampered', async () => {
+    const tampered = `${validToken.slice(0, -1)}A`;
+
+    const result = await service().validate(
+      {} as Prisma.TransactionClient,
+      actor,
+      { kind: 'qr', qrToken: tampered },
+      scope,
+      'req-unit-tampered',
+    );
+
+    expect(result).toEqual({
+      kind: 'rejected',
+      reason: 'tampered',
+      requestId: 'req-unit-tampered',
+    });
+  });
+
+  it('R-ACC-06 · devuelve valid solo para la fila real encontrada', async () => {
+    const evaluatedAt = new Date('2026-12-22T12:00:00.000Z');
+    const tx = {
+      $queryRaw: async () => [
+        {
+          result: 'found',
+          reason: null,
+          pass_id: '10000000-0000-4000-8000-000000000007',
+          org_id: actor.orgId,
+          building_id: scope.buildingId,
+          unit_id: scope.unitId,
+          visit_id: '10000000-0000-4000-8000-000000000008',
+          actor_person_id: actor.personId,
+          valid_from: new Date('2026-12-22T11:00:00.000Z'),
+          valid_to: new Date('2026-12-22T13:00:00.000Z'),
+          used_at: null,
+          status: 'emitido',
+          evaluated_at: evaluatedAt,
+        },
+      ],
+    } as unknown as Prisma.TransactionClient;
+
+    const result = await service().validate(
+      tx,
+      actor,
+      { kind: 'qr', qrToken: validToken },
+      scope,
+      'req-unit-valid',
+    );
+
+    expect(result).toEqual({
+      kind: 'valid',
+      requestId: 'req-unit-valid',
+      passId: '10000000-0000-4000-8000-000000000007',
+      orgId: actor.orgId,
+      buildingId: scope.buildingId,
+      unitId: scope.unitId,
+      visitId: '10000000-0000-4000-8000-000000000008',
+      actorPersonId: actor.personId,
+    });
+  });
+
+  it('R-ACC-04 · rechaza expired cuando valid_to ya pasó', async () => {
+    const result = await service().validate(
+      txReturning(
+        foundRow({ valid_to: new Date('2026-12-22T11:30:00.000Z') }),
+      ),
+      actor,
+      { kind: 'qr', qrToken: validToken },
+      scope,
+      'req-unit-expired',
+    );
+
+    expect(result).toEqual({
+      kind: 'rejected',
+      reason: 'expired',
+      requestId: 'req-unit-expired',
+    });
+  });
+
+  it('R-ACC-04 · rechaza not_yet_valid cuando valid_from aún no llegó', async () => {
+    const result = await service().validate(
+      txReturning(
+        foundRow({ valid_from: new Date('2026-12-22T12:30:00.000Z') }),
+      ),
+      actor,
+      { kind: 'qr', qrToken: validToken },
+      scope,
+      'req-unit-future',
+    );
+
+    expect(result).toEqual({
+      kind: 'rejected',
+      reason: 'not_yet_valid',
+      requestId: 'req-unit-future',
+    });
+  });
+
+  it('R-ACC-03 · rechaza used con la hora del primer consumo', async () => {
+    const usedAt = new Date('2026-12-22T11:30:00.000Z');
+    const result = await service().validate(
+      txReturning(foundRow({ status: 'usado', used_at: usedAt })),
+      actor,
+      { kind: 'qr', qrToken: validToken },
+      scope,
+      'req-unit-used',
+    );
+
+    expect(result).toEqual({
+      kind: 'rejected',
+      reason: 'used',
+      requestId: 'req-unit-used',
+      usedAt,
+    });
+  });
+
+  it('R-ACC-04 · rechaza revoked aunque la ventana siga abierta', async () => {
+    const result = await service().validate(
+      txReturning(foundRow({ status: 'revocado' })),
+      actor,
+      { kind: 'qr', qrToken: validToken },
+      scope,
+      'req-unit-revoked',
+    );
+
+    expect(result).toEqual({
+      kind: 'rejected',
+      reason: 'revoked',
+      requestId: 'req-unit-revoked',
+    });
+  });
+
+  it('R-ACC-05 · rechaza building_mismatch antes de revelar el pase', async () => {
+    const result = await service().validate(
+      txReturning(
+        foundRow({
+          building_id: '10000000-0000-4000-8000-000000000009',
+          status: 'usado',
+          used_at: new Date('2026-12-22T11:30:00.000Z'),
+        }),
+      ),
+      actor,
+      { kind: 'qr', qrToken: validToken },
+      scope,
+      'req-unit-building-mismatch',
+    );
+
+    expect(result).toEqual({
+      kind: 'rejected',
+      reason: 'building_mismatch',
+      requestId: 'req-unit-building-mismatch',
+    });
+  });
+
+  it('R-ACC-05 · rechaza unit_mismatch sin filtrar el primer uso', async () => {
+    const result = await service().validate(
+      txReturning(
+        foundRow({
+          unit_id: '10000000-0000-4000-8000-000000000009',
+          status: 'usado',
+          used_at: new Date('2026-12-22T11:30:00.000Z'),
+        }),
+      ),
+      actor,
+      { kind: 'qr', qrToken: validToken },
+      scope,
+      'req-unit-unit-mismatch',
+    );
+
+    expect(result).toEqual({
+      kind: 'rejected',
+      reason: 'unit_mismatch',
+      requestId: 'req-unit-unit-mismatch',
+    });
+  });
+
+  it('R-ACC-07 · rechaza malformed un código manual de cinco dígitos', async () => {
+    const result = await service().validate(
+      {} as Prisma.TransactionClient,
+      actor,
+      { kind: 'manual', manualCode: '12345' },
+      scope,
+      'req-unit-manual-malformed',
+    );
+
+    expect(result).toEqual({
+      kind: 'rejected',
+      reason: 'malformed',
+      requestId: 'req-unit-manual-malformed',
+    });
+  });
+
+  it('R-ACC-07 · un código manual válido usa la misma clasificación', async () => {
+    const result = await service().validate(
+      txReturning(foundRow()),
+      actor,
+      { kind: 'manual', manualCode: '012867' },
+      scope,
+      'req-unit-valid-manual',
+    );
+
+    expect(result).toEqual({
+      kind: 'valid',
+      requestId: 'req-unit-valid-manual',
+      passId: '10000000-0000-4000-8000-000000000007',
+      orgId: actor.orgId,
+      buildingId: scope.buildingId,
+      unitId: scope.unitId,
+      visitId: '10000000-0000-4000-8000-000000000008',
+      actorPersonId: actor.personId,
+    });
+  });
+
+  it('R-ACC-07 · propaga not_found para un código manual inexistente', async () => {
+    const result = await service().validate(
+      txReturning({ result: 'rejected', reason: 'not_found' }),
+      actor,
+      { kind: 'manual', manualCode: '000000' },
+      scope,
+      'req-unit-manual-not-found',
+    );
+
+    expect(result).toEqual({
+      kind: 'rejected',
+      reason: 'not_found',
+      requestId: 'req-unit-manual-not-found',
+    });
+  });
+
+  it('R-ACC-06 · rechaza malformed un QR fuera del formato canónico', async () => {
+    const result = await service().validate(
+      {} as Prisma.TransactionClient,
+      actor,
+      { kind: 'qr', qrToken: 'v1.not-a-token' },
+      scope,
+      'req-unit-qr-malformed',
+    );
+
+    expect(result).toEqual({
+      kind: 'rejected',
+      reason: 'malformed',
+      requestId: 'req-unit-qr-malformed',
+    });
+  });
+
+  it('R-ACC-04 · el instante exacto de valid_from sí es válido', async () => {
+    const evaluatedAt = new Date('2026-12-22T12:00:00.000Z');
+    const result = await service().validate(
+      txReturning(foundRow({ valid_from: evaluatedAt, evaluated_at: evaluatedAt })),
+      actor,
+      { kind: 'qr', qrToken: validToken },
+      scope,
+      'req-unit-valid-from-boundary',
+    );
+
+    expect(result).toMatchObject({
+      kind: 'valid',
+      requestId: 'req-unit-valid-from-boundary',
+    });
+  });
+
+  it('R-ACC-04 · el instante exacto de valid_to ya está vencido', async () => {
+    const evaluatedAt = new Date('2026-12-22T12:00:00.000Z');
+    const result = await service().validate(
+      txReturning(foundRow({ valid_to: evaluatedAt, evaluated_at: evaluatedAt })),
+      actor,
+      { kind: 'qr', qrToken: validToken },
+      scope,
+      'req-unit-valid-to-boundary',
+    );
+
+    expect(result).toEqual({
+      kind: 'rejected',
+      reason: 'expired',
+      requestId: 'req-unit-valid-to-boundary',
+    });
+  });
+
+  it('R-ACC-06 · rechaza malformed un nonce base64url no canónico', async () => {
+    const parts = validToken.split('.');
+    parts[2] = `${parts[2].slice(0, -1)}B`;
+
+    const result = await service().validate(
+      {} as Prisma.TransactionClient,
+      actor,
+      { kind: 'qr', qrToken: parts.join('.') },
+      scope,
+      'req-unit-noncanonical-nonce',
+    );
+
+    expect(result).toEqual({
+      kind: 'rejected',
+      reason: 'malformed',
+      requestId: 'req-unit-noncanonical-nonce',
+    });
+  });
+
+  it('R-ACC-06 · rechaza malformed una firma base64url no canónica', async () => {
+    const parts = validToken.split('.');
+    parts[3] = `${parts[3].slice(0, -1)}F`;
+
+    const result = await service().validate(
+      {} as Prisma.TransactionClient,
+      actor,
+      { kind: 'qr', qrToken: parts.join('.') },
+      scope,
+      'req-unit-noncanonical-signature',
+    );
+
+    expect(result).toEqual({
+      kind: 'rejected',
+      reason: 'malformed',
+      requestId: 'req-unit-noncanonical-signature',
+    });
+  });
+
+  it('T-31 · consume devuelve consumed con hora y validador persistidos', async () => {
+    const usedAt = new Date('2026-12-22T12:00:00.000Z');
+    const staffId = '10000000-0000-4000-8000-000000000009';
+    let call = 0;
+    const tx = {
+      $queryRaw: async () => {
+        call += 1;
+        if (call === 1) return [foundRow()];
+        if (call === 2) {
+          return [
+            {
+              pass_id: '10000000-0000-4000-8000-000000000007',
+              org_id: actor.orgId,
+              building_id: scope.buildingId,
+              unit_id: scope.unitId,
+              visit_id: '10000000-0000-4000-8000-000000000008',
+              actor_person_id: actor.personId,
+              used_at: usedAt,
+              used_by_staff_id: staffId,
+            },
+          ];
+        }
+        return [{ id: '10000000-0000-4000-8000-000000000010' }];
+      },
+    } as unknown as Prisma.TransactionClient;
+
+    const result = await service().consume(
+      tx,
+      actor,
+      { kind: 'qr', qrToken: validToken },
+      scope,
+      'req-unit-consumed',
+    );
+
+    expect(result).toEqual({
+      kind: 'consumed',
+      requestId: 'req-unit-consumed',
+      passId: '10000000-0000-4000-8000-000000000007',
+      orgId: actor.orgId,
+      buildingId: scope.buildingId,
+      unitId: scope.unitId,
+      visitId: '10000000-0000-4000-8000-000000000008',
+      actorPersonId: actor.personId,
+      usedAt,
+      validatedByStaffId: staffId,
+    });
+  });
+
+  it('T-31 · consume devuelve used tipado con el primer validador', async () => {
+    const usedAt = new Date('2026-12-22T11:30:00.000Z');
+    const staffId = '10000000-0000-4000-8000-000000000009';
+    const result = await service().consume(
+      txReturning(
+        foundRow({
+          status: 'usado',
+          used_at: usedAt,
+          used_by_staff_id: staffId,
+        }),
+      ),
+      actor,
+      { kind: 'qr', qrToken: validToken },
+      scope,
+      'req-unit-consume-used',
+    );
+
+    expect(result).toEqual({
+      kind: 'rejected',
+      reason: 'used',
+      requestId: 'req-unit-consume-used',
+      usedAt,
+      validatedByStaffId: staffId,
+    });
+  });
+
+  it('T-31 · relee bajo lock cuando el update condicional no devuelve fila', async () => {
+    const usedAt = new Date('2026-12-22T11:30:00.000Z');
+    const staffId = '10000000-0000-4000-8000-000000000009';
+    let call = 0;
+    const tx = {
+      $queryRaw: async () => {
+        call += 1;
+        if (call === 1) return [foundRow()];
+        if (call === 2) return [];
+        return [
+          foundRow({
+            status: 'usado',
+            used_at: usedAt,
+            used_by_staff_id: staffId,
+          }),
+        ];
+      },
+    } as unknown as Prisma.TransactionClient;
+
+    const result = await service().consume(
+      tx,
+      actor,
+      { kind: 'qr', qrToken: validToken },
+      scope,
+      'req-unit-consume-retry',
+    );
+
+    expect(result).toEqual({
+      kind: 'rejected',
+      reason: 'used',
+      requestId: 'req-unit-consume-retry',
+      usedAt,
+      validatedByStaffId: staffId,
+    });
   });
 });

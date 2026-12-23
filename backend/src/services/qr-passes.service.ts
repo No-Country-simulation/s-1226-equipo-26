@@ -1,7 +1,9 @@
+import { Buffer } from 'node:buffer';
 import {
   createHmac,
   randomBytes,
   randomUUID,
+  timingSafeEqual,
 } from 'node:crypto';
 
 import {
@@ -14,6 +16,13 @@ import type {
   Prisma,
 } from '../generated/prisma/client.js';
 import { ActorKind } from '../generated/prisma/enums.js';
+import type { AuthenticatedUser } from '../models/auth-user.model.js';
+import type {
+  QrPassConsumeResult,
+  QrPassDeclaredScope,
+  QrPassPresentation,
+  QrPassValidationResult,
+} from '../models/qr-pass.dto.js';
 import {
   toPassResponse,
   type PassPresentation,
@@ -84,7 +93,46 @@ type ReconsultRow = {
   nonce: string | null;
 };
 
+type InspectionRow = {
+  result: 'found' | 'rejected';
+  reason: 'not_found' | 'no_active_shift' | null;
+  pass_id: string | null;
+  org_id: string | null;
+  building_id: string | null;
+  unit_id: string | null;
+  visit_id: string | null;
+  actor_person_id: string | null;
+  valid_from: Date | string | null;
+  valid_to: Date | string | null;
+  used_at: Date | string | null;
+  used_by_staff_id: string | null;
+  status: string | null;
+  evaluated_at: Date | string | null;
+};
+
+type ConsumeRow = {
+  pass_id: string | null;
+  org_id: string | null;
+  building_id: string | null;
+  unit_id: string | null;
+  visit_id: string | null;
+  actor_person_id: string | null;
+  used_at: Date | string | null;
+  used_by_staff_id: string | null;
+};
+
 export const MAX_EMIT_ATTEMPTS = 5;
+
+const QR_TOKEN_PATTERN =
+  /^v1\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{43})$/;
+
+function asDate(value: Date | string): Date {
+  return value instanceof Date ? value : new Date(value);
+}
+
+function epoch(value: Date | string): number {
+  return asDate(value).getTime();
+}
 
 // Material interno para persistir; nunca forma parte del DTO público.
 export interface DerivedQrPassMaterial {
@@ -92,6 +140,15 @@ export interface DerivedQrPassMaterial {
   manualCode: string;
   tokenHash: string;
   manualCodeHash: string;
+}
+
+function deriveManualCodeHash(
+  qrSecret: string,
+  manualCode: string,
+): string {
+  return createHmac('sha256', qrSecret)
+    .update(`manual-lookup-v1\0${manualCode}`, 'utf8')
+    .digest('hex');
 }
 
 // Derivación pura del contrato plan §5.2. El nonce y el passId quedan en
@@ -117,9 +174,7 @@ export function deriveQrPassMaterial(
   const manualCode = (manualBytes.readUInt32BE(0) % 1_000_000)
     .toString()
     .padStart(6, '0');
-  const manualCodeHash = createHmac('sha256', qrSecret)
-    .update(`manual-lookup-v1\0${manualCode}`, 'utf8')
-    .digest('hex');
+  const manualCodeHash = deriveManualCodeHash(qrSecret, manualCode);
 
   return { qrToken, manualCode, tokenHash, manualCodeHash };
 }
@@ -219,6 +274,259 @@ export class QrPassService {
     }
 
     throw new QrPassEmissionConflictException();
+  }
+
+  async consume(
+    tx: Prisma.TransactionClient,
+    _actor: AuthenticatedUser,
+    presentation: QrPassPresentation,
+    declaredScope: QrPassDeclaredScope,
+    requestId: string,
+  ): Promise<QrPassConsumeResult> {
+    const validation = await this.present(
+      tx,
+      presentation,
+      declaredScope,
+      requestId,
+      true,
+    );
+    if (validation.kind === 'rejected') {
+      return validation;
+    }
+
+    const rows = await tx.$queryRaw<ConsumeRow[]>`
+      SELECT
+        pass_id, org_id, building_id, unit_id, visit_id,
+        actor_person_id, used_at, used_by_staff_id
+      FROM ediflow_private.consume_qr_pass(
+        ${validation.passId}::uuid,
+        ${declaredScope.buildingId}::uuid,
+        ${declaredScope.unitId}::uuid
+      )
+    `;
+
+    if (rows.length === 0) {
+      const rejection = await this.present(
+        tx,
+        presentation,
+        declaredScope,
+        requestId,
+        true,
+      );
+      if (rejection.kind === 'rejected') {
+        return rejection;
+      }
+      throw new Error('Consumo QR: update condicional sin fila');
+    }
+
+    const row = rows[0];
+    if (
+      rows.length !== 1 ||
+      !row ||
+      !row.pass_id ||
+      !row.org_id ||
+      !row.building_id ||
+      !row.unit_id ||
+      !row.visit_id ||
+      !row.actor_person_id ||
+      !row.used_at ||
+      !row.used_by_staff_id
+    ) {
+      throw new Error('Consumo QR: resultado incompleto');
+    }
+
+    await this.audit.emit(tx, {
+      actorKind: ActorKind.USER,
+      actorPersonId: row.actor_person_id,
+      orgId: row.org_id,
+      buildingId: row.building_id,
+      unitId: row.unit_id,
+      entityType: 'qr_pass',
+      entityId: row.pass_id,
+      action: 'used',
+      payload: {},
+    });
+
+    return {
+      kind: 'consumed',
+      requestId,
+      passId: row.pass_id,
+      orgId: row.org_id,
+      buildingId: row.building_id,
+      unitId: row.unit_id,
+      visitId: row.visit_id,
+      actorPersonId: row.actor_person_id,
+      usedAt: asDate(row.used_at),
+      validatedByStaffId: row.used_by_staff_id,
+    };
+  }
+
+  // actor forma parte del contrato ED-116, pero no autoriza: la identidad real
+  // se deriva exclusivamente de current_account() dentro de la tx.
+  async validate(
+    tx: Prisma.TransactionClient,
+    _actor: AuthenticatedUser,
+    presentation: QrPassPresentation,
+    declaredScope: QrPassDeclaredScope,
+    requestId: string,
+  ): Promise<QrPassValidationResult> {
+    return this.present(
+      tx,
+      presentation,
+      declaredScope,
+      requestId,
+      false,
+    );
+  }
+
+  private async present(
+    tx: Prisma.TransactionClient,
+    presentation: QrPassPresentation,
+    declaredScope: QrPassDeclaredScope,
+    requestId: string,
+    lock: boolean,
+  ): Promise<QrPassValidationResult> {
+    if (presentation.kind === 'manual') {
+      if (!/^[0-9]{6}$/.test(presentation.manualCode)) {
+        return { kind: 'rejected', reason: 'malformed', requestId };
+      }
+      return this.inspect(
+        tx,
+        'manual',
+        deriveManualCodeHash(this.qrSecret, presentation.manualCode),
+        declaredScope,
+        requestId,
+        lock,
+      );
+    }
+
+    const match = QR_TOKEN_PATTERN.exec(presentation.qrToken);
+    if (!match) {
+      return { kind: 'rejected', reason: 'malformed', requestId };
+    }
+
+    const [, passId, nonce, signature] = match;
+    if (
+      Buffer.from(nonce, 'base64url').toString('base64url') !== nonce ||
+      Buffer.from(signature, 'base64url').toString('base64url') !== signature
+    ) {
+      return { kind: 'rejected', reason: 'malformed', requestId };
+    }
+
+    const derived = deriveQrPassMaterial(this.qrSecret, passId, nonce);
+    const expected = Buffer.from(derived.qrToken, 'utf8');
+    const received = Buffer.from(presentation.qrToken, 'utf8');
+    if (
+      expected.length !== received.length ||
+      !timingSafeEqual(expected, received)
+    ) {
+      return { kind: 'rejected', reason: 'tampered', requestId };
+    }
+
+    return this.inspect(
+      tx,
+      'qr',
+      derived.tokenHash,
+      declaredScope,
+      requestId,
+      lock,
+    );
+  }
+
+  private async inspect(
+    tx: Prisma.TransactionClient,
+    lookupKind: 'qr' | 'manual',
+    lookupHash: string,
+    declaredScope: QrPassDeclaredScope,
+    requestId: string,
+    lock: boolean,
+  ): Promise<QrPassValidationResult> {
+    const rows = await tx.$queryRaw<InspectionRow[]>`
+      SELECT
+        result, reason, pass_id, org_id, building_id, unit_id, visit_id,
+        actor_person_id, valid_from, valid_to, used_at, used_by_staff_id,
+        status, evaluated_at
+      FROM ediflow_private.inspect_qr_pass(
+        ${lookupKind}::text,
+        ${lookupHash}::text,
+        ${declaredScope.buildingId}::uuid,
+        ${declaredScope.unitId}::uuid,
+        ${lock}
+      )
+    `;
+    const row = rows[0];
+    if (rows.length !== 1 || !row) {
+      throw new Error('Validación QR: la inspección no devolvió un resultado');
+    }
+    if (row.result === 'rejected') {
+      return {
+        kind: 'rejected',
+        reason: row.reason ?? 'not_found',
+        requestId,
+      };
+    }
+    if (
+      !row.pass_id ||
+      !row.org_id ||
+      !row.building_id ||
+      !row.unit_id ||
+      !row.visit_id ||
+      !row.actor_person_id ||
+      !row.valid_from ||
+      !row.valid_to ||
+      !row.status ||
+      !row.evaluated_at
+    ) {
+      throw new Error('Validación QR: fila encontrada incompleta');
+    }
+
+    if (row.building_id !== declaredScope.buildingId) {
+      return {
+        kind: 'rejected',
+        reason: 'building_mismatch',
+        requestId,
+      };
+    }
+    if (row.unit_id !== declaredScope.unitId) {
+      return { kind: 'rejected', reason: 'unit_mismatch', requestId };
+    }
+    if (row.status === 'usado' || row.used_at) {
+      if (!row.used_at) {
+        throw new Error('Validación QR: pase usado sin used_at');
+      }
+      return {
+        kind: 'rejected',
+        reason: 'used',
+        requestId,
+        usedAt: asDate(row.used_at),
+        ...(row.used_by_staff_id
+          ? { validatedByStaffId: row.used_by_staff_id }
+          : {}),
+      };
+    }
+    if (row.status === 'revocado') {
+      return { kind: 'rejected', reason: 'revoked', requestId };
+    }
+    if (
+      row.status === 'vencido' ||
+      epoch(row.valid_to) <= epoch(row.evaluated_at)
+    ) {
+      return { kind: 'rejected', reason: 'expired', requestId };
+    }
+    if (epoch(row.valid_from) > epoch(row.evaluated_at)) {
+      return { kind: 'rejected', reason: 'not_yet_valid', requestId };
+    }
+
+    return {
+      kind: 'valid',
+      requestId,
+      passId: row.pass_id,
+      orgId: row.org_id,
+      buildingId: row.building_id,
+      unitId: row.unit_id,
+      visitId: row.visit_id,
+      actorPersonId: row.actor_person_id,
+    };
   }
 
   async reconsultar(
