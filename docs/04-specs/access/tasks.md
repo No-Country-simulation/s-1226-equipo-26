@@ -1,12 +1,12 @@
 ---
 estado: pendiente
-version: 0.8
+version: 0.9
 fecha: 2026-12-22
 ---
 
 # TASKS — ED-115 · accesos · pase QR firmado
 
-> **Qué es:** el desglose ejecutable de `plan.md` (v0.9, aprobado el 2026-12-22). La v0.3 quedó aprobada el 2026-12-21; las v0.4/v0.5/v0.6 solo precisan los contratos de T-11/T-12/T-13 con decisiones explícitas de Kevin del 2026-12-22; la v0.7 registra el cierre y la evidencia de T-14/T-15; la v0.8 registra el cierre de T-20/T-33 (Fase 4) sin ampliar alcance. Se versiona en el PR de implementación, aparte del PR #43 (spec + plan): permite a otra persona retomar la feature sin preguntar por dónde iba.
+> **Qué es:** el desglose ejecutable de `plan.md` (v0.9, aprobado el 2026-12-22). La v0.3 quedó aprobada el 2026-12-21; las v0.4/v0.5/v0.6 solo precisan los contratos de T-11/T-12/T-13 con decisiones explícitas de Kevin del 2026-12-22; la v0.7 registra el cierre y la evidencia de T-14/T-15; la v0.8 el de T-20/T-33 (Fase 4) y la v0.9 el de T-32 (Fase 5), sin ampliar alcance. Se versiona en el PR de implementación, aparte del PR #43 (spec + plan): permite a otra persona retomar la feature sin preguntar por dónde iba.
 > **Orden:** las tareas se ejecutan de arriba abajo; una fase no empieza hasta que la anterior está cerrada. Una tarea a la vez.
 > **Regla:** una tarea que no se puede verificar sola está mal cortada. Una tarea sin historia detrás es trabajo inventado.
 > **Test primero:** si la tarea cambia comportamiento, primero el test rojo por la razón correcta, después el diff mínimo que lo pone verde (P-04 · ATDD/TDD).
@@ -19,7 +19,7 @@ fecha: 2026-12-22
 | Spec de referencia | `docs/04-specs/access/spec.md` · vigente en la rama (hash se completa al pushear) |
 | Plan de referencia | `docs/04-specs/access/plan.md` · v0.9 · aprobado el 2026-12-22 (hash se completa al pushear) |
 | Decisiones | frentes de issue #25 por vencimiento de plazo + decisiones de trabajo del área (detalle en spec §7 y plan §9) |
-| Estado | Fase 1 implementada y aplicada en la base local principal; Fase 2 implementada, migrada y verificada en la base local principal (T-10 a T-15); Fase 3 con T-30 y T-31 implementadas y verificadas en base desechable; Fase 4 con T-20 y T-33 implementadas y verificadas en base desechable (C-4 cerrado) |
+| Estado | Fase 1 implementada y aplicada en la base local principal; Fase 2 implementada, migrada y verificada en la base local principal (T-10 a T-15); Fase 3 con T-30 y T-31 implementadas y verificadas en base desechable; Fases 4 y 5 con T-20, T-33 y T-32 implementadas y verificadas en base desechable (C-4 y C-5 cerrados) |
 | Estrategia | una fase por historia (spec §5), con fundaciones primero |
 | Fuera de esta entrega | check-in/out y endpoint público de consumo (ED-116), panel y precache (ED-110/ED-117), emisión adicional, revocación individual, rate limit (ED-406), rotación de `QR_SECRET` |
 
@@ -68,7 +68,7 @@ fecha: 2026-12-22
 
 | ID | Tarea | Requisito | Qué cambia | Cómo se comprueba | Depende de | Estado |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `T-32` | Rechazos auditables vs irreconocibles | R-ACC-09 | `qr-passes.service.ts` + `audit.service.ts`: identificables (vencido, **aún no vigente**, usado, revocado, otro edificio/unidad) → evento `qr_pass: rejected` con el emisor operativo (turno en el edificio declarado; columnas `org_id`/`building_id`/`unit_id` = las reales del pase; motivo y ámbito declarado en payload). Cubre `validate` y `consume`, incluido el perdedor de una carrera. Irreconocibles (manipulado, código inexistente, otra org) → solo log técnico con el `requestId` recibido del llamador y categoría, nunca token/código/nonce/hashes/PII | integración: rechazo entre edificios persiste el evento con turno en el edificio declarado (`TC-QR-04`); rechazo antes de ventana persiste el suyo (`TC-QR-06`); el perdedor de dos consumos simultáneos deja su rechazo auditado y el llamador confirma la tx al mapear `409` fuera de `RlsContextService.run`; pase de otra org no genera evento ni fuga; escaneo de logs limitado a `requestId` + categoría y sin secretos (RNF-25) | T-03, T-30, T-31 | pendiente |
+| `T-32` | Rechazos auditables vs irreconocibles | R-ACC-09 | `qr-passes.service.ts` + `audit.service.ts`: identificables (vencido, **aún no vigente**, usado, revocado, otro edificio/unidad) → evento `qr_pass: rejected` con el emisor operativo (turno en el edificio declarado; columnas `org_id`/`building_id`/`unit_id` = las reales del pase; motivo y ámbito declarado en payload). Cubre `validate` y `consume`, incluido el perdedor de una carrera. Irreconocibles (manipulado, código inexistente, otra org) → solo log técnico con el `requestId` recibido del llamador y categoría, nunca token/código/nonce/hashes/PII | integración: rechazo entre edificios persiste el evento con turno en el edificio declarado (`TC-QR-04`); rechazo antes de ventana persiste el suyo (`TC-QR-06`); el perdedor de dos consumos simultáneos deja su rechazo auditado y el llamador confirma la tx al mapear `409` fuera de `RlsContextService.run`; pase de otra org no genera evento ni fuga; escaneo de logs limitado a `requestId` + categoría y sin secretos (RNF-25) | T-03, T-30, T-31 | implementada (`rejectIdentified`/`rejectIrreconocible` en `qr-passes.service.ts`; `audit.service.ts` no requirió cambios porque el emisor operativo ya admitía `rejected` con ámbito declarado; `test/qr-pass-rejection-audit.e2e-spec.ts`) |
 
 ### Fase 6 · Cierre
 

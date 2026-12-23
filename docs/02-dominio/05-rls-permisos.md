@@ -326,6 +326,16 @@ Migraciones `backend/prisma/migrations/20261222030000_qr_pass_validation/` y
   `consume` usa `p_lock = true`: toma `lock_qr_visit`, relee la fila en una
   sentencia nueva y revalida el turno después de esperar. Así ve el commit del
   ganador antes de clasificar el rechazo.
+- **Rechazos (T-32):** los motivos que identifican un pase (`building_mismatch`,
+  `unit_mismatch`, `expired`, `not_yet_valid`, `used`, `revoked`) emiten
+  `qr_pass: rejected` por el emisor operativo en la misma tx, con las columnas
+  `org_id`/`building_id`/`unit_id` reales del pase y el ámbito declarado
+  recibido como parámetros —nunca leído del payload—, más `{ reason }` en el
+  payload. Cubre `validate` y `consume`, incluido el perdedor de una carrera.
+  `malformed`, `tampered`, `not_found` y `no_active_shift` no acreditan un pase
+  identificado: no generan evento de dominio y dejan solo un registro técnico
+  con el `requestId` del llamador y la categoría, sin token, código, nonce,
+  hashes ni PII (RNF-25).
 
 ### 7.8 Consumo controlado de pases QR (T-31 · ED-115)
 

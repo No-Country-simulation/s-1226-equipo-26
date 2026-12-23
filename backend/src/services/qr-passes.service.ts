@@ -10,6 +10,7 @@ import {
   ConflictException,
   Inject,
   Injectable,
+  Logger,
 } from '@nestjs/common';
 
 import type {
@@ -21,6 +22,8 @@ import type {
   QrPassConsumeResult,
   QrPassDeclaredScope,
   QrPassPresentation,
+  QrPassRejection,
+  QrPassRejectionReason,
   QrPassValidationResult,
 } from '../models/qr-pass.dto.js';
 import {
@@ -205,6 +208,8 @@ type EmissionContext = {
 
 @Injectable()
 export class QrPassService {
+  private readonly logger = new Logger(QrPassService.name);
+
   constructor(
     private readonly audit: AuditService,
     @Inject(QR_PASS_ENTROPY)
@@ -388,7 +393,7 @@ export class QrPassService {
   ): Promise<QrPassValidationResult> {
     if (presentation.kind === 'manual') {
       if (!/^[0-9]{6}$/.test(presentation.manualCode)) {
-        return { kind: 'rejected', reason: 'malformed', requestId };
+        return this.rejectIrreconocible('malformed', requestId);
       }
       return this.inspect(
         tx,
@@ -402,7 +407,7 @@ export class QrPassService {
 
     const match = QR_TOKEN_PATTERN.exec(presentation.qrToken);
     if (!match) {
-      return { kind: 'rejected', reason: 'malformed', requestId };
+      return this.rejectIrreconocible('malformed', requestId);
     }
 
     const [, passId, nonce, signature] = match;
@@ -410,7 +415,7 @@ export class QrPassService {
       Buffer.from(nonce, 'base64url').toString('base64url') !== nonce ||
       Buffer.from(signature, 'base64url').toString('base64url') !== signature
     ) {
-      return { kind: 'rejected', reason: 'malformed', requestId };
+      return this.rejectIrreconocible('malformed', requestId);
     }
 
     const derived = deriveQrPassMaterial(this.qrSecret, passId, nonce);
@@ -420,7 +425,7 @@ export class QrPassService {
       expected.length !== received.length ||
       !timingSafeEqual(expected, received)
     ) {
-      return { kind: 'rejected', reason: 'tampered', requestId };
+      return this.rejectIrreconocible('tampered', requestId);
     }
 
     return this.inspect(
@@ -459,11 +464,12 @@ export class QrPassService {
       throw new Error('Validación QR: la inspección no devolvió un resultado');
     }
     if (row.result === 'rejected') {
-      return {
-        kind: 'rejected',
-        reason: row.reason ?? 'not_found',
+      // Sin pase identificado no hay hecho de dominio: solo traza técnica con
+      // el requestId del llamador y la categoría (RNF-25).
+      return this.rejectIrreconocible(
+        row.reason ?? 'not_found',
         requestId,
-      };
+      );
     }
     if (
       !row.pass_id ||
@@ -481,40 +487,70 @@ export class QrPassService {
     }
 
     if (row.building_id !== declaredScope.buildingId) {
-      return {
-        kind: 'rejected',
-        reason: 'building_mismatch',
+      return this.rejectIdentified(
+        tx,
+        row,
+        'building_mismatch',
+        declaredScope,
         requestId,
-      };
+      );
     }
     if (row.unit_id !== declaredScope.unitId) {
-      return { kind: 'rejected', reason: 'unit_mismatch', requestId };
+      return this.rejectIdentified(
+        tx,
+        row,
+        'unit_mismatch',
+        declaredScope,
+        requestId,
+      );
     }
     if (row.status === 'usado' || row.used_at) {
       if (!row.used_at) {
         throw new Error('Validación QR: pase usado sin used_at');
       }
-      return {
-        kind: 'rejected',
-        reason: 'used',
+      return this.rejectIdentified(
+        tx,
+        row,
+        'used',
+        declaredScope,
         requestId,
-        usedAt: asDate(row.used_at),
-        ...(row.used_by_staff_id
-          ? { validatedByStaffId: row.used_by_staff_id }
-          : {}),
-      };
+        {
+          usedAt: asDate(row.used_at),
+          ...(row.used_by_staff_id
+            ? { validatedByStaffId: row.used_by_staff_id }
+            : {}),
+        },
+      );
     }
     if (row.status === 'revocado') {
-      return { kind: 'rejected', reason: 'revoked', requestId };
+      return this.rejectIdentified(
+        tx,
+        row,
+        'revoked',
+        declaredScope,
+        requestId,
+      );
     }
     if (
       row.status === 'vencido' ||
       epoch(row.valid_to) <= epoch(row.evaluated_at)
     ) {
-      return { kind: 'rejected', reason: 'expired', requestId };
+      return this.rejectIdentified(
+        tx,
+        row,
+        'expired',
+        declaredScope,
+        requestId,
+      );
     }
     if (epoch(row.valid_from) > epoch(row.evaluated_at)) {
-      return { kind: 'rejected', reason: 'not_yet_valid', requestId };
+      return this.rejectIdentified(
+        tx,
+        row,
+        'not_yet_valid',
+        declaredScope,
+        requestId,
+      );
     }
 
     return {
@@ -593,6 +629,44 @@ export class QrPassService {
         manualCode: derived.manualCode,
       },
     };
+  }
+
+  // Rechazo que identifica el pase: evento de dominio en la misma tx, con el
+  // ámbito real del pase y el declarado por portería (R-ACC-09, RN-18).
+  private async rejectIdentified(
+    tx: Prisma.TransactionClient,
+    row: InspectionRow,
+    reason: QrPassRejectionReason,
+    declaredScope: QrPassDeclaredScope,
+    requestId: string,
+    extra: Pick<QrPassRejection, 'usedAt' | 'validatedByStaffId'> = {},
+  ): Promise<QrPassRejection> {
+    await this.audit.emit(tx, {
+      actorKind: ActorKind.USER,
+      actorPersonId: row.actor_person_id as string,
+      orgId: row.org_id as string,
+      buildingId: row.building_id as string,
+      unitId: row.unit_id as string,
+      entityType: 'qr_pass',
+      entityId: row.pass_id as string,
+      action: 'rejected',
+      payload: { reason },
+      declaredBuildingId: declaredScope.buildingId,
+      declaredUnitId: declaredScope.unitId,
+    });
+    return { kind: 'rejected', reason, requestId, ...extra };
+  }
+
+  // Lo irreconocible no genera evento de dominio ni revela datos del pase:
+  // solo requestId y categoría en el registro técnico (RNF-25).
+  private rejectIrreconocible(
+    reason: QrPassRejectionReason,
+    requestId: string,
+  ): QrPassRejection {
+    this.logger.warn(
+      `qr_pass rechazo irreconocible requestId=${requestId} categoria=${reason}`,
+    );
+    return { kind: 'rejected', reason, requestId };
   }
 
   private async deriveContext(

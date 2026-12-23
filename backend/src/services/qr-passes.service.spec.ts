@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 
-import { ConflictException } from '@nestjs/common';
-import { describe, expect, it } from 'vitest';
+import { ConflictException, Logger } from '@nestjs/common';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { Prisma } from '../generated/prisma/client.js';
 import type { AuthenticatedUser } from '../models/auth-user.model.js';
@@ -122,9 +122,18 @@ describe('T-30/T-31 · QrPassService · presentación, validación y consumo', (
     };
   }
 
+  // El primer $queryRaw es la inspección; los siguientes, el recibo del
+  // emisor operativo que T-32 agrega al rechazo identificable.
   function txReturning(row: unknown): Prisma.TransactionClient {
+    let inspected = false;
     return {
-      $queryRaw: async () => [row],
+      $queryRaw: async () => {
+        if (!inspected) {
+          inspected = true;
+          return [row];
+        }
+        return [{ id: '10000000-0000-4000-8000-0000000000aa' }];
+      },
     } as unknown as Prisma.TransactionClient;
   }
 
@@ -525,13 +534,16 @@ describe('T-30/T-31 · QrPassService · presentación, validación y consumo', (
         call += 1;
         if (call === 1) return [foundRow()];
         if (call === 2) return [];
-        return [
-          foundRow({
-            status: 'usado',
-            used_at: usedAt,
-            used_by_staff_id: staffId,
-          }),
-        ];
+        if (call === 3) {
+          return [
+            foundRow({
+              status: 'usado',
+              used_at: usedAt,
+              used_by_staff_id: staffId,
+            }),
+          ];
+        }
+        return [{ id: '10000000-0000-4000-8000-0000000000aa' }];
       },
     } as unknown as Prisma.TransactionClient;
 
@@ -550,5 +562,124 @@ describe('T-30/T-31 · QrPassService · presentación, validación y consumo', (
       usedAt,
       validatedByStaffId: staffId,
     });
+  });
+
+  // T-32: la clasificación entre identificable e irreconocible es la rama
+  // que decide bitácora de dominio contra registro técnico.
+  it('T-32 · todo motivo identificable emite una vez con el ámbito real y el declarado', async () => {
+    const cases = [
+      { overrides: { status: 'vencido' }, reason: 'expired' },
+      {
+        overrides: { valid_from: new Date('2026-12-22T12:30:00.000Z') },
+        reason: 'not_yet_valid',
+      },
+      {
+        overrides: {
+          status: 'usado',
+          used_at: new Date('2026-12-22T11:30:00.000Z'),
+          used_by_staff_id: '10000000-0000-4000-8000-000000000009',
+        },
+        reason: 'used',
+      },
+      { overrides: { status: 'revocado' }, reason: 'revoked' },
+      {
+        overrides: { building_id: '10000000-0000-4000-8000-0000000000bb' },
+        reason: 'building_mismatch',
+      },
+      {
+        overrides: { unit_id: '10000000-0000-4000-8000-0000000000cc' },
+        reason: 'unit_mismatch',
+      },
+    ];
+
+    for (const { overrides, reason } of cases) {
+      const emit = vi.fn(async (_tx: unknown, _input: unknown) => ({
+        id: 'evento',
+      }));
+      const service = new QrPassService(
+        { emit } as unknown as AuditService,
+        new NodeQrPassEntropy(),
+        secret,
+      );
+
+      const result = await service.validate(
+        txReturning(foundRow(overrides)),
+        actor,
+        { kind: 'qr', qrToken: validToken },
+        scope,
+        `req-unit-audit-${reason}`,
+      );
+
+      expect(result).toMatchObject({ kind: 'rejected', reason });
+      expect(emit).toHaveBeenCalledTimes(1);
+      expect(emit.mock.calls[0]?.[1]).toMatchObject({
+        actorPersonId: actor.personId,
+        entityType: 'qr_pass',
+        entityId: '10000000-0000-4000-8000-000000000007',
+        action: 'rejected',
+        orgId: actor.orgId,
+        buildingId: overrides.building_id ?? scope.buildingId,
+        unitId: overrides.unit_id ?? scope.unitId,
+        declaredBuildingId: scope.buildingId,
+        declaredUnitId: scope.unitId,
+        payload: { reason },
+      });
+    }
+  });
+
+  it('T-32 · el irreconocible no emite evento y solo registra requestId y categoría', async () => {
+    const emit = vi.fn(async (_tx: unknown, _input: unknown) => ({
+      id: 'evento',
+    }));
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const service = new QrPassService(
+      { emit } as unknown as AuditService,
+      new NodeQrPassEntropy(),
+      secret,
+    );
+
+    try {
+      const fromSql = await service.validate(
+        txReturning({ result: 'rejected', reason: 'not_found' }),
+        actor,
+        { kind: 'qr', qrToken: validToken },
+        scope,
+        'req-unit-audit-not-found',
+      );
+      const fromSqlShift = await service.validate(
+        txReturning({ result: 'rejected', reason: 'no_active_shift' }),
+        actor,
+        { kind: 'qr', qrToken: validToken },
+        scope,
+        'req-unit-audit-no-shift',
+      );
+      const malformed = await service.validate(
+        {} as Prisma.TransactionClient,
+        actor,
+        { kind: 'manual', manualCode: '12ab' },
+        scope,
+        'req-unit-audit-malformed',
+      );
+
+      expect(fromSql).toMatchObject({ reason: 'not_found' });
+      expect(fromSqlShift).toMatchObject({ reason: 'no_active_shift' });
+      expect(malformed).toMatchObject({ reason: 'malformed' });
+      expect(emit).not.toHaveBeenCalled();
+
+      const logged = warn.mock.calls
+        .map((args: unknown[]) => args.map(String).join(' '))
+        .join('\n');
+      expect(logged).toContain('req-unit-audit-not-found');
+      expect(logged).toContain('not_found');
+      expect(logged).toContain('req-unit-audit-no-shift');
+      expect(logged).toContain('no_active_shift');
+      expect(logged).toContain('req-unit-audit-malformed');
+      expect(logged).toContain('malformed');
+      expect(logged).not.toContain(validToken);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
