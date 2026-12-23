@@ -15,16 +15,24 @@ import {
 } from './controllers/auth.controller.js';
 
 import {
+  VisitsController,
+} from './controllers/visits.controller.js';
+
+import {
+  SpacesController,
+} from './controllers/spaces.controller.js';
+
+import {
+  ReservationsController,
+} from './controllers/reservations.controller.js';
+
+import {
   HealthService,
 } from './services/health.service.js';
 
 import {
   PrismaService,
 } from './services/prisma.service.js';
-
-import {
-  AuditService,
-} from './services/audit.service.js';
 
 import {
   AuthService,
@@ -51,12 +59,12 @@ import {
 } from './services/rls-identity.service.js';
 
 import {
-  SpacesController,
-} from './controllers/spaces.controller.js';
+  VisitsService,
+} from './services/visits.service.js';
 
 import {
-  ReservationsController,
-} from './controllers/reservations.controller.js';
+  qrPassProviders,
+} from './services/qr-passes.provider.js';
 
 import {
   ReservationsService,
@@ -66,6 +74,7 @@ import {
   controllers: [
     HealthController,
     AuthController,
+    VisitsController,
     SpacesController,
     ReservationsController,
   ],
@@ -74,11 +83,12 @@ import {
     PrismaService,
     supabaseProvider,
     HealthService,
-    AuditService,
+    ...qrPassProviders,
     AuthService,
     SessionService,
     RlsContextService,
     RlsIdentityService,
+    VisitsService,
     ReservationsService,
 
     {
