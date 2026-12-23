@@ -50,10 +50,24 @@ import {
   RlsIdentityService,
 } from './services/rls-identity.service.js';
 
+import {
+  SpacesController,
+} from './controllers/spaces.controller.js';
+
+import {
+  ReservationsController,
+} from './controllers/reservations.controller.js';
+
+import {
+  ReservationsService,
+} from './services/reservations.service.js';
+
 @Module({
   controllers: [
     HealthController,
     AuthController,
+    SpacesController,
+    ReservationsController,
   ],
 
   providers: [
@@ -65,6 +79,7 @@ import {
     SessionService,
     RlsContextService,
     RlsIdentityService,
+    ReservationsService,
 
     {
       provide: APP_GUARD,
