@@ -67,6 +67,8 @@ jobs:
       SUPABASE_JWT_ISSUER: http://127.0.0.1:54321/auth/v1
       # Las pruebas no llaman a Supabase Auth, pero la API exige que exista.
       SUPABASE_SERVICE_ROLE_KEY: ci-placeholder
+      # Firma de los pases QR (ED-115): exige al menos 32 caracteres.
+      QR_SECRET: ci-only-qr-secret-not-for-real-use-0000
       SEED_AUTH_ADMIN_A: c1000000-0000-4000-8000-000000000001
       SEED_AUTH_ADMIN_C: c1000000-0000-4000-8000-000000000002
       SEED_AUTH_PORTER_ANDES: c1000000-0000-4000-8000-000000000003
