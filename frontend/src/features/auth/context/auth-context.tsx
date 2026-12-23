@@ -202,7 +202,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     apiClient
-      .post<AuthSessionResponse>('/auth/session')
+      .post<AuthSessionResponse>('/auth/session', undefined, {
+        accessToken: session.access_token,
+      })
       .then((data) => {
         if (active) {
           setBackendSession(data);
@@ -244,7 +246,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         let currentBackend: AuthSessionResponse | null = null;
         if (data.session) {
           try {
-            currentBackend = await apiClient.post<AuthSessionResponse>('/auth/session');
+            currentBackend = await apiClient.post<AuthSessionResponse>('/auth/session', undefined, {
+              accessToken: data.session.access_token,
+            });
             setBackendSession(currentBackend);
           } catch {
             // Fallback a claims de token
