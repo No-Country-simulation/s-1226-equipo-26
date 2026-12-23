@@ -886,9 +886,10 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
         .sort();
 
     // T-11 revocó los 11 column-grants transitorios de ED-113; la emisión
-    // solo ocurre mediante issue_qr_pass. Se conservan UPDATE y visits.
+    // solo ocurre mediante issue_qr_pass. T-20 revocó el UPDATE(status): la
+    // revocación solo ocurre por la cascada controlada al cancelar la visita.
     expect(columns('qr_passes', 'INSERT')).toEqual([]);
-    expect(columns('qr_passes', 'UPDATE')).toEqual(['status']);
+    expect(columns('qr_passes', 'UPDATE')).toEqual([]);
     expect(columns('visits', 'INSERT')).toEqual(
       [
         'id',
@@ -1650,12 +1651,10 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
     );
 
     const passEmitido = randomUUID();
-    const passUsado = randomUUID();
     const passRevocado = randomUUID();
     const passOtroScope = randomUUID();
     await withIssueGuardSuspended(async () => {
       await seedPass(passEmitido, visitId, 'emitido');
-      await seedPass(passUsado, visitId, 'usado', new Date());
       await seedPass(passRevocado, visitId, 'revocado');
       await seedPass(passOtroScope, otherVisitId, 'emitido');
     });
@@ -1672,7 +1671,6 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
       status: 'revocado',
       used: false,
     });
-    expect(await passRow(passUsado)).toEqual({ status: 'usado', used: true });
     expect(await passRow(passRevocado)).toEqual({
       status: 'revocado',
       used: false,
@@ -1684,12 +1682,41 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
     });
   });
 
+  // T-20: el pase ya consumido no se revierte cancelando su visita.
+  it('la app no puede cancelar una visita con un pase usado', async () => {
+    const visitId = randomUUID();
+    await seedVisit(
+      visitId,
+      ids.org,
+      ids.building,
+      ids.unit,
+      ids.residentPerson,
+    );
+    const passUsado = randomUUID();
+    await withIssueGuardSuspended(async () => {
+      await seedPass(passUsado, visitId, 'usado', new Date());
+    });
+
+    await expect(
+      asApp(residentClaims, (client) =>
+        client.query('UPDATE public.visits SET status = $1 WHERE id = $2', [
+          'cancelada',
+          visitId,
+        ]),
+      ),
+    ).rejects.toThrow('No se puede cancelar una visita con pases usados');
+
+    expect(await visitStatus(visitId)).toBe('programada');
+    expect(await passRow(passUsado)).toEqual({ status: 'usado', used: true });
+  });
+
   // Este GRANT UPDATE(status) existe porque la función controlada YA existente
   // (la cascada revoke_cancelled_visit_passes, SECURITY DEFINER owned by el
   // writer) lo necesita para ejecutarse; el test verifica que ese Grant y su
   // política funcionan bajo FORCE RLS. Es independiente del INSERT de emisión
-  // agregado por T-11 y no lo amplía.
-  it('el UPDATE(status) que la cascada controlada necesita funciona bajo RLS y no toca un usado', async () => {
+  // agregado por T-11 y no lo amplía. T-20 exige que la visita ya esté
+  // cancelada: nunca hay revocación individual por el camino del writer.
+  it('el writer no revoca un pase si su visita sigue programada', async () => {
     const visitId = randomUUID();
     await seedVisit(
       visitId,
@@ -1705,18 +1732,20 @@ describe('T-05 · rol QR writer, guards default deny y advisory lock', () => {
       await seedPass(passUsado, visitId, 'usado', new Date());
     });
 
-    await asWriter(residentClaims, (client) =>
-      client.query(
-        'UPDATE public.qr_passes SET status = $1 WHERE id = ANY($2::uuid[])',
-        ['revocado', [passEmitido, passUsado]],
+    await expect(
+      asWriter(residentClaims, (client) =>
+        client.query(
+          'UPDATE public.qr_passes SET status = $1 WHERE id = ANY($2::uuid[])',
+          ['revocado', [passEmitido, passUsado]],
+        ),
       ),
-    );
+    ).rejects.toThrow(/row-level security/i);
 
     expect(await passRow(passEmitido)).toEqual({
-      status: 'revocado',
+      status: 'emitido',
       used: false,
     });
-    // La política USING solo admite emitido: el usado queda intacto.
+    // La política USING solo admite emitido: el usado ni siquiera se alcanza.
     expect(await passRow(passUsado)).toEqual({ status: 'usado', used: true });
   });
 

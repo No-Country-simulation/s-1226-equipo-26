@@ -170,6 +170,7 @@ parámetros arbitrarios):
 | T-14 (reconsulta) · **aplicada** | `GRANT SELECT (nonce)` | devolver `vigente` con nonce solo dentro del backend (plan §5.2.4) |
 | T-30 (validación) · **aplicada en base desechable** | `GRANT SELECT (token_hash, manual_code_hash)` + función controlada `inspect_qr_pass` | lookup de la fila real por hash, turno y ámbito declarado; no devuelve hashes (plan §5.2.2-3) |
 | T-31 (consumo) · **aplicada en base desechable** | Columna `used_by_staff_id` y su FK compuesta; `GRANT SELECT` de esa columna y de las columnas necesarias de `staff` + política `qr_writer_staff_select`; `GRANT UPDATE (used_at, used_by_staff_id)`; extensión de `qr_writer_qr_passes_update`; `GRANT EXECUTE` en `can_access_building(uuid,uuid,text)`; funciones controladas `inspect_qr_pass` de 5 argumentos y `consume_qr_pass` | Persistir el validador y ejecutar el `UPDATE` condicional bajo lock, con identidad, staff y turno derivados de `current_account()` |
+| T-20 (cancelación) · **verificada en base desechable** | **Revoca** a `ediflow_app` el `UPDATE(status)` transitorio de `qr_passes` y elimina `app_qr_passes_update`; endurece `qr_writer_qr_passes_update` para exigir la visita ya `cancelada`; amplía `enforce_visit_app_update` para rechazar cancelar una visita con pases usados | la revocación solo ocurre por la cascada controlada al cancelar la visita (RN-31), y un pase ya consumido no se revierte (R-ACC-08) |
 
 Notas: `can_access_unit` envuelve `can_access_building` y los helpers de día
 (`local_today`/`local_day_range`) internamente como SECURITY DEFINER de
@@ -186,7 +187,7 @@ productivos anteriores.
 | --- | --- | --- | --- | --- | --- |
 | `ediflow_private.lock_qr_visit(p_org_id uuid, p_visit_id uuid)` | función helper | `SECURITY INVOKER`, `VOLATILE`, `search_path = pg_catalog, pg_temp` | usuario de migración | `EXECUTE` solo para `ediflow_app` y el writer; revocado a PUBLIC/anon/authenticated/service_role | valida args no nulos (22023), `current_account()` con org = `p_org_id` (42501) y padre existente y visible bajo el RLS del invocador (42501, mismo mensaje para inexistente e invisible) **antes** de `pg_advisory_xact_lock(hashtextextended(org_id \|\| ':' \|\| visit_id, 0))` |
 | `lock_visit_for_qr_issue` | trigger `BEFORE INSERT` en qr_passes (`qr_passes_issue_guard`) | `SECURITY INVOKER`, search_path fijo | usuario de migración | solo `ediflow_app` y `ediflow_qr_pass_writer`; cualquier otro rol —incluido postgres/seed— se rechaza con `42501` | toma el advisory lock, valida padre `programada` y ventana del pase dentro de la del padre |
-| `enforce_visit_app_update` | trigger `BEFORE UPDATE` en visits (`visits_app_update_guard`) | `SECURITY INVOKER`, search_path fijo | usuario de migración | solo `ediflow_app`; writer y roles no declarados se rechazan con `42501` aunque tuvieran grant | toma el advisory lock en toda escritura allowlistada; conserva transiciones `programada → programada/cancelada`, prohíbe editar datos al cancelar y editar visitas con pases |
+| `enforce_visit_app_update` | trigger `BEFORE UPDATE` en visits (`visits_app_update_guard`) | `SECURITY INVOKER`, search_path fijo | usuario de migración | solo `ediflow_app`; writer y roles no declarados se rechazan con `42501` aunque tuvieran grant | toma el advisory lock en toda escritura allowlistada; conserva transiciones `programada → programada/cancelada`, prohíbe editar datos al cancelar y editar visitas con pases, y rechaza cancelar una visita con pases `usado` (T-20) |
 | `revoke_cancelled_visit_passes` | trigger `AFTER UPDATE OF status` en visits (`visits_revoke_passes_on_cancel`) | `SECURITY DEFINER`, search_path fijo | **`ediflow_qr_pass_writer`** | no depende de `current_user`: lo disparó el guard BEFORE, que ya rechazó roles no declarados | revoca solo `status='emitido'` en el scope exacto (org/edificio/unidad/visita) |
 
 ### 7.4 Advisory lock compartido
@@ -238,9 +239,18 @@ productivos anteriores.
    controlada, los 10 permisos INSERT y la política mínima del writer (§7.6). Revoca a
    `ediflow_app` `INSERT` sobre `public.qr_passes` **tanto a nivel tabla como
    por las 11 columnas transitorias** y elimina `app_qr_passes_insert`.
-   Conserva `UPDATE(status)`, los grants de `visits` y los demás permisos
-   previstos para T-12/T-20/T-31.
-5. Default deny sin excepción para postgres/seed: los fixtures que lo
+   Conservaba `UPDATE(status)` hasta T-20; conserva los grants de `visits` y los
+   demás permisos previstos para T-12/T-31.
+5. **T-20 (migración creada, verificada en base desechable):**
+   `20261222050000_visit_cancel_cascade` revoca a `ediflow_app` el
+   `UPDATE(status)` de `qr_passes` y elimina `app_qr_passes_update`. Desde
+   entonces la única vía de revocación es la cascada
+   `revoke_cancelled_visit_passes`, que solo revoca `emitido` y solo cuando la
+   visita ya quedó `cancelada` (RN-31); la política `qr_writer_qr_passes_update`
+   exige esa misma condición, así que tampoco el writer revoca con la visita
+   `programada`. La app conserva `INSERT`/`UPDATE` de columnas sobre `visits`,
+   incluido `status`, que es su único camino de cancelación.
+6. Default deny sin excepción para postgres/seed: los fixtures que lo
    necesiten usan setup privilegiada **solo en setup de test**, sin bypass en
    el SQL de producción ni aserciones debilitadas. Patrones usados en
    `backend/test/`: (a) deshabilitar el trigger durante el seed dentro de la
@@ -250,7 +260,7 @@ productivos anteriores.
    permisos productivos y sus helpers solo hacen ROLLBACK: no agregan GRANT ni
    políticas permisivas. Los roles de fixture se crean a nivel cluster y se
    eliminan en `afterAll`; las bases desechables se droppean con `FORCE`.
-6. Idempotencia: el `DO` del rol es re-ejecutable entre bases (los roles son
+7. Idempotencia: el `DO` del rol es re-ejecutable entre bases (los roles son
    globales al cluster; el chequeo de membresías excluye al `CURRENT_USER` de
    migración y falla cerrado ante membresías de otros usuarios). La re-aplicación
    de una migración **en la misma base** no está soportada, igual que en las

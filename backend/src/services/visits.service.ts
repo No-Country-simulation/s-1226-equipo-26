@@ -34,6 +34,12 @@ export type CreateVisitsResult =
   | { kind: 'created'; items: VisitCreatedItem[] }
   | { kind: 'forbidden' };
 
+export type CancelVisitResult =
+  | { kind: 'cancelled'; visit: VisitResponse }
+  | { kind: 'forbidden' }
+  | { kind: 'not_visible' }
+  | { kind: 'conflict'; reason: 'terminal' | 'used_pass' };
+
 type AccountRow = {
   person_id: string;
   org_id: string;
@@ -77,6 +83,12 @@ type VisitScope = {
   orgId: string;
   buildingId: string;
   unitId: string;
+};
+
+type CancelScopeRow = VisitRow & {
+  actor_person_id: string;
+  is_admin: boolean;
+  is_creator: boolean;
 };
 
 function mapVisitRow(row: VisitRow): VisitResponse {
@@ -300,6 +312,139 @@ export class VisitsService {
         roles: user.roles,
       },
       (tx) => this.qrPasses.reconsultar(tx, visitId, passId),
+    );
+  }
+
+  // Cancelar es el único camino de revocación (RN-31): el UPDATE dispara la
+  // cascada controlada y aquí se emiten los eventos de lo que quedó revocado.
+  async cancel(
+    user: AuthenticatedUser,
+    visitId: string,
+  ): Promise<CancelVisitResult> {
+    return this.rls.run<CancelVisitResult>(
+      {
+        authUserId: user.authUserId,
+        orgId: user.orgId,
+        roles: user.roles,
+      },
+      async (tx) => {
+        const scopeRows = await tx.$queryRaw<CancelScopeRow[]>`
+          SELECT
+            v.id, v.org_id, v.building_id, v.unit_id,
+            v.authorized_by_person_id, v.visitor_name, v.reason,
+            v.valid_from, v.valid_to, v.recurrence, v.status,
+            a.person_id AS actor_person_id,
+            ediflow_private.has_org_role(v.org_id, 'admin') AS is_admin,
+            (
+              a.person_id = v.authorized_by_person_id
+              AND ediflow_private.can_access_unit(
+                v.org_id, v.building_id, v.unit_id, 'resident'
+              )
+            ) AS is_creator
+          FROM public.visits v
+          INNER JOIN ediflow_private.current_account() a
+            ON a.org_id = v.org_id
+          WHERE v.id = ${visitId}::uuid
+        `;
+        const scope = scopeRows[0];
+        if (scopeRows.length !== 1 || !scope) {
+          return { kind: 'not_visible' };
+        }
+        if (!scope.is_admin && !scope.is_creator) {
+          return { kind: 'forbidden' };
+        }
+
+        // Mismo orden de bloqueos que el consumo: visita padre primero.
+        // $executeRaw porque la función retorna void, no deserializable.
+        await tx.$executeRaw`
+          SELECT ediflow_private.lock_qr_visit(
+            ${scope.org_id}::uuid,
+            ${visitId}::uuid
+          )
+        `;
+
+        const currentRows = await tx.$queryRaw<
+          { status: string; used: boolean }[]
+        >`
+          SELECT
+            v.status,
+            EXISTS (
+              SELECT 1
+              FROM public.qr_passes q
+              WHERE q.visit_id = v.id
+                AND q.status = 'usado'
+            ) AS used
+          FROM public.visits v
+          WHERE v.id = ${visitId}::uuid
+        `;
+        const current = currentRows[0];
+        if (currentRows.length !== 1 || !current) {
+          return { kind: 'not_visible' };
+        }
+        if (current.status !== 'programada') {
+          return { kind: 'conflict', reason: 'terminal' };
+        }
+        if (current.used) {
+          return { kind: 'conflict', reason: 'used_pass' };
+        }
+
+        const rows = await tx.$queryRaw<VisitRow[]>`
+          UPDATE public.visits
+          SET status = 'cancelada'
+          WHERE id = ${visitId}::uuid
+          RETURNING
+            id, org_id, building_id, unit_id, authorized_by_person_id,
+            visitor_name, reason, valid_from, valid_to, recurrence, status
+        `;
+        const row = rows[0];
+        if (rows.length !== 1 || !row || row.status !== 'cancelada') {
+          throw new Error('Cancelación de visita no devolvió la fila');
+        }
+
+        // La cascada ya revocó los emitidos en esta misma tx: se emite un
+        // evento por cada pase revocado, con su ámbito real.
+        const revoked = await tx.$queryRaw<
+          {
+            id: string;
+            org_id: string;
+            building_id: string;
+            unit_id: string;
+          }[]
+        >`
+          SELECT id, org_id, building_id, unit_id
+          FROM public.qr_passes
+          WHERE visit_id = ${visitId}::uuid
+            AND status = 'revocado'
+          ORDER BY id
+        `;
+
+        await this.audit.emit(tx, {
+          actorKind: ActorKind.USER,
+          actorPersonId: scope.actor_person_id,
+          orgId: row.org_id,
+          buildingId: row.building_id,
+          unitId: row.unit_id,
+          entityType: 'visit',
+          entityId: row.id,
+          action: 'cancelled',
+          payload: {},
+        });
+        for (const pass of revoked) {
+          await this.audit.emit(tx, {
+            actorKind: ActorKind.USER,
+            actorPersonId: scope.actor_person_id,
+            orgId: pass.org_id,
+            buildingId: pass.building_id,
+            unitId: pass.unit_id,
+            entityType: 'qr_pass',
+            entityId: pass.id,
+            action: 'revoked',
+            payload: {},
+          });
+        }
+
+        return { kind: 'cancelled', visit: mapVisitRow(row) };
+      },
     );
   }
 

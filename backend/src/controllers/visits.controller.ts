@@ -4,6 +4,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  HttpCode,
   Inject,
   NotFoundException,
   Param,
@@ -51,6 +52,36 @@ export class VisitsController {
       throw new ForbiddenException();
     }
     return { items: result.items };
+  }
+
+  @Post(':id/cancel')
+  @HttpCode(200)
+  @Roles('resident', 'admin')
+  async cancel(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+  ): Promise<VisitResponse> {
+    const result = await this.visitsService.cancel(
+      user,
+      parseUuidParam(id, 'id'),
+    );
+
+    // El mapeo ocurre después de que la tx terminó: un rechazo tipado igual
+    // confirma los eventos de lo que sí ocurrió.
+    if (result.kind === 'not_visible') {
+      throw new NotFoundException();
+    }
+    if (result.kind === 'forbidden') {
+      throw new ForbiddenException();
+    }
+    if (result.kind === 'conflict') {
+      throw new ConflictException(
+        result.reason === 'used_pass'
+          ? 'La visita tiene un pase usado'
+          : 'La visita ya no admite cancelación',
+      );
+    }
+    return result.visit;
   }
 
   @Get()

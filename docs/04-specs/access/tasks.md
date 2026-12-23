@@ -1,12 +1,12 @@
 ---
 estado: pendiente
-version: 0.7
+version: 0.8
 fecha: 2026-12-22
 ---
 
 # TASKS — ED-115 · accesos · pase QR firmado
 
-> **Qué es:** el desglose ejecutable de `plan.md` (v0.9, aprobado el 2026-12-22). La v0.3 quedó aprobada el 2026-12-21; las v0.4/v0.5/v0.6 solo precisan los contratos de T-11/T-12/T-13 con decisiones explícitas de Kevin del 2026-12-22; la v0.7 registra el cierre y la evidencia de T-14/T-15 sin ampliar alcance. Se versiona en el PR de implementación, aparte del PR #43 (spec + plan): permite a otra persona retomar la feature sin preguntar por dónde iba.
+> **Qué es:** el desglose ejecutable de `plan.md` (v0.9, aprobado el 2026-12-22). La v0.3 quedó aprobada el 2026-12-21; las v0.4/v0.5/v0.6 solo precisan los contratos de T-11/T-12/T-13 con decisiones explícitas de Kevin del 2026-12-22; la v0.7 registra el cierre y la evidencia de T-14/T-15; la v0.8 registra el cierre de T-20/T-33 (Fase 4) sin ampliar alcance. Se versiona en el PR de implementación, aparte del PR #43 (spec + plan): permite a otra persona retomar la feature sin preguntar por dónde iba.
 > **Orden:** las tareas se ejecutan de arriba abajo; una fase no empieza hasta que la anterior está cerrada. Una tarea a la vez.
 > **Regla:** una tarea que no se puede verificar sola está mal cortada. Una tarea sin historia detrás es trabajo inventado.
 > **Test primero:** si la tarea cambia comportamiento, primero el test rojo por la razón correcta, después el diff mínimo que lo pone verde (P-04 · ATDD/TDD).
@@ -19,7 +19,7 @@ fecha: 2026-12-22
 | Spec de referencia | `docs/04-specs/access/spec.md` · vigente en la rama (hash se completa al pushear) |
 | Plan de referencia | `docs/04-specs/access/plan.md` · v0.9 · aprobado el 2026-12-22 (hash se completa al pushear) |
 | Decisiones | frentes de issue #25 por vencimiento de plazo + decisiones de trabajo del área (detalle en spec §7 y plan §9) |
-| Estado | Fase 1 implementada y aplicada en la base local principal; Fase 2 implementada, migrada y verificada en la base local principal (T-10 a T-15); Fase 3 con T-30 y T-31 implementadas y verificadas en base desechable |
+| Estado | Fase 1 implementada y aplicada en la base local principal; Fase 2 implementada, migrada y verificada en la base local principal (T-10 a T-15); Fase 3 con T-30 y T-31 implementadas y verificadas en base desechable; Fase 4 con T-20 y T-33 implementadas y verificadas en base desechable (C-4 cerrado) |
 | Estrategia | una fase por historia (spec §5), con fundaciones primero |
 | Fuera de esta entrega | check-in/out y endpoint público de consumo (ED-116), panel y precache (ED-110/ED-117), emisión adicional, revocación individual, rate limit (ED-406), rotación de `QR_SECRET` |
 
@@ -61,8 +61,8 @@ fecha: 2026-12-22
 
 | ID | Tarea | Requisito | Qué cambia | Cómo se comprueba | Depende de | Estado |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `T-20` | `VisitsService.cancel` + `POST /visits/{id}/cancel` | R-ACC-08 | `visits.service.ts` + controller + migración RLS/trigger según la matriz de T-05: la revocación solo es válida con la visita `cancelada` (reemplaza la política que también admite `programada`); restricción que rechaza cancelar si existe pase usado; la cascada solo revoca `emitido`; eventos `visit: cancelled` y `qr_pass: revoked` en la misma tx; rol residente creador o admin. **`POST /visits/{id}/cancel` es el endpoint de revocación por parte del residente que pide issue #25:** revoca en cascada los pases de la visita y cumple el criterio de aceptación «Un pase revocado no valida aunque esté dentro de su ventana»; no hay revocación individual (RN-31/spec §7-7) | integración: creador y admin cancelan; otro residente de la misma unidad → rechazado sin cambios; cancelar con pase usado → `409`; estado terminal no admite nueva transición; la cascada revoca solo `emitido`, cada uno con su evento; un pase revocado no valida aunque esté dentro de su ventana; las escrituras directas no saltean los guards | T-03, T-05, T-12 | pendiente |
-| `T-33` | Carrera cancelación vs consumo | R-ACC-08, R-ACC-03 | Mismo orden de bloqueos (visita padre primero) en `cancel` y `consume`, con revalidación bajo bloqueo | integración concurrente en ambos órdenes: nunca quedan ambas aplicadas; la perdedora falla con su motivo | T-20, T-31 | pendiente |
+| `T-20` | `VisitsService.cancel` + `POST /visits/{id}/cancel` | R-ACC-08 | `visits.service.ts` + controller + migración RLS/trigger según la matriz de T-05: la revocación solo es válida con la visita `cancelada` (reemplaza la política que también admite `programada`); restricción que rechaza cancelar si existe pase usado; la cascada solo revoca `emitido`; eventos `visit: cancelled` y `qr_pass: revoked` en la misma tx; rol residente creador o admin. **`POST /visits/{id}/cancel` es el endpoint de revocación por parte del residente que pide issue #25:** revoca en cascada los pases de la visita y cumple el criterio de aceptación «Un pase revocado no valida aunque esté dentro de su ventana»; no hay revocación individual (RN-31/spec §7-7) | integración: creador y admin cancelan; otro residente de la misma unidad → rechazado sin cambios; cancelar con pase usado → `409`; estado terminal no admite nueva transición; la cascada revoca solo `emitido`, cada uno con su evento; un pase revocado no valida aunque esté dentro de su ventana; las escrituras directas no saltean los guards | T-03, T-05, T-12 | implementada (`20261222050000_visit_cancel_cascade`, `test/visits-cancel.e2e-spec.ts`) |
+| `T-33` | Carrera cancelación vs consumo | R-ACC-08, R-ACC-03 | Mismo orden de bloqueos (visita padre primero) en `cancel` y `consume`, con revalidación bajo bloqueo | integración concurrente en ambos órdenes: nunca quedan ambas aplicadas; la perdedora falla con su motivo | T-20, T-31 | implementada (`VisitsService.cancel` bajo `lock_qr_visit` + revalidación; `test/visits-cancel.e2e-spec.ts`) |
 
 ### Fase 5 · P2-6 · El rechazo identificable queda en la bitácora (R-ACC-09)
 
