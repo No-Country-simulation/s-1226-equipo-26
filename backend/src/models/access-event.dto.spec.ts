@@ -10,6 +10,9 @@ const UNIT_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const BUILDING_ID_UPPER = BUILDING_ID.toUpperCase();
 const UNIT_ID_UPPER = UNIT_ID.toUpperCase();
 
+// UUID nil es sintácticamente válido en el parser; existencia y ámbito se
+// resuelven en servicio/SQL, no se endurece esta capa sin un rojo de dominio.
+
 function validQr(
   overrides: Record<string, unknown> = {},
 ): Record<string, unknown> {
@@ -20,6 +23,9 @@ function validQr(
     ...overrides,
   };
 }
+
+// qrToken solo se exige string no vacío aquí: no se recorta; los espacios se
+// clasifican como malformed en consume, la capa que valida la presentación.
 
 function validManual(
   overrides: Record<string, unknown> = {},
@@ -68,6 +74,9 @@ describe('AccessEvent check-in DTO · frontera de entrada', () => {
     { name: 'null', body: null },
     { name: 'array', body: [] },
     { name: 'string', body: 'check-in' },
+    { name: 'number', body: 123 },
+    { name: 'boolean', body: true },
+    { name: 'undefined', body: undefined },
   ])('rechaza cuerpo $name con 400 indicando body', ({ body }) => {
     expectBadRequest(body, 'body');
   });

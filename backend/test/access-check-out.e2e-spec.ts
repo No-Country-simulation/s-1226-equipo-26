@@ -22,13 +22,12 @@ import {
   type DisposableDatabase,
 } from './helpers/e2e-database.js';
 
-// T-47 · ED-116 · R-ACC-12 (spec §5 P1-7 y §7-8/9 · plan §11 · tasks §11.2).
-// COMPOSICIÓN FINAL A6: close → lectura entry/exit → access:checked_out → 200,
-// todo en la misma RlsContextService.run. La SONDA closed temporal y su helper
-// se retiran con cita a output/ed116-t47-red-audit-a6.log; el rollback permanente
-// de auditoría se conserva intacto. UUID mayúscula y unitario temporal se
-// convierten de 500 a éxito. El ID tardío sembrado no certifica ED-110.
-// AppModule, guards, RLS, writer y auditoría son reales; único doble: auth.getClaims.
+// T-47/T-48 · ED-116 · R-ACC-12 (spec §5 P1-7 y §7-8/9 · plan §11 · tasks §11.2).
+// Composición final: close → lectura entry/exit → access:checked_out → 200, todo
+// en la misma RlsContextService.run y con rollback de auditoría. T-48 exige
+// ApiError y distingue el rechazo de framing de Node anterior al controller.
+// El ID tardío sembrado no certifica ED-110. AppModule, guards, RLS, writer y
+// auditoría son reales; único doble: auth.getClaims.
 
 const TEST_SECRET = 't47-test-only-secret-no-productivo-0123456789';
 const ISSUER = 'http://127.0.0.1:54321/auth/v1';
@@ -197,6 +196,30 @@ const getClaims = vi.fn(async (token: string) => {
 function expectStatus(response: Response, status: number): void {
   // El texto hace visible la causa HTTP en los rojos de aceptación.
   expect(response.status, response.text).toBe(status);
+  if (status >= 400) {
+    expect(response.body?.statusCode, response.text).toBe(status);
+  }
+}
+
+function expectRawStatus(response: RawHttpResponse, status: number): void {
+  expect(response.status, response.raw).toBe(status);
+  if (status >= 400) {
+    let body: { statusCode?: number } | undefined;
+    try {
+      body = JSON.parse(response.body) as { statusCode?: number };
+    } catch {
+      body = undefined;
+    }
+    expect(body?.statusCode, response.raw).toBe(status);
+  }
+}
+
+function expectPlatformReject(response: RawHttpResponse): void {
+  // Node rechaza CL duplicado/CL+TE antes del controller: 400, Connection: close
+  // y cuerpo vacío. ApiError application/json no aplica a este transporte.
+  expect(response.status, response.raw).toBe(400);
+  expect(response.raw).toMatch(/^Connection:[ \t]*close[ \t]*\r?$/im);
+  expect(response.body, response.raw).toBe('');
 }
 
 function mentionsField(value: unknown, field: 'id' | 'body'): boolean {
@@ -1294,6 +1317,9 @@ describe('T-47 · R-ACC-12 · POST /access-events/{id}/check-out · HTTP + DB', 
       await checkOut(closed.exitId),
       await checkOut(closed.entryId),
     ];
+    for (const response of responses) {
+      expectStatus(response, 409);
+    }
     const after = await readDomainSnapshot();
     const leaked = responses.flatMap((response) =>
       [
@@ -1388,6 +1414,10 @@ describe('T-47 · R-ACC-12 · POST /access-events/{id}/check-out · HTTP + DB', 
       const missing = await checkOut(randomUUID());
       const after = await readDomainSnapshot();
       const responses = [ownExpired, activeOtherBuilding, inactive, missing];
+      expectStatus(ownExpired, 403);
+      expectStatus(activeOtherBuilding, 403);
+      expectStatus(inactive, 409);
+      expectStatus(missing, 409);
       const leaked = responses.flatMap((response) =>
         [
           'no_active_shift',
@@ -1525,6 +1555,8 @@ describe('T-47 · R-ACC-12 · POST /access-events/{id}/check-out · HTTP + DB', 
     if (!winner || !loser) {
       throw new Error('La carrera no devolvió dos respuestas');
     }
+    expectStatus(loser, 409);
+    expectStatus(baseline, 409);
     expect({
       loserStatus: loser.status,
       baselineStatus: baseline.status,
@@ -1554,6 +1586,7 @@ describe('T-47 · R-ACC-12 · POST /access-events/{id}/check-out · HTTP + DB', 
       const after = await readDomainSnapshot();
       const leaked = /T-47 forced|23514|23505|checked_out/.test(response.text);
 
+      expectStatus(response, 500);
       expect({
         status: response.status,
         marker,
@@ -1569,8 +1602,8 @@ describe('T-47 · R-ACC-12 · POST /access-events/{id}/check-out · HTTP + DB', 
   }, 30_000);
 
   it('R-ACC-12/A6 · UUID en mayúsculas se normaliza y completa checked_out+200', async () => {
-    // CONVERSIÓN A6: sustituye el 500 temporal por éxito real. El unitario
-    // conserva la prueba exacta del UUID minúscula que llega al servicio.
+    // El parser normaliza mayúscula → minúscula; el unitario fija el UUID
+    // exacto que llega al servicio.
     const fixture = await checkInOpenEntry();
     const response = await checkOut(fixture.entryId.toUpperCase());
 
@@ -1626,15 +1659,17 @@ describe('T-47 · R-ACC-12 · POST /access-events/{id}/check-out · HTTP + DB', 
     expect(response.text).toContain('Permisos insuficientes');
   });
 
-  it('H1/A4-MEDIA-1 · Content-Length 00 aceptado → mismo 409 genérico de ID inexistente, no 400/501', async () => {
-    // CONVERSIÓN A4: antes fijaba 501; ahora distingue framing aceptado (409 del
-    // close real) de 400 del parser, comparando el cuerpo con otro ID ausente.
+  it('H1/A4-MEDIA-1 · Content-Length 00 aceptado → mismo 409 genérico de ID inexistente', async () => {
+    // Distingue framing aceptado (409 del close real) de 400 del parser,
+    // comparando statusCode y cuerpo con otro ID ausente.
     const missingId = randomUUID();
     const response = await rawPost(`/access-events/${missingId}/check-out`, [
       'Content-Length: 00',
     ]);
     const reference = await checkOut(randomUUID());
 
+    expectRawStatus(response, 409);
+    expectStatus(reference, 409);
     expect(
       {
         status: response.status,
@@ -1651,14 +1686,16 @@ describe('T-47 · R-ACC-12 · POST /access-events/{id}/check-out · HTTP + DB', 
     });
   });
 
-  it('H2/A4-MEDIA-1 CONTROL · Content-Length 0 explícito → mismo 409 genérico, no 400/501', async () => {
-    // CONVERSIÓN A4: antes fijaba 501; se conserva como control del CL canónico.
+  it('H2/A4-MEDIA-1 CONTROL · Content-Length 0 explícito → mismo 409 genérico', async () => {
+    // Control del CL canónico, con statusCode y cuerpo comparables al ID ausente.
     const missingId = randomUUID();
     const response = await rawPost(`/access-events/${missingId}/check-out`, [
       'Content-Length: 0',
     ]);
     const reference = await checkOut(randomUUID());
 
+    expectRawStatus(response, 409);
+    expectStatus(reference, 409);
     expect(
       {
         status: response.status,
@@ -1687,7 +1724,7 @@ describe('T-47 · R-ACC-12 · POST /access-events/{id}/check-out · HTTP + DB', 
         wireBody,
       );
 
-      expect(response.status, response.raw).toBe(400);
+      expectRawStatus(response, 400);
       expect(response.body).toContain('body');
     },
   );
@@ -1704,7 +1741,7 @@ describe('T-47 · R-ACC-12 · POST /access-events/{id}/check-out · HTTP + DB', 
       wireBody: '0\r\n\r\n',
     },
   ])(
-    'CONTROL plataforma · $name → 400 antes del controller',
+    'CONTROL Node pre-controller · $name → 400, close y body vacío (ApiError application/json no aplica)',
     async ({ headers, wireBody }) => {
       const response = await rawPost(
         `/access-events/${randomUUID()}/check-out`,
@@ -1712,8 +1749,8 @@ describe('T-47 · R-ACC-12 · POST /access-events/{id}/check-out · HTTP + DB', 
         wireBody,
       );
 
-      // Solo se afirma el rechazo observado de Node; no se atribuye al parser.
-      expect(response.status, response.raw).toBe(400);
+      // Límite de transporte observado de Node; no se atribuye al parser.
+      expectPlatformReject(response);
       expect(response.body).not.toContain('Not Implemented');
       expect(response.body).not.toContain('body: no se esperaba body');
     },

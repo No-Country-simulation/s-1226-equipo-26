@@ -16,6 +16,8 @@ type Options = {
   body?: string;
   query?: Query[];
   extraErrors?: number[];
+  excludeErrors?: number[];
+  implemented?: boolean;
   notes?: string;
 };
 
@@ -46,13 +48,17 @@ function operation(path: string, operationId: string, tag: string,
     403: 'Sin autorización', 404: 'Recurso no encontrado o no accesible',
     409: 'Conflicto de estado o integridad',
   };
-  for (const code of [400, 401, 403, 404, ...(options.extraErrors ?? [])]) {
+  for (const code of [400, 401, 403, 404, ...(options.extraErrors ?? [])].filter(
+    (code) => !options.excludeErrors?.includes(code),
+  )) {
     responses[code] = { description: errors[code],
       content: { 'application/json': { schema: ref('ApiError') } } };
   }
   return {
     operationId, tags: [tag], summary,
-    description: `BORRADOR — Roles previstos: ${options.roles}. ${options.notes ?? ''}`,
+    description: options.implemented
+      ? `Implementado — Roles: ${options.roles}. ${options.notes ?? ''}`
+      : `BORRADOR — Roles previstos: ${options.roles}. ${options.notes ?? ''}`,
     security: [{ bearer: [] }], parameters, responses,
     ...(options.body ? { requestBody: { required: options.body !== 'SessionRequest',
       content: { 'application/json': { schema: ref(options.body) } } } } : {}),
@@ -418,10 +424,10 @@ const paths: Paths = {
     get: operation("/visits/{id}/passes/{passId}", "getPassPresentation", "Passes", "Consultar QR de un pase vigente", {"code": 200, "response": "PassPresentation", "roles": "resident", "extraErrors": [409], "notes": "200 devuelve el mismo QR y código mientras el pase esté vigente; 404 si la visita o el pase no existe o no es accesible para el creador; 409 si está usado, revocado, vencido o aún no vigente. El nonce viaja solo dentro de qrToken, nunca como campo separado; no se exponen hashes."}),
   },
   "/access-events/check-in": {
-    post: operation("/access-events/check-in", "checkIn", "Access", "Validar pase y registrar ingreso", {"code": 201, "response": "AccessEvent", "roles": "porter", "body": "CheckInRequest", "extraErrors": [409], "notes": "QR o código manual, nunca ambos. buildingId/unitId se declaran y se contrastan con turno y pase; nunca se confía en ellos (RN-03, RN-13, RN-16). Rechazos identificables en events; irreconocibles solo en log técnico sin PII (RN-18)."}),
+    post: operation("/access-events/check-in", "checkIn", "Access", "Validar pase y registrar ingreso", {"code": 201, "response": "AccessEvent", "roles": "porter", "body": "CheckInRequest", "extraErrors": [409], "implemented": true, "notes": "QR o código manual, nunca ambos. buildingId/unitId se declaran y se contrastan con turno y pase; nunca se confía en ellos (RN-03, RN-13, RN-16). Consumo atómico de un solo uso (RN-11). Rechazos identificables en events; irreconocibles solo en log técnico sin PII (RN-18). Toda transición tiene actor explícito (RN-21)."}),
   },
   "/access-events/{id}/check-out": {
-    post: operation("/access-events/{id}/check-out", "checkOut", "Access", "Cerrar acceso y registrar egreso", {"code": 200, "response": "CheckOutResult", "roles": "porter", "extraErrors": [409], "notes": "id propuesto: identificador del acceso de ingreso abierto."}),
+    post: operation("/access-events/{id}/check-out", "checkOut", "Access", "Cerrar acceso y registrar egreso", {"code": 200, "response": "CheckOutResult", "roles": "porter", "extraErrors": [409], "excludeErrors": [404], "implemented": true, "notes": "Recibe por path el id UUID de una entrada abierta, sin body. Cierra el ingreso y registra la salida con el staff actual (RN-16, RN-17), con actor y trazabilidad (RN-18, RN-21). ID inexistente, ajeno, de salida o ya cerrado y perdedor de concurrencia reciben el mismo 409 genérico; no hay 404. La lista fuera de día de ingresos en_curso con visitorName/ID es dependencia ED-110; un ID sembrado no certifica ese E2E."}),
   },
   "/porteria/board": {
     get: operation("/porteria/board", "getPorteriaBoard", "Porteria", "Consultar panel del día", {"code": 200, "response": "PorteriaBoard", "roles": "porter", "query": ["buildingId"]}),
@@ -434,11 +440,9 @@ const paths: Paths = {
 export const sprint1Document: OpenAPIObject = {
   openapi: '3.0.3',
   info: {
-    title: 'EdiFlow API — Contrato previsto S1',
+    title: 'EdiFlow API — Contrato S1',
     version: '0.1.0-draft',
-    description: 'BORRADOR ED-112. Rutas previstas, no implementadas por este archivo. ' +
-      'Métodos, campos, errores y paginación sujetos a revisión del equipo. ' +
-      'No usar como API activa. El ámbito de acceso se valida en servidor.',
+    description: 'Documento S1 en borrador. El estado autoritativo se limita a las operaciones /access-events de ED-116, implementadas; las demás etiquetas no certifican implementación. El ámbito de acceso se valida en servidor.',
   },
   paths,
   components: {

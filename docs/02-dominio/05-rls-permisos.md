@@ -1,15 +1,18 @@
 ---
 estado: revisión
-version: 0.6
-fecha: 2026-12-21
+version: 0.7
+fecha: 2026-12-23
 ---
-Implementación de ED-113 verificada en el entorno local.
-Pendiente de revisión técnica, integración con los módulos
-de dominio, aprobación de QA y merge hacia dev.
+
+Implementación de ED-113 verificada en el entorno local y ampliación ED-116
+documentada sobre bases desechables. No se afirma despliegue a dev/main,
+merge ni aprobación de QA; la revisión técnica y QA siguen pendientes.
 
 # RLS y matriz de permisos
 
-Borrador de estrategia para ED-112; implementación y pruebas en ED-113. No representa políticas desplegadas.
+Estrategia iniciada en ED-112/ED-113 y ampliada por ED-116. Las evidencias de
+ejecución se registran en `output/`; este documento no declara políticas
+desplegadas en dev/main ni aprobación formal de QA.
 
 ## 1. Identidad y claims
 
@@ -42,7 +45,7 @@ C crear, R leer, U actualizar, D desactivar; — denegado. Ámbitos anteriores o
 | shifts | CRUD | R (propios) | — |
 | visits | CRUD | R (del día y edificio autorizado) | CR (visitas creadas por el residente); U (solo visitas creadas) |
 | qr_passes | R (sin secretos) | R (sin secretos; validación y consumo por API) | R (pases de visitas creadas por el residente; listado sin hashes ni material) |
-| access_events | R | CR (cierre mediante API) | R (propias unidades) |
+| access_events | R | R; C/U solo mediante API controlada, sin escritura directa | R (propias unidades) |
 | events | R | R (solo eventos operativos autorizados) | — |
 | deliveries | R | CRU | R (propias unidades) |
 | spaces | CRUD | R | R |
@@ -53,7 +56,7 @@ C crear, R leer, U actualizar, D desactivar; — denegado. Ámbitos anteriores o
 
 En `visits` y `qr_passes`, la lectura del residente también se limita a las visitas que creó y sus pases; la membresía sobre la unidad no basta (R-ACC-02/UC-08). El listado no expone hashes ni material; la reconsulta individual solo está disponible para el creador y mientras el pase esté vigente. El residente solo puede actualizar o cancelar las visitas que creó (RN-30). Los pases se revocan únicamente como efecto de cancelar su visita, nunca individualmente (RN-31).
 
-La lectura de una fila no implica autorización para ver todas sus columnas: exponer DTOs/proyecciones mínimas, proteger hashes y datos personales. Las escrituras pasan por API; clientes directos no reciben permisos de escritura por defecto. Las operaciones sobre cuentas y roles requieren autorización específica. El sistema emite eventos en la transacción de dominio, no mediante inserciones arbitrarias del frontend.
+La lectura de una fila no implica autorización para ver todas sus columnas: exponer DTOs/proyecciones mínimas, proteger hashes y datos personales. Las escrituras pasan por API; clientes directos no reciben permisos de escritura por defecto. En `access_events`, la lectura no habilita INSERT/UPDATE directo: C/U solo mediante la API controlada y sus funciones. Las operaciones sobre cuentas y roles requieren autorización específica. El sistema emite eventos en la transacción de dominio, no mediante inserciones arbitrarias del frontend.
 
 ## 4. Aplicación y base
 
@@ -379,10 +382,71 @@ Verificaciones locales al 17/12/2026:
 Estos resultados corresponden a pruebas de desarrollo
 y no constituyen todavía una aprobación formal de QA.
 
+## ED-116 · Registro controlado de accesos
+
+Cubre R-ACC-11/R-ACC-12 y aplica RN-16/RN-17/RN-18 sin redefinir la spec.
+Las migraciones son T-44 `20261223010000_access_writer`, T-45
+`20261223020000_access_operational_audit` y T-47
+`20261223030000_access_check_out_scope`; no crean tablas ni columnas.
+
+### Writer, funciones y transiciones
+
+`ediflow_access_writer` es NOLOGIN/NOINHERIT/NOBYPASSRLS. La migración otorga
+al usuario migrador membresía `WITH SET TRUE, INHERIT FALSE` para permitir
+`SET ROLE`; no otorga membresía a `ediflow_app`, que no puede asumir el writer.
+`register_access_entry` y
+`close_access_entry` son propiedad del writer, `SECURITY DEFINER`, con
+`search_path = pg_catalog, pg_temp` y nombres calificados. Se revoca EXECUTE a
+PUBLIC/anon/authenticated/service_role y se concede solo el EXECUTE mínimo a
+`ediflow_app`; identidad, org, ámbito, staff y tiempos se derivan en SQL.
+
+`register_access_entry` registra la entrada después del consumo validado y
+realiza solo `programada → en_curso`. `close_access_entry` exige el predicado
+`id + direction = 'in' + closed_at IS NULL`, cierra con el staff actual
+e inserta la salida en el mismo instante y realiza solo `en_curso → finalizada` (RN-17). Ambas comparten
+`lock_qr_visit` y revalidan bajo el lock. En check-out, un ID inexistente,
+ajeno, de una fila `out`, ya cerrado o perdedor de la carrera recibe el mismo
+409 genérico, sin escrituras ni oráculo.
+
+Los GRANT de escritura son por columnas: INSERT con lista explícita en
+`access_events`, `UPDATE (closed_at)` solo por columna y `UPDATE (status)` de
+`visits` limitado a las transiciones anteriores; no hay UPDATE/DELETE general.
+T-44 y T-47 otorgan `GRANT CREATE` sobre `ediflow_private` al writer solo durante
+la creación/reemplazo de funciones y lo revocan en la misma migración; T-45
+aplica el mismo patrón al emisor operativo. No queda CREATE residual.
+
+RN-16 exige staff activo y turno vigente. En el scope final de check-out, staff
+ausente o inactivo recibe 409 como ID que no identifica una entrada abierta;
+staff activo sin turno vigente recibe 403. La fila de entrada conserva su
+`staff_id` validador; la fila de salida registra el `staff_id` del staff actual.
+
+### Auditoría, transacción y límites ED-110
+
+Solo existen `checked_in` y `checked_out`; no se crea `access:rejected` ni una
+acción `rejected` para `access`. La app emite payload `{}`: SQL deriva scope y
+payload desde `access_events → qr_passes → visits`. `checked_in` usa la entrada
+y deriva `{visitId, passId, visitorName}`; `checked_out` usa la salida y deriva
+`{entryId, visitId, passId}`. AuditService devuelve un receipt `{id}` sin
+relectura de auditoría ni `findUniqueOrThrow`. Acceso, transición y evento se
+confirman en la misma tx; cualquier fallo de escritura o auditoría propaga y
+hace ROLLBACK del conjunto (RN-18).
+
+`access_events` puede exponer el ID de una entrada tardía, pero las lecturas
+actuales de `visits`/`qr_passes` no bastan para obtener `visitorName`.
+Dependencia bloqueante ED-110: debe entregar la lista acotada por edificio de
+ingresos `en_curso` fuera de día con `visitorName` e `ID`. Un ID sembrado
+verifica el cierre, pero no certifica el E2E tardío de punta a punta.
+
+La publicación `supabase_realtime` de `events`/`access_events` se verifica con
+`backend/test/sql/integrity.sql`. El aislamiento de suscriptores por edificio y
+sus pruebas siguen siendo responsabilidad de ED-110, no de este incremento.
+
 ## Pendientes de integración
 
 - Validar los criterios HTTP sobre endpoints CRUD reales.
-- Integrar el endpoint público de consumo de QR y el registro de accesos (ED-116).
+- ED-110 debe entregar la lista acotada de ingresos `en_curso` con
+  `visitorName`/`ID` para el E2E tardío; la dependencia es bloqueante y un ID
+  sembrado no lo certifica.
 - Extender la auditoría a operaciones de otros módulos.
 - Verificar aislamiento mediante Realtime y Storage.
 - Separar credenciales administrativas del proceso

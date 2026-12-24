@@ -25,11 +25,10 @@ import {
   type DisposableDatabase,
 } from './helpers/e2e-database.js';
 
-// T-46 · ED-116 · R-ACC-03/R-ACC-09/R-ACC-11 (spec §5 P1-7/P2 · plan §11 ·
+// T-46/T-48 · ED-116 · R-ACC-03/R-ACC-09/R-ACC-11 (spec §5 P1-7/P2 · plan §11 ·
 // tasks §11.2). Acepta solo la frontera HTTP real de AppModule + PostgreSQL
-// desechable. A1 certificó únicamente el 404 de ruta inexistente; los siguientes
-// escalones usan un esqueleto 501 desechable y después implementación real. La
-// suite no importa DTO/servicio/modelo de T-46 ni simula sus colaboradores.
+// desechable. La suite no importa DTO/servicio/modelo ni simula sus colaboradores;
+// T-48 exige además el envelope ApiError con statusCode coherente.
 //
 // Único doble externo: SUPABASE_CLIENT.auth.getClaims, igual que en los e2e HTTP
 // ED-115. AuthGuard, RolesGuard, RLS, consumo, writer y auditoría son reales.
@@ -259,6 +258,9 @@ function expectHttp(response: Response, status: number): void {
   expect(response.status).toBe(status);
   // Un 404 del mapeo not_found no debe confundirse con la ruta inexistente.
   expect(response.text).not.toContain(`Cannot POST ${CHECK_IN_PATH}`);
+  if (status >= 400) {
+    expect(response.body?.statusCode, response.text).toBe(status);
+  }
 }
 
 function expectReason(
@@ -1279,7 +1281,8 @@ describe('T-46 · R-ACC-11 · POST /access-events/check-in HTTP + DB', () => {
       );
 
       // Con dominio real, ambos deben esperar la misma clave antes de que
-      // cualquiera consuma. Con 404/501 terminan antes y evitan un timeout.
+      // cualquiera consuma. Si ambas respuestas terminan antes, se libera la
+      // barrera para evaluar el fallo de comportamiento sin timeout.
       const maxWaiters = await observeVisitLockBarrier(
         pass.visitId,
         () => settledCount === 2,
@@ -1308,8 +1311,8 @@ describe('T-46 · R-ACC-11 · POST /access-events/check-in HTTP + DB', () => {
     const pass = await seedPass();
     const { responses, maxWaiters } =
       await runConcurrentCheckInWithBarrier(pass);
-    // Primero el comportamiento HTTP: en el esqueleto el rojo debe ser 501,
-    // no un timeout de la barrera. Con dominio, dos PIDs prueban solapamiento.
+    // Primero el comportamiento HTTP; con dominio real, dos PIDs prueban
+    // solapamiento en la misma clave de lock.
     expect(
       responses.map((response) => response.status).sort((a, b) => a - b),
     ).toEqual([201, 409]);

@@ -79,7 +79,7 @@ describe('AccessEventsController · mapeo de consume fuera de run', () => {
     const error = await expectHttpError(
       controllerReturning(rejection('malformed')).checkIn(actor, body),
       400,
-      { message: 'malformed', code: 'malformed' },
+      { statusCode: 400, message: 'malformed', code: 'malformed' },
     );
 
     expect(JSON.stringify(error.getResponse())).not.toContain('passId');
@@ -114,7 +114,7 @@ describe('AccessEventsController · mapeo de consume fuera de run', () => {
     const error = await expectHttpError(
       controllerReturning(rejection('tampered')).checkIn(actor, body),
       409,
-      { message: 'tampered', code: 'tampered' },
+      { statusCode: 409, message: 'tampered', code: 'tampered' },
     );
 
     const response = JSON.stringify(error.getResponse());
@@ -128,7 +128,11 @@ describe('AccessEventsController · mapeo de consume fuera de run', () => {
     const error = await expectHttpError(
       controllerReturning(rejection('building_mismatch')).checkIn(actor, body),
       409,
-      { message: 'building_mismatch', code: 'building_mismatch' },
+      {
+        statusCode: 409,
+        message: 'building_mismatch',
+        code: 'building_mismatch',
+      },
     );
 
     const response = JSON.stringify(error.getResponse());
@@ -140,7 +144,7 @@ describe('AccessEventsController · mapeo de consume fuera de run', () => {
     const error = await expectHttpError(
       controllerReturning(rejection('unit_mismatch')).checkIn(actor, body),
       409,
-      { message: 'unit_mismatch', code: 'unit_mismatch' },
+      { statusCode: 409, message: 'unit_mismatch', code: 'unit_mismatch' },
     );
 
     const response = JSON.stringify(error.getResponse());
@@ -152,7 +156,7 @@ describe('AccessEventsController · mapeo de consume fuera de run', () => {
     const error = await expectHttpError(
       controllerReturning(rejection('expired')).checkIn(actor, body),
       409,
-      { message: 'expired', code: 'expired' },
+      { statusCode: 409, message: 'expired', code: 'expired' },
     );
 
     const response = JSON.stringify(error.getResponse());
@@ -164,7 +168,7 @@ describe('AccessEventsController · mapeo de consume fuera de run', () => {
     const error = await expectHttpError(
       controllerReturning(rejection('not_yet_valid')).checkIn(actor, body),
       409,
-      { message: 'not_yet_valid', code: 'not_yet_valid' },
+      { statusCode: 409, message: 'not_yet_valid', code: 'not_yet_valid' },
     );
 
     const response = JSON.stringify(error.getResponse());
@@ -176,7 +180,7 @@ describe('AccessEventsController · mapeo de consume fuera de run', () => {
     const error = await expectHttpError(
       controllerReturning(rejection('revoked')).checkIn(actor, body),
       409,
-      { message: 'revoked', code: 'revoked' },
+      { statusCode: 409, message: 'revoked', code: 'revoked' },
     );
 
     const response = JSON.stringify(error.getResponse());
@@ -198,6 +202,7 @@ describe('AccessEventsController · mapeo de consume fuera de run', () => {
       controllerReturning(used).checkIn(actor, body),
       409,
       {
+        statusCode: 409,
         message: 'used',
         code: 'used',
         usedAt: usedAt.toISOString(),
@@ -214,7 +219,7 @@ describe('AccessEventsController · mapeo de consume fuera de run', () => {
     const error = await expectHttpError(
       controllerReturning(rejection('used')).checkIn(actor, body),
       409,
-      { message: 'used', code: 'used' },
+      { statusCode: 409, message: 'used', code: 'used' },
     );
 
     const response = JSON.stringify(error.getResponse());
@@ -273,8 +278,7 @@ describe('AccessEventsController · mapeo de consume fuera de run', () => {
 });
 
 describe('AccessEventsController · check-out composición final fuera de run', () => {
-  // CONVERSIÓN A6: sustituye el 500 temporal por el envelope de éxito. El E2E
-  // HTTP verifica el @HttpCode(200), no el 201 por defecto de @Post.
+  // El E2E HTTP verifica el @HttpCode(200), no el 201 por defecto de @Post.
   it('R-ACC-12/A6 · checked_out devuelve {entry,exit} para 200 sin kind', async () => {
     const entry = {
       id: ENTRY_ID,

@@ -32,6 +32,7 @@ import {
 function mapCheckInRejection(rejection: QrPassRejection): never {
   if (rejection.reason === 'malformed') {
     throw new BadRequestException({
+      statusCode: 400,
       message: rejection.reason,
       code: rejection.reason,
     });
@@ -44,6 +45,7 @@ function mapCheckInRejection(rejection: QrPassRejection): never {
   }
   if (rejection.reason === 'used') {
     throw new ConflictException({
+      statusCode: 409,
       message: rejection.reason,
       code: rejection.reason,
       // consume solo adjunta estos detalles tras autorizar el ámbito.
@@ -62,6 +64,7 @@ function mapCheckInRejection(rejection: QrPassRejection): never {
     rejection.reason === 'revoked'
   ) {
     throw new ConflictException({
+      statusCode: 409,
       message: rejection.reason,
       code: rejection.reason,
     });

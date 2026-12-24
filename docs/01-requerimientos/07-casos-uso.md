@@ -190,8 +190,8 @@ Formato: actor, precondición, flujo principal, excepciones, postcondición y tr
   3. El sistema cierra el acceso, guarda la hora de egreso y emite el evento.
 - **Límite S1:** el egreso se inicia desde el ingreso abierto seleccionado; escanear el pase para registrar la salida queda fuera de S1.
 - **Excepciones:**
-  - Sin acceso abierto: `409` indicando que no hay ingreso registrado.
-  - Intento de un segundo egreso del mismo acceso: rechazado.
+  - Sin acceso abierto o con un ID que no identifica una entrada abierta accesible: `409` genérico idéntico, sin revelar existencia ni motivo.
+  - Intento de un segundo egreso del mismo acceso: rechazado con el mismo `409` genérico.
 - **Postcondición:** el acceso queda cerrado y la persona deja de figurar como "dentro del edificio".
 - **Trazabilidad:** RF-11, RF-13 · RN-17 · ED-116 · caso TC-ACC-04.
 
