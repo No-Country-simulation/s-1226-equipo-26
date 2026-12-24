@@ -15,16 +15,28 @@ import {
 } from './controllers/auth.controller.js';
 
 import {
+  VisitsController,
+} from './controllers/visits.controller.js';
+
+import {
+  SpacesController,
+} from './controllers/spaces.controller.js';
+
+import {
+  ReservationsController,
+} from './controllers/reservations.controller.js';
+
+import {
+  AccessEventsController,
+} from './controllers/access-events.controller.js';
+
+import {
   HealthService,
 } from './services/health.service.js';
 
 import {
   PrismaService,
 } from './services/prisma.service.js';
-
-import {
-  AuditService,
-} from './services/audit.service.js';
 
 import {
   AuthService,
@@ -51,35 +63,43 @@ import {
 } from './services/rls-identity.service.js';
 
 import {
-  SpacesController,
-} from './controllers/spaces.controller.js';
+  VisitsService,
+} from './services/visits.service.js';
 
 import {
-  ReservationsController,
-} from './controllers/reservations.controller.js';
+  qrPassProviders,
+} from './services/qr-passes.provider.js';
 
 import {
   ReservationsService,
 } from './services/reservations.service.js';
 
+import {
+  AccessEventsService,
+} from './services/access-events.service.js';
+
 @Module({
   controllers: [
     HealthController,
     AuthController,
+    VisitsController,
     SpacesController,
     ReservationsController,
+    AccessEventsController,
   ],
 
   providers: [
     PrismaService,
     supabaseProvider,
     HealthService,
-    AuditService,
+    ...qrPassProviders,
     AuthService,
     SessionService,
     RlsContextService,
     RlsIdentityService,
+    VisitsService,
     ReservationsService,
+    AccessEventsService,
 
     {
       provide: APP_GUARD,

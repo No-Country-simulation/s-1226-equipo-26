@@ -25,7 +25,8 @@
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
     "prebuild": "prisma generate",
-    "db:drift": "prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code"
+    "db:drift": "prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code",
+    "setup:local": "tsx scripts/setup-local.ts"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",
@@ -51,6 +52,7 @@
     "@vitest/coverage-v8": "^4.1.2",
     "oxlint": "^1.58.0",
     "oxlint-tsgolint": "^7.0.2001",
+    "pg-connection-string": "^2.14.1",
     "prettier": "^3.4.2",
     "prisma": "^7.10.1",
     "source-map-support": "^0.5.21",

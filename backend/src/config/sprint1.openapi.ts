@@ -16,6 +16,8 @@ type Options = {
   body?: string;
   query?: Query[];
   extraErrors?: number[];
+  excludeErrors?: number[];
+  implemented?: boolean;
   notes?: string;
 };
 
@@ -46,13 +48,17 @@ function operation(path: string, operationId: string, tag: string,
     403: 'Sin autorización', 404: 'Recurso no encontrado o no accesible',
     409: 'Conflicto de estado o integridad',
   };
-  for (const code of [400, 401, 403, 404, ...(options.extraErrors ?? [])]) {
+  for (const code of [400, 401, 403, 404, ...(options.extraErrors ?? [])].filter(
+    (code) => !options.excludeErrors?.includes(code),
+  )) {
     responses[code] = { description: errors[code],
       content: { 'application/json': { schema: ref('ApiError') } } };
   }
   return {
     operationId, tags: [tag], summary,
-    description: `BORRADOR — Roles previstos: ${options.roles}. ${options.notes ?? ''}`,
+    description: options.implemented
+      ? `Implementado — Roles: ${options.roles}. ${options.notes ?? ''}`
+      : `BORRADOR — Roles previstos: ${options.roles}. ${options.notes ?? ''}`,
     security: [{ bearer: [] }], parameters, responses,
     ...(options.body ? { requestBody: { required: options.body !== 'SessionRequest',
       content: { 'application/json': { schema: ref(options.body) } } } } : {}),
@@ -194,6 +200,45 @@ const schemas: Schemas = {
     startsAt: {"type": "string", "format": "date-time"},
     endsAt: {"type": "string", "format": "date-time"},
   } },
+  PassWindowInput: { type: 'object', properties: {
+    validFrom: {"type": "string", "format": "date-time"},
+    validTo: {"type": "string", "format": "date-time"},
+  }, description: "Límites opcionales del pase; cada límite omitido se hereda de la visita." },
+  VisitOccurrenceInput: { type: 'object', required: ["validFrom", "validTo"], properties: {
+    validFrom: {"type": "string", "format": "date-time"},
+    validTo: {"type": "string", "format": "date-time"},
+    passWindow: {"$ref": "#/components/schemas/PassWindowInput"},
+  } },
+  RecurrenceInput: { type: 'object', required: ["occurrences"], properties: {
+    occurrences: {"type": "array", "minItems": 1, "maxItems": 31, "items": {"$ref": "#/components/schemas/VisitOccurrenceInput"}},
+  } },
+  VisitCreateSimple: { type: 'object', required: ["unitId", "visitorName", "reason", "validFrom", "validTo"], properties: {
+    unitId: {"type": "string", "format": "uuid"},
+    visitorName: {"type": "string", "minLength": 1},
+    reason: {"type": "string", "minLength": 1},
+    validFrom: {"type": "string", "format": "date-time"},
+    validTo: {"type": "string", "format": "date-time"},
+    passWindow: {"$ref": "#/components/schemas/PassWindowInput"},
+  }, not: { type: 'object', required: ["recurrence"] } },
+  VisitCreateRecurrent: { type: 'object', required: ["unitId", "visitorName", "reason", "recurrence"], properties: {
+    unitId: {"type": "string", "format": "uuid"},
+    visitorName: {"type": "string", "minLength": 1},
+    reason: {"type": "string", "minLength": 1},
+    recurrence: {"$ref": "#/components/schemas/RecurrenceInput"},
+  } },
+  VisitCreate: { oneOf: [
+    {"$ref": "#/components/schemas/VisitCreateSimple"},
+    {"$ref": "#/components/schemas/VisitCreateRecurrent"},
+  ] },
+  CanonicalPassWindow: { type: 'object', required: ["validFrom", "validTo"], properties: {
+    validFrom: {"type": "string", "format": "date-time"},
+    validTo: {"type": "string", "format": "date-time"},
+  } },
+  CanonicalRecurrence: { type: 'object', nullable: true, required: ["validFrom", "validTo", "passWindow"], properties: {
+    validFrom: {"type": "string", "format": "date-time"},
+    validTo: {"type": "string", "format": "date-time"},
+    passWindow: {"$ref": "#/components/schemas/CanonicalPassWindow"},
+  } },
   Visit: { type: 'object', required: ["id", "orgId", "buildingId", "unitId", "authorizedByPersonId", "visitorName", "reason", "validFrom", "validTo", "recurrence", "status"], properties: {
     id: {"type": "string", "format": "uuid"},
     orgId: {"type": "string", "format": "uuid"},
@@ -204,16 +249,8 @@ const schemas: Schemas = {
     reason: {"type": "string", "minLength": 1},
     validFrom: {"type": "string", "format": "date-time"},
     validTo: {"type": "string", "format": "date-time"},
-    recurrence: {"type": "object", "nullable": true, "additionalProperties": true},
+    recurrence: {"$ref": "#/components/schemas/CanonicalRecurrence"},
     status: {"type": "string", "enum": ["programada", "en_curso", "finalizada", "vencida", "cancelada"]},
-  } },
-  VisitCreate: { type: 'object', required: ["unitId", "visitorName", "reason", "validFrom", "validTo"], properties: {
-    unitId: {"type": "string", "format": "uuid"},
-    visitorName: {"type": "string", "minLength": 1},
-    reason: {"type": "string", "minLength": 1},
-    validFrom: {"type": "string", "format": "date-time"},
-    validTo: {"type": "string", "format": "date-time"},
-    recurrence: {"type": "object", "additionalProperties": true, "description": "Forma de recurrencia pendiente de acuerdo con ED-115."},
   } },
   Pass: { type: 'object', required: ["id", "orgId", "buildingId", "unitId", "visitId", "validFrom", "validTo", "usedAt", "status"], properties: {
     id: {"type": "string", "format": "uuid"},
@@ -226,18 +263,16 @@ const schemas: Schemas = {
     usedAt: {"type": "string", "format": "date-time", "nullable": true},
     status: {"type": "string", "enum": ["emitido", "usado", "vencido", "revocado"]},
   } },
-  PassIssue: { type: 'object', required: ["validFrom", "validTo"], properties: {
-    validFrom: {"type": "string", "format": "date-time"},
-    validTo: {"type": "string", "format": "date-time"},
-  } },
   PassPresentation: { type: 'object', required: ["pass", "qrToken", "manualCode"], properties: {
     pass: {"$ref": "#/components/schemas/Pass"},
     qrToken: {"type": "string", "description": "Token firmado; solo para titular autorizado, nunca en auditoría."},
     manualCode: {"type": "string", "pattern": "^[0-9]{6}$"},
   } },
-  VisitCreated: { type: 'object', required: ["visit", "passes"], properties: {
-    visit: {"$ref": "#/components/schemas/Visit"},
-    passes: {"type": "array", "items": {"$ref": "#/components/schemas/PassPresentation"}},
+  VisitCreated: { type: 'object', required: ["items"], properties: {
+    items: {"type": "array", "items": {"type": "object", "required": ["visit", "presentation"], "properties": {
+      visit: {"$ref": "#/components/schemas/Visit"},
+      presentation: {"$ref": "#/components/schemas/PassPresentation"},
+    }}},
   } },
   AccessEvent: { type: 'object', required: ["id", "orgId", "buildingId", "unitId", "passId", "staffId", "direction", "occurredAt", "closedAt"], properties: {
     id: {"type": "string", "format": "uuid"},
@@ -305,13 +340,13 @@ const schemas: Schemas = {
   VisitPage: { type: 'object', required: ["items", "page", "pageSize", "total"], properties: {
     items: {"type": "array", "items": {"$ref": "#/components/schemas/Visit"}},
     page: {"type": "integer", "minimum": 1},
-    pageSize: {"type": "integer", "minimum": 1},
+    pageSize: {"type": "integer", "minimum": 1, "maximum": 100},
     total: {"type": "integer", "minimum": 0},
   } },
   PassPage: { type: 'object', required: ["items", "page", "pageSize", "total"], properties: {
     items: {"type": "array", "items": {"$ref": "#/components/schemas/Pass"}},
     page: {"type": "integer", "minimum": 1},
-    pageSize: {"type": "integer", "minimum": 1},
+    pageSize: {"type": "integer", "minimum": 1, "maximum": 100},
     total: {"type": "integer", "minimum": 0},
   } },
 };
@@ -372,46 +407,42 @@ const paths: Paths = {
   },
   "/visits": {
     get: operation("/visits", "listVisits", "Visits", "Consultar visitas propias", {"code": 200, "response": "VisitPage", "roles": "resident", "query": ["page", "pageSize", "unitId"]}),
-    post: operation("/visits", "createVisit", "Visits", "Preautorizar visita", {"code": 201, "response": "VisitCreated", "roles": "resident", "body": "VisitCreate", "notes": "Emisión inicial de pases en la misma operación; formato de recurrencia pendiente."}),
+    post: operation("/visits", "createVisit", "Visits", "Preautorizar visita", {"code": 201, "response": "VisitCreated", "roles": "resident", "body": "VisitCreate", "notes": "Emisión inicial en la misma operación; recurrencia: una visita independiente y un pase por ocurrencia. La respuesta agrupa cada par visit/presentation en items[]."}),
   },
   "/visits/{id}": {
     get: operation("/visits/{id}", "getVisit", "Visits", "Consultar visita", {"code": 200, "response": "Visit", "roles": "resident"}),
   },
   "/visits/{id}/cancel": {
-    post: operation("/visits/{id}/cancel", "cancelVisit", "Visits", "Cancelar visita", {"code": 200, "response": "Visit", "roles": "resident, admin", "extraErrors": [409], "notes": "Solo visita programada; ruta propuesta."}),
+    post: operation("/visits/{id}/cancel", "cancelVisit", "Visits", "Cancelar visita", {"code": 200, "response": "Visit", "roles": "resident, admin", "extraErrors": [409], "notes": "Solo visita programada; solo residente creador o admin de su organización (RN-30)."}),
   },
+  // La emisión adicional queda fuera de S1 (spec §7-7).
   "/visits/{id}/passes": {
     get: operation("/visits/{id}/passes", "listPasses", "Passes", "Listar pases", {"code": 200, "response": "PassPage", "roles": "resident", "query": ["page", "pageSize"]}),
-    post: operation("/visits/{id}/passes", "issuePass", "Passes", "Emitir pase", {"code": 201, "response": "PassPresentation", "roles": "resident", "body": "PassIssue", "extraErrors": [409], "notes": "Emisión adicional y su relación con UC-07 pendientes de ED-115."}),
   },
+  // No existe revocación individual (RN-31): se cancela la visita.
   "/visits/{id}/passes/{passId}": {
-    get: operation("/visits/{id}/passes/{passId}", "getPassPresentation", "Passes", "Consultar QR de un pase vigente", {"code": 200, "response": "PassPresentation", "roles": "resident", "extraErrors": [409], "notes": "Recuperación segura del token pendiente de ED-115; nunca exponer hashes."}),
-  },
-  "/visits/{id}/passes/{passId}/revoke": {
-    post: operation("/visits/{id}/passes/{passId}/revoke", "revokePass", "Passes", "Revocar pase", {"code": 200, "response": "Pass", "roles": "resident", "extraErrors": [409], "notes": "Ruta de revocación propuesta."}),
+    get: operation("/visits/{id}/passes/{passId}", "getPassPresentation", "Passes", "Consultar QR de un pase vigente", {"code": 200, "response": "PassPresentation", "roles": "resident", "extraErrors": [409], "notes": "200 devuelve el mismo QR y código mientras el pase esté vigente; 404 si la visita o el pase no existe o no es accesible para el creador; 409 si está usado, revocado, vencido o aún no vigente. El nonce viaja solo dentro de qrToken, nunca como campo separado; no se exponen hashes."}),
   },
   "/access-events/check-in": {
-    post: operation("/access-events/check-in", "checkIn", "Access", "Validar pase y registrar ingreso", {"code": 201, "response": "AccessEvent", "roles": "porter", "body": "CheckInRequest", "extraErrors": [409], "notes": "QR o código manual, nunca ambos. Ámbito solicitado se contrasta con turno y pase; errores de pase inválido/vencido/usado/revocado pendientes de unificar con ED-115/116."}),
+    post: operation("/access-events/check-in", "checkIn", "Access", "Validar pase y registrar ingreso", {"code": 201, "response": "AccessEvent", "roles": "porter", "body": "CheckInRequest", "extraErrors": [409], "implemented": true, "notes": "QR o código manual, nunca ambos. buildingId/unitId se declaran y se contrastan con turno y pase; nunca se confía en ellos (RN-03, RN-13, RN-16). Consumo atómico de un solo uso (RN-11). Rechazos identificables en events; irreconocibles solo en log técnico sin PII (RN-18). Toda transición tiene actor explícito (RN-21)."}),
   },
   "/access-events/{id}/check-out": {
-    post: operation("/access-events/{id}/check-out", "checkOut", "Access", "Cerrar acceso y registrar egreso", {"code": 200, "response": "CheckOutResult", "roles": "porter", "extraErrors": [409], "notes": "id propuesto: identificador del acceso de ingreso abierto."}),
+    post: operation("/access-events/{id}/check-out", "checkOut", "Access", "Cerrar acceso y registrar egreso", {"code": 200, "response": "CheckOutResult", "roles": "porter", "extraErrors": [409], "excludeErrors": [404], "implemented": true, "notes": "Recibe por path el id UUID de una entrada abierta, sin body. Cierra el ingreso y registra la salida con el staff actual (RN-16, RN-17), con actor y trazabilidad (RN-18, RN-21). ID inexistente, ajeno, de salida o ya cerrado y perdedor de concurrencia reciben el mismo 409 genérico; no hay 404. La lista fuera de día de ingresos en_curso con visitorName/ID es dependencia ED-110; un ID sembrado no certifica ese E2E."}),
   },
   "/porteria/board": {
     get: operation("/porteria/board", "getPorteriaBoard", "Porteria", "Consultar panel del día", {"code": 200, "response": "PorteriaBoard", "roles": "porter", "query": ["buildingId"]}),
   },
   "/porteria/visits/today": {
-    get: operation("/porteria/visits/today", "getTodayVisits", "Porteria", "Precache de visitas del día", {"code": 200, "response": "Visit[]", "roles": "porter", "query": ["buildingId"], "notes": "Zona horaria del día y forma del precache pendientes de ED-117."}),
+    get: operation("/porteria/visits/today", "getTodayVisits", "Porteria", "Precache de visitas del día", {"code": 200, "response": "Visit[]", "roles": "porter", "query": ["buildingId"], "notes": "El día se calcula en America/Argentina/Buenos_Aires, no UTC."}),
   },
 };
 
 export const sprint1Document: OpenAPIObject = {
   openapi: '3.0.3',
   info: {
-    title: 'EdiFlow API — Contrato previsto S1',
+    title: 'EdiFlow API — Contrato S1',
     version: '0.1.0-draft',
-    description: 'BORRADOR ED-112. Rutas previstas, no implementadas por este archivo. ' +
-      'Métodos, campos, errores y paginación sujetos a revisión del equipo. ' +
-      'No usar como API activa. El ámbito de acceso se valida en servidor.',
+    description: 'Documento S1 en borrador. El estado autoritativo se limita a las operaciones /access-events de ED-116, implementadas; las demás etiquetas no certifican implementación. El ámbito de acceso se valida en servidor.',
   },
   paths,
   components: {

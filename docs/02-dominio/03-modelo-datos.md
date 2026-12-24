@@ -31,6 +31,7 @@ erDiagram
     people ||--o{ visits : authorizedBy
     visits ||--o{ qr_passes : visit
     units ||--o{ qr_passes : unit
+    staff |o--o{ qr_passes : validatedBy
     qr_passes ||--o{ access_events : pass
     staff ||--o{ access_events : staff
     units ||--o{ access_events : unit
@@ -145,6 +146,7 @@ erDiagram
         timestamptz valid_from
         timestamptz valid_to
         timestamptz used_at "nullable"
+        uuid used_by_staff_id FK "nullable"
         QrPassStatus status
     }
     access_events {
@@ -288,7 +290,7 @@ erDiagram
 - Nombres: modelos PascalCase, propiedades camelCase, tablas y columnas snake_case. UUID en entidades, excepto catálogo `roles` (código) y asignaciones (PK compuesta).
 - Torres: `tower_id` nullable y FK compuesta a `towers`. Propuesta del TL: `UNIQUE NULLS NOT DISTINCT (building_id, tower_id, code)` mediante SQL en migración. Pendiente de confirmación del PM y actualización RN-02. No sustituir por un UNIQUE convencional.
 - Personal: `staff` vincula persona y edificio; `shifts` vincula esa asignación y su franja. Los turnos vigentes determinan el ámbito de portería. Mantener ambas tablas separadas.
-- Pases: almacenar hash del token firmado, nonce único y hash protegido del código manual. Consumir mediante actualización condicional atómica en la misma transacción que acceso y evento. Recurrencia JSONB; un pase por fecha. Formato del JSON y manejo de colisiones de código pendientes de coordinación.
+- Pases: almacenar hash del token firmado, nonce único y hash protegido del código manual. Consumir mediante actualización condicional atómica en la misma transacción que acceso y evento. Recurrencia JSONB; un pase por fecha. En una visita simple `recurrence` es `NULL`; en una recurrente guarda por ocurrencia el objeto canónico camelCase `{validFrom, validTo, passWindow:{validFrom, validTo}}`, con `passWindow` efectivo siempre presente y fechas `Date.toISOString()` (UTC, milisegundos y `Z`). Es metadato de trazabilidad, no una serie con estado; las ventanas operativas siguen en `valid_from`/`valid_to`. Formato aprobado en `../04-specs/access/plan.md` §5.1; la emisión y las colisiones usan el mecanismo controlado de T-11/plan §5.2.
 - Auditoría: `events` append-only, trigger contra UPDATE/DELETE y TRUNCATE, revocación de permisos a roles de aplicación; los eventos se insertan dentro de la transacción del hecho. `actor_kind=system` identifica actor automático, `actor_person_id` nullable solo en ese caso. Si hay unidad debe haber edificio. Eventos organizacionales sin edificio permitidos según TL. Publicar `events` en `supabase_realtime` cuando se verifique la publicación y las políticas; limitar filas y payloads de portería.
 - Reservas: extensión `btree_gist`, exclusión por `space_id` y `tstzrange(starts_at, ends_at, '[)')` para estados no cancelados; verificar duración positiva. Reglas de capacidad y plazo en servicio.
 - Adjuntos: referencia a Storage privado; exactamente un padre (ticket o delivery), controlado por CHECK. No almacenar URLs públicas ni firmas o códigos en el payload de auditoría.
