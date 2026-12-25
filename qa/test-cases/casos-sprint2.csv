@@ -36,3 +36,7 @@ TC-TKT-10,ED-212/215,Crear un ticket de área común sin unidad,Se crea sin unid
 TC-TKT-11,ED-212/215,Residente y Admin listan tickets,Residente ve solo los de su unidad; Admin ve todos los de su edificio,Alta,Pendiente,,
 TC-TKT-12,ED-212/215,Crear un ticket cuando el adjunto falla,El ticket se crea igual,Media,Pendiente,,
 TC-TKT-13,ED-212/215,Revisar eventos del ciclo de ticket,"Cada transición deja su evento con actor, fecha y estado nuevo",Alta,Pendiente,,
+TC-RES-15,ED-210/214,Admin reserva un espacio en nombre de un residente,Se permite (201) y queda registrado el admin como actor,Media,Pendiente,,Decisión PER-3
+TC-RES-16,ED-210/214,Admin cancela la reserva de un residente,Se permite (200) y queda registrado el admin como actor,Media,Pendiente,,Decisión PER-3
+TC-RES-17,ED-211/214,Reservas en los bordes de anticipación (justo 1 día y justo 30 días de adelanto),Ambas 201: los bordes son válidos,Media,Pendiente,,Decisión REG-9
+TC-RES-18,ED-211/214,Reserva del quincho por un bloque de 3 h,201: el quincho usa bloques de 3 h y los demás espacios de 2 h,Media,Pendiente,,Decisión REG-9
