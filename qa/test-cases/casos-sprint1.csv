@@ -1,5 +1,5 @@
 ID,Historia,Caso,Resultado esperado,Prioridad,Estado,Fecha,Evidencia / Issue
-TC-AUTH-01,ED-106/113,Login de Admin con credenciales válidas,Entra a la navegación de Admin de su edificio,Alta,Aprobado,2026-12-19,#15 (PRUEBASTC.pdf)
+TC-AUTH-01,ED-106/113,Login de Admin con credenciales válidas,Entra a la navegación de Admin de su organización,Alta,Aprobado,2026-12-19,#15 (PRUEBASTC.pdf)
 TC-AUTH-02,ED-106/113,Login de Portería con credenciales válidas,Entra a la vista de tablet de Portería,Alta,Aprobado,2026-12-19,#15 (PRUEBASTC.pdf)
 TC-AUTH-03,ED-106/113,Login de Residente con credenciales válidas,Entra a la PWA y ve solo su unidad,Alta,Parcial,2026-12-19,"#15 · entra a /app; ""solo su unidad"" se valida con ED-108"
 TC-AUTH-04,ED-106,Login con contraseña incorrecta,Mensaje de error; no se crea sesión,Media,Aprobado,2026-12-21,#15 · Bug #44 corregido y cerrado
