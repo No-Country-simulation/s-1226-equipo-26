@@ -1,0 +1,73 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useForm } from 'react-hook-form';
+import { z } from 'zod';
+import { X } from 'lucide-react';
+import { coreApi, type Membership, type Person, type Unit } from '../api/core-api';
+
+const schema = z.object({
+  personId: z.string().uuid('Selecciona una persona.'),
+  role: z.enum(['owner', 'tenant']),
+  validFrom: z.string().min(1, 'Indica la fecha de inicio.'),
+  validTo: z.string(),
+}).refine((value) => !value.validTo || value.validTo > value.validFrom, {
+  path: ['validTo'], message: 'La fecha final debe ser posterior al inicio.',
+});
+type Values = z.infer<typeof schema>;
+const inputClass = 'mt-1 min-h-11 w-full rounded-lg border border-[#E8E8E3] bg-white px-3 text-sm';
+
+export function MembershipDialog({ unit, onClose }: { unit: Unit; onClose: () => void }) {
+  const [memberships, setMemberships] = useState<Membership[]>([]);
+  const [people, setPeople] = useState<Person[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [closingId, setClosingId] = useState<string | null>(null);
+  const [closingDate, setClosingDate] = useState('');
+  const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { personId: '', role: 'tenant', validFrom: new Date().toISOString().slice(0, 10), validTo: '' } });
+
+  const load = useCallback(async () => {
+    setLoading(true); setError('');
+    try {
+      const [members, persons] = await Promise.all([
+        coreApi.listMemberships(unit.id, { page: 1, pageSize: 100 }),
+        coreApi.listPeople({ page: 1, pageSize: 100 }),
+      ]);
+      setMemberships(members.items); setPeople(persons.items);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'No se pudieron cargar las membresías.'); }
+    finally { setLoading(false); }
+  }, [unit.id]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void load(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [load]);
+
+  const save = form.handleSubmit(async (values) => {
+    setError(''); setNotice('');
+    try {
+      await coreApi.createMembership(unit.id, { ...values, validTo: values.validTo || null });
+      form.reset({ personId: '', role: 'tenant', validFrom: new Date().toISOString().slice(0, 10), validTo: '' });
+      setNotice('Membresía registrada.'); await load();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'No se pudo registrar la membresía.'); }
+  });
+  const close = async () => {
+    if (!closingId || !closingDate) return;
+    setError(''); setNotice('');
+    try { await coreApi.closeMembership(unit.id, closingId, closingDate); setClosingId(null); setClosingDate(''); setNotice('Vigencia actualizada.'); await load(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'No se pudo actualizar la vigencia.'); }
+  };
+
+  return <div className="fixed inset-0 z-50 flex justify-end bg-black/40" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <aside role="dialog" aria-modal="true" aria-label={`Residentes de ${unit.code}`} className="h-full w-full max-w-lg overflow-y-auto bg-[#FBFBF9] text-[#0C0C09] shadow-2xl">
+      <header className="flex items-center justify-between border-b border-[#E8E8E3] px-5 py-5"><div><p className="text-xs font-semibold uppercase text-[#CA3500]">Unidad {unit.code}</p><h2 className="text-xl font-semibold">Propietarios e inquilinos</h2></div><button onClick={onClose} aria-label="Cerrar" className="rounded-lg p-2"><X /></button></header>
+      <div className="space-y-6 p-5">
+        {notice && <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
+        {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+        {loading ? <p role="status">Cargando residentes…</p> : memberships.length === 0 ? <p className="rounded-xl border border-[#E8E8E3] bg-white p-5 text-sm text-[#5C5C4C]">Sin residente asignado.</p> : <div className="space-y-3">{memberships.map((member) => <article key={member.id} className="rounded-xl border border-[#E8E8E3] bg-white p-4"><div className="flex items-start justify-between gap-2"><div><p className="font-semibold">{member.personName}</p><p className="text-sm text-[#5C5C4C]">{member.role === 'owner' ? 'Propietario' : 'Inquilino'} · Desde {member.validFrom}{member.validTo ? ` hasta ${member.validTo}` : ' · Vigente'}</p></div>{!member.validTo && <button onClick={() => { setClosingId(member.id); setClosingDate(''); }} className="min-h-10 text-sm font-medium text-[#CA3500]">Editar vigencia</button>}</div>{closingId === member.id && <div className="mt-3 flex flex-wrap items-end gap-2 border-t pt-3"><label className="text-sm">Fecha final<input type="date" min={member.validFrom} value={closingDate} onChange={(event) => setClosingDate(event.target.value)} className={inputClass} /></label><button onClick={() => void close()} disabled={!closingDate} className="min-h-11 rounded-lg bg-[#CA3500] px-4 text-sm text-white disabled:opacity-50">Guardar</button><button onClick={() => setClosingId(null)} className="min-h-11 px-3 text-sm">Cancelar</button></div>}</article>)}</div>}
+        <form onSubmit={save} className="space-y-4 border-t border-[#E8E8E3] pt-5"><h3 className="font-semibold">Vincular persona</h3><label className="block text-sm font-medium">Persona<select className={inputClass} {...form.register('personId')}><option value="">Seleccionar persona</option>{people.map((person) => <option key={person.id} value={person.id}>{person.fullName}</option>)}</select>{form.formState.errors.personId && <small className="text-red-700">{form.formState.errors.personId.message}</small>}</label><label className="block text-sm font-medium">Relación<select className={inputClass} {...form.register('role')}><option value="owner">Propietario</option><option value="tenant">Inquilino</option></select></label><div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm font-medium">Desde<input type="date" className={inputClass} {...form.register('validFrom')} />{form.formState.errors.validFrom && <small className="text-red-700">{form.formState.errors.validFrom.message}</small>}</label><label className="block text-sm font-medium">Hasta (opcional)<input type="date" className={inputClass} {...form.register('validTo')} />{form.formState.errors.validTo && <small className="text-red-700">{form.formState.errors.validTo.message}</small>}</label></div><button disabled={form.formState.isSubmitting || loading || people.length === 0} className="min-h-11 w-full rounded-lg bg-[#CA3500] px-4 text-sm font-medium text-white disabled:opacity-50">{form.formState.isSubmitting ? 'Guardando…' : 'Registrar membresía'}</button></form>
+      </div>
+    </aside>
+  </div>;
+}
