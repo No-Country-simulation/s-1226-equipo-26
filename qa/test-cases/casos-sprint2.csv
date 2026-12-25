@@ -1,0 +1,38 @@
+ID,Historia,Caso,Resultado esperado,Prioridad,Estado,Fecha,Evidencia / Issue
+TC-RES-01,ED-210/214,Residente reserva un espacio libre en una franja disponible,201; reserva confirmada y visible en su listado,Alta,Pendiente,,
+TC-RES-02,ED-214,Dos requests en paralelo para el mismo espacio y la misma franja,Exactamente una 201 y la otra 409; ninguna 500,Alta,Pendiente,,
+TC-RES-03,ED-214,Diez requests en paralelo para el mismo espacio y la misma franja,Una 201 y nueve 409; ninguna 500; queda una sola reserva confirmada,Alta,Pendiente,,
+TC-RES-04,ED-210/214,Reserva que se solapa parcialmente con otra confirmada (10:00-11:00 vs 10:30-11:30),409 sin exponer información interna,Alta,Pendiente,,
+TC-RES-05,ED-210/214,Reservas consecutivas que se tocan en el borde (10:00-11:00 y 11:00-12:00),"Ambas 201; no hay solapamiento falso (rango [inicio, fin))",Alta,Pendiente,,
+TC-RES-06,ED-210/214,Dos espacios distintos en la misma franja,Ambas 201,Media,Pendiente,,
+TC-RES-07,ED-210/214,Cancelar una reserva y volver a reservar ese bloque,Cancelación 200 con estado cancelada; la nueva reserva 201,Alta,Pendiente,,
+TC-RES-08,ED-211/214,Reserva que excede la capacidad del espacio,Error distinguible por la regla de capacidad; no 500,Media,Pendiente,,
+TC-RES-09,ED-211/214,Reserva fuera de la franja horaria permitida del espacio,Error distinguible por la regla de franja; no 500,Media,Pendiente,,
+TC-RES-10,ED-211/214,Reserva que supera la duración máxima,Error distinguible por la regla de duración; no 500,Media,Pendiente,,
+TC-RES-11,ED-211/214,Reserva que no cumple la anticipación (muy pronto o muy lejos),Error distinguible por la regla de anticipación; no 500,Media,Pendiente,,
+TC-RES-12,ED-210/214,Reserva con fin anterior o igual al inicio,400 con el campo afectado,Media,Pendiente,,
+TC-RES-13,ED-210/214,Otro residente de la misma unidad intenta cancelar una reserva ajena,403 o 404; la reserva sigue confirmada,Alta,Pendiente,,
+TC-RES-14,ED-206/214,Por interfaz: un segundo usuario elige un bloque ya tomado,Mensaje claro de bloque no disponible; sin 500,Media,Pendiente,,
+TC-DEL-01,ED-209/215,Portería registra una entrega con foto para la unidad 402,"Queda en estado recibido, asociada a la unidad 402 y a su edificio; la foto queda en Storage",Alta,Pendiente,,
+TC-DEL-02,ED-209/215,Portería marca la entrega como notificada,Estado notificado y el residente de la 402 ve el aviso en su bandeja (in-app),Alta,Pendiente,,Decisión EST-4
+TC-DEL-03,ED-209/215,Portería registra el retiro con código o firma,"Estado retirado con quién retiró y cuándo; el residente ve el estado retirado",Alta,Pendiente,,
+TC-DEL-04,ED-209/215,Intentar retirar una entrega ya retirada,Rechazado con código de error y sin cambios en el registro,Alta,Pendiente,,
+TC-DEL-05,ED-209/215,Retirar una entrega sin haberla marcado como notificada,Se permite y el retiro queda registrado,Media,Pendiente,,
+TC-DEL-06,ED-209/215,Alta de entrega cuando Storage falla,El alta se completa sin foto y el registro no se pierde,Alta,Pendiente,,
+TC-DEL-07,ED-209/215,Residente pide entregas de otra unidad,Solo ve las de su unidad; la ajena devuelve 403 o 404 sin datos,Alta,Pendiente,,
+TC-DEL-08,ED-209/215,Revisar eventos del ciclo de delivery,"Cada transición (recibido, notificado, retirado) deja su evento con actor y fecha",Alta,Pendiente,,
+TC-DEL-09,ED-209/215,Llega un paquete sin unidad identificable,Queda registrado como sin asignar hasta identificarlo; no se rechaza,Media,Pendiente,,Decisión REG-6
+TC-DEL-10,ED-209/215,Retira la entrega otro miembro vigente de la unidad (no el titular),Se permite y queda registrado el nombre de quien retiró,Media,Pendiente,,Decisión REG-7
+TC-TKT-01,ED-212/215,Residente crea un ticket de cada tipo (incidente/mantenimiento/solicitud),Los 3 se crean con el mismo endpoint en estado Abierto y se filtran por type,Alta,Pendiente,,
+TC-TKT-02,ED-212/215,Admin asigna responsable y pasa el ticket a En curso,Ticket con responsable y estado En curso,Alta,Pendiente,,
+TC-TKT-03,ED-212/215,Se resuelve un ticket En curso,Estado Resuelto y queda en el historial de la unidad,Alta,Pendiente,,
+TC-TKT-04,ED-212/215,Residente intenta asignar responsable,403 y sin cambios en el ticket,Alta,Pendiente,,
+TC-TKT-05,ED-212/215,Portería intenta asignar responsable,403 y sin cambios en el ticket,Alta,Pendiente,,
+TC-TKT-06,ED-212/215,Un ticket Resuelto intenta volver a En curso,Rechazado con código de error; para reabrir se crea un ticket nuevo relacionado,Alta,Pendiente,,Decisión EST-2
+TC-TKT-07,ED-212/215,Pasar de Abierto a Resuelto con comentario de resolución,Se permite y el comentario queda guardado,Media,Pendiente,,Decisión EST-1
+TC-TKT-08,ED-212/215,Pasar de Abierto a Resuelto sin comentario de resolución,Rechazado (400) y el ticket sigue Abierto,Alta,Pendiente,,Decisión EST-1
+TC-TKT-09,ED-212/215,Cambiar el estado de un ticket inexistente,404 sin efectos ni eventos,Media,Pendiente,,
+TC-TKT-10,ED-212/215,Crear un ticket de área común sin unidad,Se crea sin unidad y Admin lo ve en el listado,Media,Pendiente,,
+TC-TKT-11,ED-212/215,Residente y Admin listan tickets,Residente ve solo los de su unidad; Admin ve todos los de su edificio,Alta,Pendiente,,
+TC-TKT-12,ED-212/215,Crear un ticket cuando el adjunto falla,El ticket se crea igual,Media,Pendiente,,
+TC-TKT-13,ED-212/215,Revisar eventos del ciclo de ticket,"Cada transición deja su evento con actor, fecha y estado nuevo",Alta,Pendiente,,
