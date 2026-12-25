@@ -38,8 +38,12 @@ npm run api                        # colección Postman contra la API (entorno c
 Los bugs se registran como **Issues** en el GitHub Project del equipo, con la plantilla "Reporte de bug":
 
 - Título: `[Bug] T001 descripción corta` (número correlativo).
-- Etiquetas: `bug`, severidad y sprint.
-- Enlazado a la historia que afecta (ej.: "Relacionado con #12").
+- Etiquetas: `bug` + área (`Backend` o `Frontend`) + sprint (`Sprint 1`, `Sprint 2`, …). La severidad se indica en el cuerpo del issue.
+- Proyecto: Ediflow Backlog, con Status **Testing**. Nunca dejarlo en la columna del área (regla acordada con PM).
+- Enlazado a la historia y al caso de prueba que afecta (ej.: "Relacionado con #12", `TC-AUTH-07`).
+- Evidencia (capturas o PDF) **sin tokens, contraseñas ni claves**.
+- El dev corrige en una rama `fix/ED-xx-...` con PR a `dev`. QA re-testea y aprueba por comportamiento; la revisión de código y el merge son del Tech Lead.
+- Cuando el fix está en `dev`, QA cierra el issue con **Close with comment** (resumen del re-test) y lo mueve a **Done**.
 
 Severidades: **Crítica** (fuga de datos o bloquea un flujo de la demo), **Alta** (función principal falla sin alternativa), **Media** (falla con alternativa), **Baja** (visual o texto).
 
