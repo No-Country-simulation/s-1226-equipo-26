@@ -239,6 +239,7 @@ async function main(): Promise<void> {
   assertSafeEnvLines(backendContent, [
     'EDIFLOW_APP_DB_PASSWORD',
     'QR_SECRET',
+    'SEED_DEMO_PASSWORD',
   ]);
   const secrets = resolveLocalSecrets(
     mergeLocalSecretEnvironments(parse(backendContent), process.env),
@@ -249,6 +250,7 @@ async function main(): Promise<void> {
   redactionSecrets.push(
     secrets.dbPassword,
     secrets.qrSecret,
+    secrets.seedDemoPassword,
     values.adminDatabaseUrl,
     values.appDatabaseUrl,
     values.adminConnection.password,
@@ -280,7 +282,7 @@ async function main(): Promise<void> {
     `Setup local completo (modo ${mode}). Se verificó ediflow_app y se actualizaron backend/.env y frontend/.env.local.`,
   );
   console.log(
-    `Secretos generados en esta corrida: EDIFLOW_APP_DB_PASSWORD=${secrets.generatedDbPassword ? 'sí' : 'no'}, QR_SECRET=${secrets.generatedQrSecret ? 'sí' : 'no'}.`,
+    `Secretos generados en esta corrida: EDIFLOW_APP_DB_PASSWORD=${secrets.generatedDbPassword ? 'sí' : 'no'}, QR_SECRET=${secrets.generatedQrSecret ? 'sí' : 'no'}, SEED_DEMO_PASSWORD=${secrets.generatedSeedDemoPassword ? 'sí' : 'no'}.`,
   );
 }
 

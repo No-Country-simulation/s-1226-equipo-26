@@ -24,8 +24,10 @@ const status = {
 const secrets = {
   dbPassword: 'db-test-password',
   qrSecret: 'q'.repeat(32),
+  seedDemoPassword: 'demo-test-password',
   generatedDbPassword: false,
   generatedQrSecret: false,
+  generatedSeedDemoPassword: false,
 };
 
 const connections = {
@@ -62,6 +64,7 @@ describe('setup local', () => {
       {
         EDIFLOW_APP_DB_PASSWORD: secrets.dbPassword,
         QR_SECRET: secrets.qrSecret,
+        SEED_DEMO_PASSWORD: secrets.seedDemoPassword,
       },
       () => {
         throw new Error('no debe generar secretos');
@@ -72,28 +75,36 @@ describe('setup local', () => {
   });
 
   it('genera solamente los secretos ausentes', () => {
-    const generated = ['generated-db', 'generated-qr'];
+    const generated = ['generated-db', 'generated-qr', 'generated-demo'];
     const result = resolveLocalSecrets({}, () => generated.shift()!);
 
     expect(result).toEqual({
       dbPassword: 'generated-db',
       qrSecret: 'generated-qr',
+      seedDemoPassword: 'generated-demo',
       generatedDbPassword: true,
       generatedQrSecret: true,
+      generatedSeedDemoPassword: true,
     });
   });
 
   it('genera solo QR_SECRET cuando la contraseña ya existe', () => {
+    const generated = ['generated-qr', 'generated-demo'];
     const result = resolveLocalSecrets(
-      { EDIFLOW_APP_DB_PASSWORD: secrets.dbPassword },
-      () => 'generated-qr',
+      {
+        EDIFLOW_APP_DB_PASSWORD: secrets.dbPassword,
+        SEED_DEMO_PASSWORD: secrets.seedDemoPassword,
+      },
+      () => generated.shift()!,
     );
 
     expect(result).toEqual({
       dbPassword: secrets.dbPassword,
       qrSecret: 'generated-qr',
+      seedDemoPassword: secrets.seedDemoPassword,
       generatedDbPassword: false,
       generatedQrSecret: true,
+      generatedSeedDemoPassword: false,
     });
   });
 
@@ -191,6 +202,7 @@ describe('setup local', () => {
         SUPABASE_JWT_ISSUER: 'http://127.0.0.1:54321/auth/v1',
         SUPABASE_SERVICE_ROLE_KEY: 'service-test',
         QR_SECRET: secrets.qrSecret,
+        SEED_DEMO_PASSWORD: secrets.seedDemoPassword,
       },
       frontend: {
         NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321',
@@ -349,5 +361,99 @@ describe('setup local', () => {
         'a%20b',
       ]),
     ).toBe('falló [REDACTED] con [REDACTED]');
+  });
+
+  // --- SEED_DEMO_PASSWORD (T-49) ---
+
+  it('genera SEED_DEMO_PASSWORD cuando falta', () => {
+    const generated = ['generated-db', 'generated-qr', 'generated-demo'];
+    const result = resolveLocalSecrets({}, () => generated.shift()!);
+
+    expect(result).toEqual({
+      dbPassword: 'generated-db',
+      qrSecret: 'generated-qr',
+      seedDemoPassword: 'generated-demo',
+      generatedDbPassword: true,
+      generatedQrSecret: true,
+      generatedSeedDemoPassword: true,
+    });
+  });
+
+  it('conserva SEED_DEMO_PASSWORD existente sin regenerarla', () => {
+    const result = resolveLocalSecrets(
+      {
+        EDIFLOW_APP_DB_PASSWORD: secrets.dbPassword,
+        QR_SECRET: secrets.qrSecret,
+        SEED_DEMO_PASSWORD: 'existing-demo-password',
+      },
+      () => {
+        throw new Error('no debe generar secretos');
+      },
+    );
+
+    expect(result).toEqual({
+      dbPassword: secrets.dbPassword,
+      qrSecret: secrets.qrSecret,
+      seedDemoPassword: 'existing-demo-password',
+      generatedDbPassword: false,
+      generatedQrSecret: false,
+      generatedSeedDemoPassword: false,
+    });
+  });
+
+  it('genera solo SEED_DEMO_PASSWORD cuando las otras ya existen', () => {
+    const result = resolveLocalSecrets(
+      {
+        EDIFLOW_APP_DB_PASSWORD: secrets.dbPassword,
+        QR_SECRET: secrets.qrSecret,
+      },
+      () => 'generated-demo',
+    );
+
+    expect(result).toEqual({
+      dbPassword: secrets.dbPassword,
+      qrSecret: secrets.qrSecret,
+      seedDemoPassword: 'generated-demo',
+      generatedDbPassword: false,
+      generatedQrSecret: false,
+      generatedSeedDemoPassword: true,
+    });
+  });
+
+  it('rechaza caracteres de control en SEED_DEMO_PASSWORD', () => {
+    expect(() =>
+      resolveLocalSecrets(
+        { SEED_DEMO_PASSWORD: 'a\0b' },
+        () => 'generated',
+      ),
+    ).toThrow(/segura/);
+  });
+
+  it('incluye SEED_DEMO_PASSWORD en mergeLocalSecretEnvironments', () => {
+    const result = mergeLocalSecretEnvironments(
+      {},
+      { SEED_DEMO_PASSWORD: 'from-process' },
+    );
+
+    expect(result).toMatchObject({ SEED_DEMO_PASSWORD: 'from-process' });
+  });
+
+  it('rechaza conflictos de SEED_DEMO_PASSWORD entre process.env y el archivo', () => {
+    expect(() =>
+      mergeLocalSecretEnvironments(
+        { SEED_DEMO_PASSWORD: 'file-value' },
+        { SEED_DEMO_PASSWORD: 'process-value' },
+      ),
+    ).toThrow(/difiere/);
+  });
+
+  it('buildLocalSetupValues incluye SEED_DEMO_PASSWORD en backend', () => {
+    const result = buildLocalSetupValues(status, 'host', {
+      ...secrets,
+      seedDemoPassword: 'demo-secret',
+      generatedSeedDemoPassword: false,
+    });
+
+    expect(result.backend.SEED_DEMO_PASSWORD).toBe('demo-secret');
   });
 });

@@ -18,8 +18,10 @@ export interface SupabaseLocalStatus {
 export interface LocalSecrets {
   dbPassword: string;
   qrSecret: string;
+  seedDemoPassword: string;
   generatedDbPassword: boolean;
   generatedQrSecret: boolean;
+  generatedSeedDemoPassword: boolean;
 }
 
 export interface LocalConnection {
@@ -40,7 +42,7 @@ export interface LocalSetupValues {
 }
 
 const APP_ROLE = 'ediflow_app';
-const SECRET_KEYS = ['EDIFLOW_APP_DB_PASSWORD', 'QR_SECRET'] as const;
+const SECRET_KEYS = ['EDIFLOW_APP_DB_PASSWORD', 'QR_SECRET', 'SEED_DEMO_PASSWORD'] as const;
 
 export function generateLocalSecret(): string {
   return randomBytes(32).toString('base64url');
@@ -83,8 +85,10 @@ export function resolveLocalSecrets(
 ): LocalSecrets {
   const existingDbPassword = env.EDIFLOW_APP_DB_PASSWORD;
   const existingQrSecret = env.QR_SECRET;
+  const existingSeedDemoPassword = env.SEED_DEMO_PASSWORD;
   const hasDbPassword = Boolean(existingDbPassword?.trim());
   const hasQrSecret = Boolean(existingQrSecret?.trim());
+  const hasSeedDemoPassword = Boolean(existingSeedDemoPassword?.trim());
 
   if (hasQrSecret && existingQrSecret!.trim().length < 32) {
     throw new Error(
@@ -94,6 +98,7 @@ export function resolveLocalSecrets(
   for (const [name, value] of [
     ['EDIFLOW_APP_DB_PASSWORD', existingDbPassword],
     ['QR_SECRET', existingQrSecret],
+    ['SEED_DEMO_PASSWORD', existingSeedDemoPassword],
   ] as const) {
     if (value && /[\0\r\n\u2028\u2029]/.test(value)) {
       throw new Error(`${name} contiene caracteres que no se pueden guardar de forma segura.`);
@@ -103,8 +108,10 @@ export function resolveLocalSecrets(
   return {
     dbPassword: hasDbPassword ? existingDbPassword! : generate(),
     qrSecret: hasQrSecret ? existingQrSecret! : generate(),
+    seedDemoPassword: hasSeedDemoPassword ? existingSeedDemoPassword! : generate(),
     generatedDbPassword: !hasDbPassword,
     generatedQrSecret: !hasQrSecret,
+    generatedSeedDemoPassword: !hasSeedDemoPassword,
   };
 }
 
@@ -373,6 +380,7 @@ export function buildLocalSetupValues(
       SUPABASE_JWT_ISSUER: `${withoutTrailingSlash(apiVerificationUrl.toString())}/auth/v1`,
       SUPABASE_SERVICE_ROLE_KEY: serviceRoleKey,
       QR_SECRET: secrets.qrSecret,
+      SEED_DEMO_PASSWORD: secrets.seedDemoPassword,
     },
     frontend: {
       NEXT_PUBLIC_SUPABASE_URL: withoutTrailingSlash(apiVerificationUrl.toString()),
