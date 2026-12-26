@@ -2,11 +2,13 @@
 
 > **Estado del delta ED-116:** implementado en desarrollo con evidencia de T-44 a T-47 y verificación de contrato/regresión dirigida de T-48. C4 certifica PASS sobre OpenAPI servido por HTTP real (`output/ed116-t48-audit-c4.log`) y el cierre ejecuta sus checks en `output/ed116-c10-verify.log`. Los unitarios y los E2E focused están en verde; la suite E2E global no queda certificada por dependencias de seed y limitaciones heredadas del entorno (`output/ed116-t48-regression.log`). `R-ACC-01` a `R-ACC-10` conservan su implementación; `R-ACC-11` y `R-ACC-12` quedan implementados. No se declara aprobación QA ni despliegue: TC-ACC-03/04 requieren ED-109/116, TC-QR sigue su CSV y el E2E tardío permanece bloqueado hasta que ED-110 entregue la lista acotada. El historial §8 registra la evidencia y los commits.
 
+> **Delta ED-117 (aprobado):** incorpora RF-20 y UC-11 para el precache de portería y los escenarios del dataset de demo. Aprobado el 2026-12-26 para redactar `tasks.md` desde `T-49`; no declara implementación, aprobación QA ni despliegue.
+
 ## 1. Recorte del área
 
 - **Qué resuelve:** que un residente autorice de antemano la entrada de una visita, que portería compruebe en el momento que esa persona es legítima y que el ingreso y egreso efectivos queden trazados con su autorización y validador — sin llamar al residente por teléfono ni depender de un registro manual.
-- **Requisitos que cubre:** RF-08, RF-09, RF-10 (validación y registro del ingreso), RF-11 (registro del egreso) y RF-13 (transversal); con RF-06 (membresía vigente) y RF-07 (turnos) como dependencias indirectas.
-- **Fuera de alcance:** el panel de portería y su precache (ED-110, ED-117), el diseño visual del pase (ED-104, que coordina con esta spec), la autenticación y los roles (ED-113, transversal) y la emisión de pases adicionales sobre una visita ya creada (decisión §7-7).
+- **Requisitos que cubre:** RF-08, RF-09, RF-10 (validación y registro del ingreso), RF-11 (registro del egreso), RF-13 (transversal) y RF-20 (precache de visitas del día para portería); con RF-06 (membresía vigente) y RF-07 (turnos) como dependencias indirectas.
+- **Fuera de alcance:** el panel de portería en vivo (ED-110), el diseño visual del pase (ED-104, que coordina con esta spec), la autenticación y los roles (ED-113, transversal) y la emisión de pases adicionales sobre una visita ya creada (decisión §7-7).
 - **Recurrencia en S1:** cada fecha configurada se materializa como una visita independiente con su propio pase y ciclo de vida (decisión §7-1).
 
 ## 2. Actores del área
@@ -14,12 +16,13 @@
 | Actor | Objetivo en esta área | Qué puede hacer | Qué no puede hacer |
 | --- | --- | --- | --- |
 | Residente | autorizar una visita y entregarle un pase | preautorizar la visita, ver y compartir sus pases vigentes, acotar la ventana del pase al emitir y cancelar las visitas que creó | autorizar visitas de una unidad donde no tiene membresía vigente; cancelar visitas creadas por otro residente; revocar pases individualmente; ver pases o metadatos de visita de otro residente; validar pases |
-| Portería | validar la entrada y dejar trazado quién entra y sale sin frenar la fila | presentar un pase (escaneado o por código manual), registrar ingreso y egreso con turno vigente en el edificio y conocer el motivo exacto de un rechazo | emitir o revocar pases; ver el material interno del pase; crear visitas; registrar accesos de otro edificio o sin turno vigente |
+| Portería | validar la entrada, dejar trazado quién entra y sale e iniciar la tablet con el contexto de su edificio | presentar un pase (escaneado o por código manual), registrar ingreso y egreso con turno vigente en el edificio, consultar las visitas del día de su edificio y conocer el motivo exacto de un rechazo | emitir o revocar pases; ver el material interno del pase; crear visitas; registrar accesos de otro edificio o sin turno vigente; ver visitas de otro edificio u organización |
 | Administración | cortar una autorización comprometida | cancelar una visita programada de su organización | revocar pases individualmente; reemitir un pase revocado o consumido |
 | Sistema | dejar rastro verificable | emitir los eventos de las transiciones con actor explícito | omitir el evento de una transición que ocurrió |
 
 ## 3. Reglas que esta área no puede romper
 
+- RN-03 — un usuario ve solo datos de los edificios donde tiene rol. El edificio activo no se elige por URL, se resuelve por sesión.
 - RN-09 — una visita pertenece a una unidad y exige ventana y motivo; su ventana comienza después del instante de creación y el instante igual o pasado se rechaza.
 - RN-10 — cada fecha de una recurrencia materializa una visita independiente con su pase; su estado y cancelación son independientes y nunca se emite una ventana extendida.
 - RN-11 — un pase se consume una sola vez, de forma atómica.
@@ -38,7 +41,8 @@
 
 - **Qué cambia para el usuario:** la autorización deja de viajar por WhatsApp; el visitante llega con un pase que portería comprueba en segundos, el residente conserva el control (ventana, cancelación) y cada ingreso y egreso efectivo queda trazado con quién lo validó.
 - **Criterio de éxito (medible):** en ED-115 quedan probados con tests el servicio interno de consumo (dos presentaciones simultáneas del mismo pase producen exactamente un consumo; todo rechazo responde con motivo legible en menos de 1 s) y la API de emisión, lectura y cancelación. En ED-116 deben probarse el registro atómico de ingreso y egreso, sus rechazos y su trazabilidad. TC-ACC-01 y TC-ACC-02 se cierran con ED-108/ED-104; TC-ACC-03 y TC-ACC-04 se verifican conjuntamente entre ED-109 y ED-116; la actualización del panel corresponde a ED-110. Los TC-QR conservan la asignación vigente en `qa/test-cases/`; esta spec no reasigna responsables.
-- **Cómo sabremos que falló:** portería vuelve a llamar al residente para confirmar visitas ya autorizadas; aparecen rechazos sin motivo, pases que validan fuera de su ventana, edificio o unidad, accesos abiertos sin egreso, salidas sin ingreso previo o hechos sin su evento en la bitácora.
+- **Criterio de éxito ED-117:** portería puede pintar al arrancar la tablet las visitas del día de su edificio con cero registros de otro edificio u organización; repetir la carga del dataset no duplica registros y permite ejecutar los casos de aislamiento y pases.
+- **Cómo sabremos que falló:** portería vuelve a llamar al residente para confirmar visitas ya autorizadas; aparecen rechazos sin motivo, pases que validan fuera de su ventana, edificio o unidad, accesos abiertos sin egreso, salidas sin ingreso previo o hechos sin su evento en la bitácora. El precache también falla si omite visitas del día o incluye datos de otro edificio u organización.
 
 ## 5. Historias priorizadas
 
@@ -101,12 +105,32 @@
 - La membresía vencida del residente no bloquea el cierre de un acceso abierto (resolución RN-06/RN-17).
 - Para seleccionar un ingreso abierto fuera de día, la lista de personas dentro debe incluirlo con su nombre de visitante; esa lectura acotada es dependencia bloqueante de ED-110 (§7-8) y no se certifica usando un ID manual.
 
+### P1-8 · Portería recibe el precache de las visitas del día — se entrega sola
+
+- **Actor · valor:** Portería · inicia la tablet con el contexto de su edificio sin esperar a la actualización en vivo.
+- **Escenarios** (RF-20 · UC-11):
+  - Dado portería con staff activo y turno vigente en un edificio, y visitas cuya ventana se superpone al día local de ese edificio · Cuando la tablet arranca en frío e indica ese edificio · Entonces recibe únicamente las visitas del día de ese edificio y puede pintar el precache de inmediato, sin realizar escrituras ni exponer material de pases.
+  - Dado que la solicitud omite el edificio o indica un identificador inválido · Cuando la tablet consulta el precache · Entonces se rechaza indicando el campo afectado, sin asumir ni agregar edificios implícitamente.
+  - Dado portería con sesión válida · Cuando solicita el precache de otro edificio de la misma organización, de otra organización, inexistente o de un edificio donde no tiene turno vigente · Entonces se rechaza con el mismo criterio sin revelar si el edificio existe ni exponer visitas ajenas (RF-02, RN-03, RN-16).
+  - Dado una visita que no se superpone al día local · Cuando se consulta el precache · Entonces no aparece entre las visitas del día.
+  - Dado el arranque en frío sin conexión en vivo · Cuando se consulta el precache · Entonces la tablet dispone del contexto inicial y no depende de una actualización en vivo (UC-11).
+
 ### P2 · El rechazo identificable queda en la bitácora
 
 - **Actor · valor:** Administración · detectar abuso o confusión sin esperar el reclamo.
 - **Escenarios**:
   - Dado una presentación rechazada que identifica al pase (usado, revocado, vencido, aún no vigente, o de otro edificio o unidad) · Cuando se rechaza · Entonces el rechazo queda en la bitácora con quién lo presentó y el motivo.
   - Dado una presentación irreconocible (manipulada o con código inexistente) · Cuando se rechaza · Entonces no genera evento de dominio ni revela información; su traza queda solo en el registro técnico del servidor, sin datos personales (RN-18, RNF-25).
+
+### P2-9 · El dataset de demo permite repetir las pruebas de accesos
+
+- **Actor · valor:** QA · ejecuta los casos de aislamiento y pases sobre datos ficticios y reproducibles.
+- **Escenarios** (ED-117 · TC-MT-01 a 04 · TC-QR-01 a 08):
+  - Dado el dataset de demo cargado dos veces · Cuando se comparan los registros · Entonces no hay duplicados y las cinco cuentas fijas entran con su rol.
+  - Dado el dataset de demo · Cuando se revisa su estructura · Entonces incluye Torre Andes con dos torres y 60 unidades, un edificio B para pruebas de aislamiento y las cuentas de administración y residente de B; el edificio C permanece en otra organización para verificar el aislamiento entre tenants.
+  - Dado un propietario y un inquilino en la misma unidad con vigencias distintas · Cuando se evalúan sus membresías · Entonces cada vigencia se respeta independientemente (RN-06).
+  - Dado los casos TC-MT-01 a 04 y TC-QR-01 a 08 · Cuando QA prepara su ejecución · Entonces el dataset contiene datos ficticios suficientes para cada caso, incluidos pases vigentes, vencidos, usados, aún no vigentes y revocados, y ningún registro usa nombres genéricos de prueba (`test`, `prueba` o `asdf`).
+  - Dado un usuario de una organización · Cuando intenta acceder a datos de otro edificio u organización · Entonces la operación se rechaza y no se exponen respuestas ni escrituras ajenas (RF-02, RNF-02).
 
 ## 6. Requisitos
 
@@ -124,6 +148,8 @@
 | R-ACC-10 | Cada fecha de una recurrencia materializa una visita independiente con su propio pase y ventana; su ciclo de vida y cancelación son por ocurrencia y nunca se emite un pase de ventana extendida | RF-08 · RN-10 · UC-07 | P1-1 | implementado |
 | R-ACC-11 | Portería autorizada registra el ingreso efectivo de una visita con pase válido, conservando fecha, pase, validador y unidad, dejando la visita en curso y confirmando el hecho y su evento en el mismo acto | RF-10, RF-13 · RN-11, RN-16, RN-18, RN-21 · UC-09 · 02-dominio/04-estados.md | P1-7 | implementado |
 | R-ACC-12 | Portería autorizada registra el egreso y cierra el ingreso abierto de esa ocurrencia, conservando fecha y validador, dejando la visita finalizada y confirmando el hecho y su evento en el mismo acto; no existe egreso sin ingreso abierto | RF-11, RF-13 · RN-16, RN-17, RN-18, RN-21 · UC-10 · 02-dominio/04-estados.md | P1-7 | implementado |
+| R-ACC-13 | Portería autorizada indica explícitamente el edificio que opera y obtiene en el arranque en frío las visitas que se superponen al día local de ese edificio; el servidor contrasta el edificio contra el rol y turno vigente, rechaza solicitudes sin edificio válido o fuera de ámbito sin oráculo ni agregación implícita, no expone material de pases y no realiza escrituras | RF-20 · RF-02 · RN-03 · RN-16 · RNF-02 · UC-11 | P1-8 | aprobado |
+| R-ACC-14 | El entorno de demo de ED-117 proporciona datos ficticios reproducibles, sin duplicados al repetir la carga, con cinco cuentas fijas, membresías de vigencias distintas y pases suficientes para los casos de aislamiento y QR | ED-117 · RF-02 · RF-06 · RF-09 · RN-06 · RNF-02 · RNF-26 · UC-11 | P2-9 | aprobado |
 
 ## 7. Decisiones y preguntas abiertas
 
@@ -140,6 +166,7 @@ Decisiones de trabajo del área. El plazo de issue #25 cubrió cinco frentes esp
 | 7 | **Emisión adicional:** queda fuera de S1. La emisión inicial ocurre al crear las visitas; no existe revocación ni reemisión individual. | Ningún RF/RN/UC pide pases adicionales; UC-07 emite al crear y UC-08 es solo lectura. Poder reconsultar el mismo material reduce la necesidad de reemplazo. | El contrato borrador se alinea en tasks T-15; un flujo nuevo exigiría editar RF-09/UC-07 y esta spec. |
 | 8 | **Check-out por ingreso abierto:** ED-116 recibe el ingreso abierto seleccionado; escanear el pase para registrar la salida queda fuera de S1. | Kevin eligió el contrato mínimo el 2026-12-23; ED-109/ED-110 obtienen el ingreso desde la lista de personas dentro. Para ingresos fuera de día, ED-110 debe listar solo los abiertos del edificio: es dependencia bloqueante del E2E tardío. UC-10 se editó en el mismo acto. | Contrato de entrada y pruebas en `plan.md` §11; lectura acotada de la lista tardía en ED-110; TC-ACC-04. |
 | 9 | **Rechazos de check-out:** no existe `access: rejected`; solo el egreso exitoso emite `access: checked_out`. Un ID que no identifica una entrada abierta accesible, uno ya cerrado o el perdedor de la carrera recibe el mismo `409` genérico, sin revelar existencia ni motivo. | Kevin eligió no ampliar el catálogo el 2026-12-23 y el plan §11.3 aprobado fija el `409` genérico idéntico. RN-18 cubre rechazos que identifican un pase, no comandos de egreso rechazados; UC-10 queda alineada con ese contrato en el mismo acto. | Mapeo de errores y pruebas en `plan.md` §11.3; no se crea acción de auditoría. |
+| 10 | **Precache ED-117 (`buildingId` obligatorio y contrastado):** el precache exige que la tablet declare explícitamente el edificio que opera; el servidor **nunca** lo trata como autoridad ni infiere o agrega edificios implícitamente, sino que lo contrasta contra staff activo, turno vigente y aislamiento antes de leer. Hereda el día local y el ámbito de portería ya aprobados. | Kevin eligió la opción 1 el 2026-12-26: la sesión HTTP es stateless (sin `building_id` en el JWT ni estado persistido), así que no se puede inferir el edificio elegido en portería multi-edificio sin añadir persistencia fuera de S1. Mismo principio de alcance declarado y contrastado que §7-5. | Contrato HTTP, validación en el borde y respuesta uniforme ante edificio fuera de ámbito en `plan.md` §12.4. |
 
 ## 8. Historial de cambios (solo se agrega)
 
@@ -165,3 +192,6 @@ Decisiones de trabajo del área. El plazo de issue #25 cubrió cinco frentes esp
 | 2026-12-23 | UC-10, P1-7 y §7-9 | `409` con causa visible → `409` genérico idéntico, sin existencia ni motivo | Alinear el origen con el contrato ya aprobado en `plan.md` §11.3 y con las pruebas HTTP; no cambia el comportamiento implementado | C-10 |
 | 2026-12-23 | R-ACC-11/R-ACC-12 · OpenAPI | Banner global que negaba implementación → documento en borrador con estado autoritativo solo para `/access-events` ED-116; las demás etiquetas no certifican implementación | Corregir la contradicción servida sin reetiquetar módulos ajenos. Rojo A7 certificado y verificación B3 independiente; evidencia: `output/ed116-t48-openapi-scope-red.log` y `output/ed116-t48-openapi-scope-green.log` | C-10 |
 | 2026-12-23 | R-ACC-11/R-ACC-12 · cierre C-10 | Sin cambio de requisito | C4 PASS con `GET /docs-s1-json` real y 90/90 tests de contrato; ataque3 PASS sin hallazgos (informe inline por denegación de escritura); checks y límites en `output/ed116-c10-verify.log`. Evidencia C4: `output/ed116-t48-audit-c4.log` | C-10 |
+| 2026-12-26 | Delta ED-117 · RF-20, R-ACC-13 y R-ACC-14 | ED-117 excluido y sin requisitos → precache y dataset de demo incorporados como delta en revisión | Incorporar RF-20/UC-11 y los escenarios de demo y aislamiento; no declara implementación ni aprobación QA | — |
+| 2026-12-26 | Delta ED-117 · P1-8, R-ACC-13 y §7-10 | `buildingId` opcional / propuesta de inferencia por sesión → `buildingId` obligatorio declarado y contrastado contra rol y turno vigente, sin agregación ni inferencia implícita; rechazo uniforme fuera de ámbito o sin turno | Decisión de Kevin (opción 1) sobre `feature/ED-117-seed-precache`: la sesión es stateless y el JWT no lleva `building_id`, alineado con §7-5 y RN-03/RN-16 | — |
+| 2026-12-26 | Delta ED-117 · R-ACC-13 y R-ACC-14 | `en revisión` → `aprobado` por Kevin | Aprobados `spec.md` (P1-8/P2-9/§7-10) y `plan.md` §12 (`403` uniforme, `ADMIN_A` org-wide y seed local automatizado con `SEED_DEMO_PASSWORD`); habilita redactar `tasks.md` desde `T-49` | — |

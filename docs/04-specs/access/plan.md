@@ -6,9 +6,9 @@ fecha: 2026-12-23
 
 # PLAN — ACCESOS · cómo se construye
 
-> **Estado por incrementos:** las secciones 1–10 documentan ED-115 v0.9 aprobado como base histórica; la sección 11 contiene el plan ED-116 aprobado el 2026-12-23. Para ED-116, el delta de spec re-aprobado y la sección 11 aprobada predominan sobre alcances y asignaciones QA anteriores, solo para `R-ACC-11` y `R-ACC-12`.
+> **Estado por incrementos:** las secciones 1–10 documentan ED-115 v0.9 aprobado como base histórica; la sección 11 contiene el plan ED-116 aprobado el 2026-12-23. Para ED-116, el delta de spec re-aprobado y la sección 11 aprobada predominan sobre alcances y asignaciones QA anteriores, solo para `R-ACC-11` y `R-ACC-12`. La sección 12 contiene el delta ED-117 aprobado el 2026-12-26.
 
-> **Estado:** aprobado. La v0.6 quedó aprobada el 2026-12-21 junto con `tasks.md` v0.3; las v0.7/v0.8 precisaron T-11/T-12 y la v0.9 precisa lectura, paginación y titularidad de T-13, con decisiones explícitas de Kevin del 2026-12-22 y sin cambiar requisitos. Autoriza la implementación por tareas (detalle en §9).
+> **Estado:** aprobado para las secciones 1–12. La v0.6 quedó aprobada el 2026-12-21 junto con `tasks.md` v0.3; las v0.7/v0.8 precisaron T-11/T-12 y la v0.9 precisa lectura, paginación y titularidad de T-13, con decisiones explícitas de Kevin del 2026-12-22 y sin cambiar requisitos. La sección 12 quedó aprobada el 2026-12-26 y habilita redactar `tasks.md` desde `T-49`.
 > **Fuente de comportamiento:** `docs/04-specs/access/spec.md`. Este documento cita los `R-ACC-xx`, `RF-xx`, `RN-xx` y `UC-xx`; no los reescribe.
 > **Contraste realizado sobre:** `feature/ED-115-pase-qr` publicada en `origin`; las citas `archivo:línea` refieren al estado de la rama vigente al escribir este plan.
 
@@ -406,3 +406,99 @@ OpenAPI se limita a reflejar estos contratos y errores. Los errores inesperados 
 - **Datos existentes:** no hay backfill ni alteración de datos históricos. La migración verifica las restricciones existentes antes de aplicar los cambios de permisos; cualquier inconsistencia detiene el despliegue para remediación, no se inventa ni se borra.
 
 Plan aprobado el 2026-12-23: las tareas nuevas comienzan en `T-44` en el mismo `tasks.md` y todas las tareas existentes de ED-115 permanecen cerradas. La implementación solo comienza con las tasks disponibles, una a la vez y con test rojo causal primero.
+
+## 12. Incremento ED-117 · dataset de demo y precache
+
+> **Estado:** aprobado el 2026-12-26. Contiene el delta técnico de `R-ACC-13` y `R-ACC-14` de `spec.md` y habilita las tasks desde `T-49` en `tasks.md`.
+> **Base de trabajo:** rama `feature/ED-117-seed-precache` creada sobre `feature/ED-116-access-events` @ `555f6ce`. PR #66 (`feature/ED-115-tasks` → `dev`) sigue abierto y no se asume que ED-115/ED-116 estén mergeados en `dev`.
+> **Decisión de contrato:** `buildingId` es **obligatorio** en query (`400` si falta o no es UUID válido) y `403` uniforme si `can_access_building(..., 'porter')` devuelve `false`. No se reutiliza `SessionService.resolve()` porque `POST /auth/session` es stateless, el JWT no lleva `building_id` (`docs/02-dominio/05-rls-permisos.md:19`) y `app_buildings_select` mezcla edificios de todos los roles del usuario (`backend/prisma/migrations/20261217090420_rls_structure_write_policies/migration.sql:18-32`).
+> **Decisión de cuentas de demo (local, opción A aprobada):** si una `SEED_AUTH_*` está definida en el entorno, se respeta; si falta, el seed local crea o recupera idempotentemente los usuarios confirmados en Supabase Auth mediante `SUPABASE_SERVICE_ROLE_KEY` (`@supabase/supabase-js`, ya instalado), protegido por un guard estricto de host local sobre `SUPABASE_URL` y `DIRECT_URL` (sin `db` para HTTP Auth). La contraseña inicial de usuarios creados se lee de **`SEED_DEMO_PASSWORD`** (generada por `setup:local` si falta en `backend/.env`, plantilla vacía en `backend/.env.example`, nunca impresa ni versionada). Prohibido versionar contraseñas o ejecutarlo contra hosts no locales.
+> **Decisión de fixtures:** setup privilegiado delimitado a fixtures, sin deshabilitar RLS ni otorgar `BYPASSRLS`. El guard de producción conserva su comportamiento default deny.
+
+### 12.1 Alcance y contraste con el código real
+
+| Elemento | Qué existe hoy | Cambio mínimo |
+| :--- | :--- | :--- |
+| Seed base | `backend/prisma/seed.ts` ya usa IDs fijos y `upsert`, y crea Torre Andes (`:75`, 60 unidades `:162`), Edificio B y Edificio C | Reutilizar la base; no recrear organizaciones, edificios o unidades |
+| Visitas y pases | El seed no tiene fixtures de visitas/pases implementados (`backend/prisma/seed.ts:535`) | Agregar fixtures con IDs fijos, derivación del ámbito y fechas relativas; no inventar accesos ni eventos |
+| Cuentas y membresías | `seed.ts:428-476` ya define 7 cuentas opcionales vía `SEED_AUTH_*` (`ADMIN_A`, `ADMIN_C`, `PORTER_ANDES`, `PORTER_B`, `RESIDENT_ANDES`, `RESIDENT_B`, `RESIDENT_C`); `admin` es por organización en `05-rls-permisos.md:25`. Al 2026-12-26 las 7 `SEED_AUTH_*` están vacías en `backend/.env.example:34-40` y ausentes en `backend/.env`, shell y `docker-compose.yml`, mientras que `docker-compose.yml:17-18` y `backend/.env` sí proveen `DIRECT_URL`, `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY`. Las membresías de demo están en la unidad 101 y comparten ventana (`seed.ts:298-306`, `:331`) | Mantener `ADMIN_A` cubriendo Torre Andes y Edificio B (decisión de Kevin 2026-12-26); resolver `authUserId` usando `SEED_AUTH_*` si está definida o creando/buscando el usuario confirmado en Supabase Auth local con guard de host local (`@supabase/supabase-js`); ubicar el residente de demo en la unidad 402 y dar vigencias distintas a propietario e inquilino |
+| Turnos | Los turnos se calculan con `new Date()` y el `upsert` no renueva las fechas (`backend/prisma/seed.ts:393-410`) | Actualizar `startsAt`/`endsAt` en el `upsert` para que repetir el seed no deje turnos vencidos |
+| Precache | El contrato `GET /porteria/visits/today` está en OpenAPI (`backend/src/config/sprint1.openapi.ts:435-437`), pero no hay controller de portería en `app.module.ts:81-89` | Implementar controller/servicio/DTO y cablearlos; no duplicar el contrato |
+| Helper OpenAPI | `operation()` marca **todos** los query params como `required: false` (`backend/src/config/sprint1.openapi.ts:36-40`) | Agregar soporte de obligatoriedad **por parámetro** (ej. `requiredQuery`) para marcar `buildingId` como `required: true` solo en `/porteria/visits/today` sin alterar `page`, `pageSize` ni `unitId` |
+| Sesión y ámbito | `POST /auth/session` es stateless (`backend/src/controllers/auth.controller.ts:136-148`), `AuthenticatedUser` no contiene `activeBuildingId` (`backend/src/models/auth-user.model.ts:20-26`) y `app_buildings_select` une los roles `admin`/`porter`/`resident` | No leer `activeBuildingId` ni reutilizar `SessionService.resolve()`. Exigir `buildingId` en query y validarlo dentro de la transacción RLS con `can_access_building(org_id, building_id, 'porter')`, mismo patrón de ámbito declarado y contrastado que `POST /access-events/check-in` |
+| Día local y RLS | Ya existen `local_day_range()` (`backend/prisma/migrations/20261221180000_local_day/migration.sql:32`), `can_access_building` rama `porter` (`:79-100`) y la rama de portería de `app_visits_select` (`backend/prisma/migrations/20261222010000_qr_pass_read_ownership/migration.sql:10-54`) | Reutilizar helpers y policies; no crear otra zona horaria ni una lectura paralela sin RLS |
+| Guards de pases | El guard rechaza `postgres/seed` y los tests ya documentan un setup transaccional de fixture (`backend/test/access-audit.e2e-spec.ts:363`, `:385`) | Reutilizar ese patrón solo para fixtures; no agregar una excepción de seed a producción |
+
+Quedan fuera: panel y suscripción en vivo de ED-110, pantalla de ED-109, cambio de obligatoriedad en `GET /porteria/board` (se decide en ED-110), estado de sesión persistido en servidor, nueva recurrencia, emisión o revocación individual, rate limit, cambios de schema/RLS no necesarios y cualquier seed destinado a producción.
+
+### 12.2 Dataset y setup de fixtures
+
+| Datos | Base existente | Acción prevista |
+| :--- | :--- | :--- |
+| Torre Andes | Ya tiene dos torres y 60 unidades (`backend/prisma/seed.ts:75`, `:162`) | Conservar la estructura y agregar visitas de hoy, de otro día y casos negativos |
+| Edificios B y C | B tiene 10 unidades en `orgA` y C tiene 5 unidades en `orgC` | Conservar ambos: B para aislamiento dentro de la organización y C para aislamiento entre organizaciones |
+| Cuentas fijas | `seed.ts:428-476` define 7 cuentas vía `SEED_AUTH_*` (`ADMIN_A` cubre toda `orgA`, incluidos Andes y B; `ADMIN_C` cubre `orgC`). `docker-compose.yml:17-18` ya expone `SUPABASE_URL` local y `backend/.env` provee `SUPABASE_SERVICE_ROLE_KEY` | Usar `ADMIN_A` para Andes y B (confirmado por Kevin). Si `SEED_AUTH_*` falta, un helper local (con guard de host local sobre `SUPABASE_URL`, solo `localhost`/`127.0.0.1`/`::1`/`host.docker.internal`) busca o crea el usuario Auth confirmado con correo fijo de demo y vincula su UUID de forma idempotente, sin pasos manuales en Studio y sin imprimir ni versionar contraseñas/tokens |
+| Unidad 402 y membresías | Las membresías actuales están en la unidad 101 y tienen la misma ventana (`backend/prisma/seed.ts:298-306`) | Ubicar el residente de demo en la unidad 402 y dar vigencias distintas a propietario e inquilino, sin superponer membresías de una misma persona |
+| Visitas | No hay fixtures actuales | IDs fijos para hoy, ayer/mañana, otro edificio y otra organización; derivar el día con `ediflow_private.local_day_range()` |
+| Pases | `QrPassStatus` contempla `emitido`, `usado`, `vencido` y `revocado` (`backend/prisma/schema.prisma:171-176`) | Sembrar vigente, vencido, usado, aún no vigente y revocado; “futuro” es `emitido` con `valid_from` futura, no un estado nuevo |
+
+Para los pases históricos que el camino controlado de ED-115 no permite emitir, se reutiliza el patrón ya documentado en `backend/test/access-audit.e2e-spec.ts:363-385`: una transacción de setup que deshabilita solamente `qr_passes_issue_guard`, inserta el fixture, reactiva el trigger antes del `COMMIT` y hace `ROLLBACK` ante error. No se deshabilita RLS, no se otorga `BYPASSRLS` y no se modifica el guard de producción. Las aserciones de comportamiento se ejecutan con `ediflow_app` y RLS real; la conexión privilegiada se limita al setup del fixture.
+
+El seed de demo local debe reutilizar ese helper de fixture y verificar que el trigger queda habilitado después de cada corrida. Los turnos se renuevan en el `upsert`; visitas y pases conservan IDs fijos y se actualizan solo dentro del setup de fixture, sin borrado ni duplicados. Si existe un conflicto con datos existentes, el seed se detiene para remediación y no borra ni reasigna registros.
+
+### 12.3 Dónde vive cada regla
+
+| Pieza | Responsabilidad | Puede importar | Prohibido |
+| :--- | :--- | :--- | :--- |
+| `backend/prisma/seed.ts` y helper de fixture local | Datos de demo, IDs fijos, refresh de fechas, resolución/creación idempotente de usuarios Auth locales (guard de host local sobre `DIRECT_URL` y `SUPABASE_URL`) y setup transaccional de pases históricos | Helpers SQL existentes, `assertLocalDatabase`, `@supabase/supabase-js` y conexión de setup local | Servicios de dominio, RLS deshabilitado, `BYPASSRLS`, excepciones en migraciones, contraseñas versionadas o ejecución contra hosts remotos |
+| `backend/src/controllers/porteria.controller.ts` (nuevo) | Ruta `GET /porteria/visits/today`, `@Roles('porter')`, validación de `buildingId` obligatorio y mapeo HTTP fuera de `RlsContextService.run` | DTO y `PorteriaService` | Prisma, SQL, reglas de día o tenant |
+| `backend/src/services/porteria.service.ts` (nuevo) | Abrir la transacción RLS, comprobar `can_access_building(org_id, buildingId, 'porter')` y consultar las visitas del día local | `RlsContextService`, helpers SQL y `VisitResponse` | `DIRECT_URL`, service role, `SessionService.resolve()`, agregación entre edificios o acceso por ID arbitrario |
+| `backend/src/models/porteria.dto.ts` (nuevo) y `visit-created.dto.ts` | Parser estricto de `buildingId` requerido (rechazar ausente, vacío, array o no-UUID) y serialización de `VisitResponse` | Utilidades de validación y mapeo existentes | Reglas de negocio o exposición de QR, nonce, hashes o códigos |
+| Helpers y policies existentes | `local_day_range()`, `can_access_building()` y la rama de portería de `app_visits_select` | Contexto de identidad y turno vigente | Una segunda zona horaria, una policy paralela o confiar en `buildingId` sin validarlo |
+| `app.module.ts`, `sprint1.openapi.ts` y `sprint1.openapi.spec.ts` | Cableado del controller, obligatoriedad por parámetro en `operation()` y tests de contrato | Implementación del controller y del servicio | Cambiar globalmente `required` para `page`, `pageSize` o `unitId`; marcar el endpoint como implementado antes de las pruebas |
+
+No se introduce una capa de dominio nueva ni estado de sesión persistido.
+
+### 12.4 Contrato del precache
+
+`GET /porteria/visits/today?buildingId=<uuid>`
+
+| Aspecto | Contrato |
+| :--- | :--- |
+| Rol | `porter`; los demás roles reciben `403` de `RolesGuard` |
+| Entrada | `buildingId` UUID **obligatorio** en query. Si falta, está vacío, llega repetido/array o no es UUID válido → `400` nombrando `buildingId` (sin asumir ni agregar edificios) |
+| Validación de ámbito | Dentro de `RlsContextService.run`, verificar `ediflow_private.can_access_building(user.orgId, buildingId, 'porter')`. `buildingId` solo actúa como selector contrastado contra rol, `staff.is_active` y turno vigente (`RN-03`, `RN-16`) |
+| Fuera de ámbito o sin turno | `403` uniforme (confirmado por Kevin 2026-12-26) cuando `can_access_building(..., 'porter')` devuelve `false` (edificio inexistente, de otra organización, de la misma organización sin turno, o turno vencido). Evita oráculo de existencia y evita disfrazar un turno vencido como día vacío `200 []`; alineado con `SessionService.resolve()` (`403`), check-out ED-116 (`403` sin turno) y `spec.md` P1-8/P2-9 |
+| Éxito | `200` con `VisitResponse[]`, ordenado por `valid_from ASC, id ASC`, con las visitas que se superponen al día local (`valid_from < upper(local_day_range()) AND valid_to > lower(local_day_range())`) del edificio autorizado. Un día sin visitas devuelve `200 []` |
+| Escrituras y secretos | Ninguna escritura; sin `PassPresentation`, QR, código manual, nonce, token hash ni manual code hash |
+| OpenAPI | `operation()` incorpora `requiredQuery?: Query[]` (opcional, por defecto vacío) para declarar `buildingId` como `required: true` solo en `getTodayVisits`, manteniendo `required: false` en `page`, `pageSize`, `q`, `unitId` y demás endpoints borrador |
+
+La consulta reutiliza `lower(ediflow_private.local_day_range())` y `upper(ediflow_private.local_day_range())`; no se repite `Intl`, `-03:00` ni una zona por edificio en TypeScript. Tampoco se reutiliza `RlsIdentityService.resolveSession`.
+
+### 12.5 Chequeo de constitución
+
+| Principio | Cómo se cumple y verifica |
+| :--- | :--- |
+| `P-01` | `buildingId` obligatorio validado con `can_access_building(..., 'porter')` y `app_visits_select`; tests de otro edificio de la misma organización, otra organización, inexistente, sin turno y usuario multi-rol (`admin`/`resident` + `porter`) |
+| `P-02` | No se prevén cambios de schema; si hace falta SQL, queda confinado al fixture y se verifica `db:drift` limpio |
+| `P-03` | `upsert` con IDs fijos y sin borrado físico; no se altera el historial ni `events` |
+| `P-04` | Controller, servicio, parser, contrato OpenAPI y seed entran con tests rojos causales antes del diff mínimo |
+| `P-05` | No se versionan credenciales ni secretos; los `SEED_AUTH_*` se confirman por entorno y no se exponen tokens, QR, nonce o hashes |
+| `P-06` | `buildingId` se valida estrictamente en el borde con error `400` que nombra el campo |
+
+### 12.6 Verificación, riesgos y límites
+
+- **Unitarios:** parser estricto de `buildingId` (ausente, vacío, array, inválido, UUID válido en mayúsculas/minúsculas), mapeo `400`/`403`, orden y serialización de `VisitResponse`, y contrato OpenAPI (`required: true` solo en `getTodayVisits` sin afectar `page`/`pageSize`/`unitId`).
+- **Integración HTTP + PostgreSQL real:** portería con turno vigente ve solo el día y el edificio autorizado; día vacío devuelve `200 []`; otro edificio de la misma organización, otro tenant, UUID inexistente y turno vencido devuelven el mismo `403`; usuario multi-rol (`admin`+`porter` o `resident`+`porter`) sin turno de portería en el edificio pedido recibe `403`; rol incorrecto y `buildingId` ausente/inválido; respuesta sin secretos y sin escrituras.
+- **Fronteras de día:** helpers probados con `p_at` en 23:59/00:00 ART y políticas con visitas relativas a `local_today()`; `p_at` no se presenta como una modificación de `now()`.
+- **Seed:** dos corridas sin duplicados (tanto con `SEED_AUTH_*` definidas como ausentes usando creación/búsqueda idempotente en Supabase Auth local), guard que rechace `SUPABASE_URL` no local sin llamar a la API, vigencias distintas en la unidad 402, turnos renovados en el `upsert` y trigger habilitado después del setup. La escritura directa como `postgres/seed` debe seguir rechazada y RLS debe permanecer activo.
+- **QA:** ejecutar y documentar TC-MT-01 a 04 y, cuando ED-120 esté disponible, TC-QR-01 a 08. ED-117 no se marca Done solo porque el seed corra; QA debe confirmar los casos y el commit informado.
+- **Riesgos y pendientes de entorno:**
+  - PR #66 sigue abierto (`feature/ED-115-tasks` → `dev`) y `feature/ED-117-seed-precache` nace sobre `feature/ED-116-access-events` @ `555f6ce`.
+  - Docker Desktop, Supabase CLI (9 contenedores saludables), `ediflow-web-1` y el modo docker de `backend/.env` (`setup:local`) quedaron reparados el 2026-12-26; las 3 migraciones pendientes de ED-116 ya se aplicaron en `supabase_db_ediflow`.
+  - Contraseña de demo (opción A aprobada): `SEED_DEMO_PASSWORD` generada localmente por `setup:local` si falta (nunca impresa ni versionada); si un usuario ya existe en Auth local, el seed no sobreescribe su contraseña.
+  - Los E2E heredados que leen `process.env.SEED_AUTH_*` directamente (`auth.e2e-spec.ts`, `audit-rls.e2e-spec.ts`, `rls-identity.e2e-spec.ts`) seguirán pidiendo esas variables si se ejecutan fuera del seed; no se alteran en ED-117 salvo que se decida explícitamente.
+  - Conflictos con IDs existentes en el seed; setup de fixture que deje `qr_passes_issue_guard` deshabilitado si falla (debe revertirse en transacción y verificarse tras la corrida).
+- **Archivos previstos:** `backend/scripts/setup-local.ts`, `backend/.env.example`, `backend/prisma/seed.ts`, helper local de usuarios Auth/fixtures y sus tests, `backend/src/controllers/porteria.controller.ts`, `backend/src/services/porteria.service.ts`, `backend/src/models/porteria.dto.ts` y sus tests, `backend/src/app.module.ts`, `backend/src/config/sprint1.openapi.ts` y `backend/src/config/sprint1.openapi.spec.ts`. No se prevén migraciones de schema ni cambios de RLS; si cambian, se actualiza `docs/02-dominio/05-rls-permisos.md` en el mismo PR.
+
+Plan aprobado el 2026-12-26: las tareas nuevas comienzan en `T-49` en `tasks.md` y todas las tareas existentes de ED-115/ED-116 permanecen cerradas. La implementación comienza una tarea a la vez y con test rojo causal primero.
