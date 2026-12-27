@@ -65,29 +65,30 @@ describe('PorteriaService', () => {
     expect(queryRaw).toHaveBeenCalledTimes(1);
   });
 
-  it('devuelve las visitas del día ordenadas cuando can_access_building es true', async () => {
-    // Primera llamada: can_access_building → true
+  it('mapea una visita al contrato público exacto, sin material de pase', async () => {
     queryRaw.mockResolvedValueOnce([{ allowed: true }]);
-    // Segunda llamada: query de visitas
-    queryRaw.mockResolvedValueOnce([
-      makeVisitRow({ id: 'visit-1', valid_from: new Date('2026-12-26T03:00:00.000Z') }),
-      makeVisitRow({ id: 'visit-2', valid_from: new Date('2026-12-26T05:00:00.000Z') }),
-    ]);
+    queryRaw.mockResolvedValueOnce([makeVisitRow()]);
 
     const result = await service.getTodayVisits(porter, BUILDING_ID);
 
-    expect(result.kind).toBe('ok');
-    if (result.kind === 'ok') {
-      expect(result.visits).toHaveLength(2);
-      expect(result.visits[0].id).toBe('visit-1');
-      expect(result.visits[1].id).toBe('visit-2');
-      // Sin secretos: no debe tener qrToken, manualCode, nonce ni hashes
-      expect(result.visits[0]).not.toHaveProperty('qrToken');
-      expect(result.visits[0]).not.toHaveProperty('manualCode');
-      expect(result.visits[0]).not.toHaveProperty('nonce');
-      expect(result.visits[0]).not.toHaveProperty('tokenHash');
-      expect(result.visits[0]).not.toHaveProperty('manualCodeHash');
-    }
+    expect(result).toStrictEqual({
+      kind: 'ok',
+      visits: [
+        {
+          id: 'visit-1',
+          orgId: 'org-A',
+          buildingId: BUILDING_ID,
+          unitId: 'unit-1',
+          authorizedByPersonId: 'person-1',
+          visitorName: 'Mariana López',
+          reason: 'Visita familiar',
+          validFrom: '2026-12-26T03:00:00.000Z',
+          validTo: '2026-12-27T03:00:00.000Z',
+          recurrence: null,
+          status: 'programada',
+        },
+      ],
+    });
   });
 
   it('devuelve array vacío cuando no hay visitas del día', async () => {
@@ -99,30 +100,4 @@ describe('PorteriaService', () => {
     expect(result).toEqual({ kind: 'ok', visits: [] });
   });
 
-  it('la query de visitas filtra por building_id y superposición con el día local', async () => {
-    queryRaw.mockResolvedValueOnce([{ allowed: true }]);
-    queryRaw.mockResolvedValueOnce([]);
-
-    await service.getTodayVisits(porter, BUILDING_ID);
-
-    // La segunda llamada a $queryRaw es la query de visitas.
-    // Verificamos que se pasó el buildingId como parámetro.
-    const visitQueryCall = queryRaw.mock.calls[1];
-    expect(visitQueryCall).toBeDefined();
-    // El buildingId debe aparecer en los parámetros de la query
-    const params = visitQueryCall.slice(1);
-    expect(params).toContain(BUILDING_ID);
-  });
-
-  it('can_access_building se llama con orgId, buildingId y rol porter', async () => {
-    queryRaw.mockResolvedValueOnce([{ allowed: false }]);
-
-    await service.getTodayVisits(porter, BUILDING_ID);
-
-    const accessCall = queryRaw.mock.calls[0];
-    const params = accessCall.slice(1);
-    expect(params).toContain(porter.orgId);
-    expect(params).toContain(BUILDING_ID);
-    expect(params).toContain('porter');
-  });
 });

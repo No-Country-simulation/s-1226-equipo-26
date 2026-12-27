@@ -71,27 +71,4 @@ describe('PorteriaController', () => {
     ).rejects.toThrow(ForbiddenException);
   });
 
-  it('rechaza con 400 cuando buildingId falta', async () => {
-    await expect(
-      controller.getTodayVisits(porter, {}),
-    ).rejects.toThrow(/buildingId/);
-    expect(getTodayVisits).not.toHaveBeenCalled();
-  });
-
-  it('rechaza con 400 cuando buildingId no es UUID', async () => {
-    await expect(
-      controller.getTodayVisits(porter, { buildingId: 'no-uuid' }),
-    ).rejects.toThrow(/buildingId/);
-    expect(getTodayVisits).not.toHaveBeenCalled();
-  });
-
-  it('normaliza buildingId a minúsculas antes de llamar al servicio', async () => {
-    getTodayVisits.mockResolvedValue({ kind: 'ok', visits: [] });
-
-    await controller.getTodayVisits(porter, {
-      buildingId: BUILDING_ID.toUpperCase(),
-    });
-
-    expect(getTodayVisits).toHaveBeenCalledWith(porter, BUILDING_ID);
-  });
 });

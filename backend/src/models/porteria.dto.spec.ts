@@ -5,16 +5,13 @@ import { parseTodayVisitsQuery } from './porteria.dto.js';
 describe('parseTodayVisitsQuery', () => {
   const VALID_UUID = 'ed1f1000-0000-4000-8000-000000000010';
 
-  it('acepta un UUID válido y lo normaliza a minúsculas', () => {
-    const result = parseTodayVisitsQuery({
-      buildingId: VALID_UUID.toUpperCase(),
+  it.each([
+    ['mayúsculas', VALID_UUID.toUpperCase()],
+    ['minúsculas', VALID_UUID],
+  ])('acepta un UUID válido en %s y lo normaliza', (_case, buildingId) => {
+    expect(parseTodayVisitsQuery({ buildingId })).toEqual({
+      buildingId: VALID_UUID,
     });
-    expect(result).toEqual({ buildingId: VALID_UUID });
-  });
-
-  it('acepta un UUID válido en minúsculas', () => {
-    const result = parseTodayVisitsQuery({ buildingId: VALID_UUID });
-    expect(result).toEqual({ buildingId: VALID_UUID });
   });
 
   it('rechaza buildingId ausente nombrando el campo', () => {
