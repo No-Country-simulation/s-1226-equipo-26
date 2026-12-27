@@ -115,6 +115,10 @@ export function resolveLocalSecrets(
   };
 }
 
+export function formatGeneratedSecretsSummary(secrets: LocalSecrets): string {
+  return `Secretos generados en esta corrida: EDIFLOW_APP_DB_PASSWORD=${secrets.generatedDbPassword ? 'sí' : 'no'}, QR_SECRET=${secrets.generatedQrSecret ? 'sí' : 'no'}, SEED_DEMO_PASSWORD=${secrets.generatedSeedDemoPassword ? 'sí' : 'no'}.`;
+}
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

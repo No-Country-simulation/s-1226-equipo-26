@@ -4,6 +4,7 @@ import { parse as parseConnection } from 'pg-connection-string';
 import {
   assertSafeEnvLines,
   buildLocalSetupValues,
+  formatGeneratedSecretsSummary,
   mergeLocalSecretEnvironments,
   parseSetupMode,
   redactSecrets,
@@ -120,23 +121,28 @@ describe('setup local', () => {
       {
         EDIFLOW_APP_DB_PASSWORD: 'from-process',
         QR_SECRET: secrets.qrSecret,
+        SEED_DEMO_PASSWORD: 'demo-from-process',
       },
     );
 
     expect(result).toMatchObject({
       EDIFLOW_APP_DB_PASSWORD: 'from-process',
       QR_SECRET: secrets.qrSecret,
+      SEED_DEMO_PASSWORD: 'demo-from-process',
     });
   });
 
-  it('rechaza conflictos entre process.env y el archivo', () => {
-    expect(() =>
-      mergeLocalSecretEnvironments(
-        { QR_SECRET: secrets.qrSecret },
-        { QR_SECRET: 'otro-secreto' },
-      ),
-    ).toThrow(/difiere/);
-  });
+  it.each(['EDIFLOW_APP_DB_PASSWORD', 'QR_SECRET', 'SEED_DEMO_PASSWORD'])(
+    'rechaza conflictos de %s entre process.env y el archivo',
+    (key) => {
+      expect(() =>
+        mergeLocalSecretEnvironments(
+          { [key]: 'file-value' },
+          { [key]: 'process-value' },
+        ),
+      ).toThrow(/difiere/);
+    },
+  );
 
   it('actualiza variables preservando comentarios, valores ajenos y CRLF', () => {
     const original = [
@@ -345,60 +351,38 @@ describe('setup local', () => {
     }).toEqual({ backend: 'secret-test', frontend: 'anon-test' });
   });
 
-  it('rechaza caracteres de control en secretos', () => {
-    expect(() =>
-      resolveLocalSecrets(
-        { EDIFLOW_APP_DB_PASSWORD: 'a\0b' },
-        () => 'generated',
-      ),
-    ).toThrow(/segura/);
-  });
+  it.each(['EDIFLOW_APP_DB_PASSWORD', 'QR_SECRET', 'SEED_DEMO_PASSWORD'])(
+    'rechaza caracteres de control en %s',
+    (key) => {
+      expect(() =>
+        resolveLocalSecrets(
+          { [key]: `a\0b${'x'.repeat(32)}` },
+          () => 'generated',
+        ),
+      ).toThrow(/segura/);
+    },
+  );
 
   it('redacta secretos originales y codificados', () => {
     expect(
-      redactSecrets(`falló ${status.DB_URL} con a%2520b`, [
-        status.DB_URL,
-        'a%20b',
-      ]),
-    ).toBe('falló [REDACTED] con [REDACTED]');
+      redactSecrets(
+        `falló ${status.DB_URL} con a%2520b y ${secrets.seedDemoPassword}`,
+        [status.DB_URL, 'a%20b', secrets.seedDemoPassword],
+      ),
+    ).toBe('falló [REDACTED] con [REDACTED] y [REDACTED]');
   });
 
-  // --- SEED_DEMO_PASSWORD (T-49) ---
-
-  it('genera SEED_DEMO_PASSWORD cuando falta', () => {
-    const generated = ['generated-db', 'generated-qr', 'generated-demo'];
-    const result = resolveLocalSecrets({}, () => generated.shift()!);
-
-    expect(result).toEqual({
-      dbPassword: 'generated-db',
-      qrSecret: 'generated-qr',
-      seedDemoPassword: 'generated-demo',
-      generatedDbPassword: true,
-      generatedQrSecret: true,
-      generatedSeedDemoPassword: true,
-    });
-  });
-
-  it('conserva SEED_DEMO_PASSWORD existente sin regenerarla', () => {
-    const result = resolveLocalSecrets(
-      {
-        EDIFLOW_APP_DB_PASSWORD: secrets.dbPassword,
-        QR_SECRET: secrets.qrSecret,
-        SEED_DEMO_PASSWORD: 'existing-demo-password',
-      },
-      () => {
-        throw new Error('no debe generar secretos');
-      },
+  it('resume los secretos generados sin incluir sus valores', () => {
+    expect(
+      formatGeneratedSecretsSummary({
+        ...secrets,
+        generatedDbPassword: true,
+        generatedQrSecret: false,
+        generatedSeedDemoPassword: true,
+      }),
+    ).toBe(
+      'Secretos generados en esta corrida: EDIFLOW_APP_DB_PASSWORD=sí, QR_SECRET=no, SEED_DEMO_PASSWORD=sí.',
     );
-
-    expect(result).toEqual({
-      dbPassword: secrets.dbPassword,
-      qrSecret: secrets.qrSecret,
-      seedDemoPassword: 'existing-demo-password',
-      generatedDbPassword: false,
-      generatedQrSecret: false,
-      generatedSeedDemoPassword: false,
-    });
   });
 
   it('genera solo SEED_DEMO_PASSWORD cuando las otras ya existen', () => {
@@ -418,42 +402,5 @@ describe('setup local', () => {
       generatedQrSecret: false,
       generatedSeedDemoPassword: true,
     });
-  });
-
-  it('rechaza caracteres de control en SEED_DEMO_PASSWORD', () => {
-    expect(() =>
-      resolveLocalSecrets(
-        { SEED_DEMO_PASSWORD: 'a\0b' },
-        () => 'generated',
-      ),
-    ).toThrow(/segura/);
-  });
-
-  it('incluye SEED_DEMO_PASSWORD en mergeLocalSecretEnvironments', () => {
-    const result = mergeLocalSecretEnvironments(
-      {},
-      { SEED_DEMO_PASSWORD: 'from-process' },
-    );
-
-    expect(result).toMatchObject({ SEED_DEMO_PASSWORD: 'from-process' });
-  });
-
-  it('rechaza conflictos de SEED_DEMO_PASSWORD entre process.env y el archivo', () => {
-    expect(() =>
-      mergeLocalSecretEnvironments(
-        { SEED_DEMO_PASSWORD: 'file-value' },
-        { SEED_DEMO_PASSWORD: 'process-value' },
-      ),
-    ).toThrow(/difiere/);
-  });
-
-  it('buildLocalSetupValues incluye SEED_DEMO_PASSWORD en backend', () => {
-    const result = buildLocalSetupValues(status, 'host', {
-      ...secrets,
-      seedDemoPassword: 'demo-secret',
-      generatedSeedDemoPassword: false,
-    });
-
-    expect(result.backend.SEED_DEMO_PASSWORD).toBe('demo-secret');
   });
 });

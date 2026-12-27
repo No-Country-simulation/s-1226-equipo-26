@@ -1,11 +1,7 @@
-// Hosts válidos para HTTP Auth local. A diferencia de `HOSTS_LOCALES` (que
-// incluye `db` para PostgreSQL), el endpoint HTTP de Auth no responde en `db`.
-const AUTH_LOCAL_HOSTS = [
-  'localhost',
-  '127.0.0.1',
-  '::1',
-  'host.docker.internal',
-];
+import { HOSTS_LOCALES } from './local-database.js';
+
+// El endpoint HTTP de Auth no responde en `db`, host solo válido para PostgreSQL.
+const AUTH_LOCAL_HOSTS = HOSTS_LOCALES.filter((host) => host !== 'db');
 
 function normalizedHostname(hostname: string): string {
   return hostname.replace(/^\[|\]$/g, '');
@@ -58,8 +54,10 @@ export interface ResolveSeedAuthDeps {
   createClient?: (url: string, key: string) => unknown;
 }
 
+const AUTH_USERS_PAGE_SIZE = 200;
+
 interface AuthAdminApi {
-  listUsers: () => Promise<{
+  listUsers: (params: { page: number; perPage: number }) => Promise<{
     data: { users: Array<{ id: string; email?: string }> | null };
     error: Error | null;
   }>;
@@ -100,12 +98,21 @@ export async function resolveSeedAuthUserId(
     auth: { persistSession: false, autoRefreshToken: false },
   }) as { auth: { admin: AuthAdminApi } };
 
-  const { data: listData, error: listError } = await client.auth.admin.listUsers();
-  if (listError) {
-    throw new Error(`Auth local: no se pudo listar usuarios: ${listError.message}`);
+  let existing: { id: string; email?: string } | undefined;
+  for (let page = 1; !existing; page++) {
+    const { data, error } = await client.auth.admin.listUsers({
+      page,
+      perPage: AUTH_USERS_PAGE_SIZE,
+    });
+    if (error) {
+      throw new Error(`Auth local: no se pudo listar usuarios: ${error.message}`);
+    }
+    const users = data?.users ?? [];
+    existing = users.find((u) => u.email === account.email);
+    if (users.length < AUTH_USERS_PAGE_SIZE) {
+      break;
+    }
   }
-
-  const existing = listData?.users?.find((u) => u.email === account.email);
   if (existing) {
     return existing.id;
   }

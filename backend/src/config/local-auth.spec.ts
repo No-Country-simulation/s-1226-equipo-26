@@ -41,6 +41,16 @@ describe('assertLocalAuthUrl', () => {
       assertLocalAuthUrl('http://localhost:54321?apikey=x'),
     ).toThrow(/parámetros/);
   });
+
+  it('rechaza una URL local con fragmento', () => {
+    expect(() =>
+      assertLocalAuthUrl('http://localhost:54321#auth'),
+    ).toThrow(/parámetros/);
+  });
+
+  it('rechaza un esquema que no sea HTTP', () => {
+    expect(() => assertLocalAuthUrl('ftp://localhost:54321')).toThrow(/local/);
+  });
 });
 
 // --- resolveSeedAuthUserId ---
@@ -100,6 +110,32 @@ describe('resolveSeedAuthUserId', () => {
     });
     const result = await resolveSeedAuthUserId(account, deps);
     expect(result).toBe('auth-uuid-123');
+  });
+
+  it('encuentra un usuario existente en una página posterior de Auth', async () => {
+    const existingUser = { id: 'auth-uuid-page-2', email: account.email };
+    const firstPage = Array.from({ length: 200 }, (_, index) => ({
+      id: `auth-uuid-${index}`,
+      email: `usuario-${index}@demo.ediflow.local`,
+    }));
+    const adminApi = {
+      listUsers: async (params?: { page?: number; perPage?: number }) => ({
+        data: {
+          users: (params?.page ?? 1) === 1 ? firstPage : [existingUser],
+        },
+        error: null,
+      }),
+      createUser: async () => {
+        throw new Error('no debe crear si el usuario existe en otra página');
+      },
+    };
+    const deps = makeDeps({
+      createClient: () => ({ auth: { admin: adminApi } }) as any,
+    });
+
+    await expect(resolveSeedAuthUserId(account, deps)).resolves.toBe(
+      'auth-uuid-page-2',
+    );
   });
 
   it('crea un usuario confirmado si no existe', async () => {

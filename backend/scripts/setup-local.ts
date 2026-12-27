@@ -16,6 +16,7 @@ import { Client } from 'pg';
 import {
   assertSafeEnvLines,
   buildLocalSetupValues,
+  formatGeneratedSecretsSummary,
   mergeLocalSecretEnvironments,
   parseSetupMode,
   redactSecrets,
@@ -281,9 +282,7 @@ async function main(): Promise<void> {
   console.log(
     `Setup local completo (modo ${mode}). Se verificó ediflow_app y se actualizaron backend/.env y frontend/.env.local.`,
   );
-  console.log(
-    `Secretos generados en esta corrida: EDIFLOW_APP_DB_PASSWORD=${secrets.generatedDbPassword ? 'sí' : 'no'}, QR_SECRET=${secrets.generatedQrSecret ? 'sí' : 'no'}, SEED_DEMO_PASSWORD=${secrets.generatedSeedDemoPassword ? 'sí' : 'no'}.`,
-  );
+  console.log(formatGeneratedSecretsSummary(secrets));
 }
 
 main().catch((error: unknown) => {
