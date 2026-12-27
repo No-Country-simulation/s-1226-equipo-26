@@ -164,13 +164,7 @@ async function fetchDayRanges(): Promise<Map<string, DayRange>> {
     throw new Error('DATABASE_URL no configurada');
   }
 
-  // En el host, host.docker.internal no resuelve; se reemplaza por 127.0.0.1.
-  const connectionString = appDatabaseUrl.replace(
-    'host.docker.internal',
-    '127.0.0.1',
-  );
-
-  const app = new PgClient({ connectionString });
+  const app = new PgClient({ connectionString: appDatabaseUrl });
   await app.connect();
 
   try {
@@ -242,12 +236,7 @@ async function seedDemoVisitsAndPasses(
   manana: DayRange,
   usedAtHoy: Date,
 ): Promise<void> {
-  // En el host, host.docker.internal no resuelve; se reemplaza por 127.0.0.1.
-  const connectionString = directUrl.replace(
-    'host.docker.internal',
-    '127.0.0.1',
-  );
-  const admin = new PgClient({ connectionString });
+  const admin = new PgClient({ connectionString: directUrl });
   await admin.connect();
 
   // Ventana de visita: el día local completo (dayLower → dayUpper).
@@ -328,7 +317,8 @@ async function seedDemoVisitsAndPasses(
              visitor_name = EXCLUDED.visitor_name,
              reason = EXCLUDED.reason,
              valid_from = EXCLUDED.valid_from,
-             valid_to = EXCLUDED.valid_to`,
+             valid_to = EXCLUDED.valid_to,
+             status = 'programada'::visit_status`,
           [
             visit.id,
             visit.orgId,
