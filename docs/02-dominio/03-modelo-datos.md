@@ -304,7 +304,7 @@ erDiagram
 
 | Tabla | Regla |
 | --- | --- |
-| units | Unicidad por edificio, torre y código, incluyendo NULL; pendiente PM |
+| units | Unicidad por edificio y código, incluso entre torres distintas |
 | unit_memberships | Fechas válidas y no solapamiento para persona/unidad/rol; acordar inclusividad de valid_to |
 | shifts, visits, qr_passes | Intervalos válidos; consumo de pase coherente |
 | access_events | Ingreso/egreso únicos por pase, salida solo tras entrada mediante transacción |
@@ -316,7 +316,7 @@ erDiagram
 
 ## Pendientes
 
-- PM: confirmar unicidad de unidades por torre, actualizar RN-02 y glosario.
+- ED-217: unicidad por edificio y código confirmada; RN-02 ya establece esta regla.
 - TL: contrastar nombres/cardinalidades de `accounts`, `roles`, `account_roles` y `towers` con su ERD actualizado.
 - Equipo: revisar detalles de Sprint 2 y estrategia de acceso a Realtime.
 - ED-113: verificar hook, fuente de roles y claims en JWT, rol de aplicación, políticas RLS y entorno local/cloud.

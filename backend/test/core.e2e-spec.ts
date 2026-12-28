@@ -654,7 +654,7 @@ describe('ED-114 Core (e2e)', () => {
       });
     });
 
-    it('permite repetir codigo en torres distintas', async () => {
+    it('usa codigos distintos para las dos torres del mismo edificio', async () => {
       const response = await request(
         app.getHttpServer(),
       )
@@ -670,12 +670,16 @@ describe('ED-114 Core (e2e)', () => {
             code: '101',
             towerId: seedId(20),
           }),
-          expect.objectContaining({
-            code: '101',
-            towerId: seedId(21),
-          }),
         ]),
       });
+
+      const secondTower = await request(app.getHttpServer())
+        .get(`/units?buildingId=${seedId(10)}&q=B-101`)
+        .set('Authorization', ADMIN)
+        .expect(200);
+      expect(secondTower.body.items).toEqual(expect.arrayContaining([
+        expect.objectContaining({ code: 'B-101', towerId: seedId(21) }),
+      ]));
     });
 
     it('busca unidades por persona vinculada sin cruzar organizaciones', async () => {
@@ -768,6 +772,14 @@ describe('ED-114 Core (e2e)', () => {
           towerId: seedId(20),
           code: '101',
         })
+        .expect(409);
+    });
+
+    it('rechaza un codigo existente en otra torre del mismo edificio', async () => {
+      await request(app.getHttpServer())
+        .post('/units')
+        .set('Authorization', ADMIN)
+        .send({ buildingId: seedId(10), towerId: seedId(21), code: '101' })
         .expect(409);
     });
 
@@ -2001,7 +2013,7 @@ describe('ED-114 Core (e2e)', () => {
         .toBeDefined();
 
       expect(operation?.operationId)
-        .toBe('closeMembership');
+        .toBe('updateMembership');
     });
 
     it('documenta las propiedades protegidas', () => {
