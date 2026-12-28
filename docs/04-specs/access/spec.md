@@ -132,6 +132,65 @@
   - Dado los casos TC-MT-01 a 04 y TC-QR-01 a 08 · Cuando QA prepara su ejecución · Entonces el dataset contiene datos ficticios suficientes para cada caso, incluidos pases vigentes, vencidos, usados, aún no vigentes y revocados, y ningún registro usa nombres genéricos de prueba (`test`, `prueba` o `asdf`).
   - Dado un usuario de una organización · Cuando intenta acceder a datos de otro edificio u organización · Entonces la operación se rechaza y no se exponen respuestas ni escrituras ajenas (RF-02, RNF-02).
 
+### Diagramas por incremento
+
+#### ED-115 · Flujo principal del pase
+
+**Referencia:** R-ACC-01, R-ACC-03 a R-ACC-07 · TC-QR-02, TC-QR-04 y TC-QR-07. La unidad destino la declara portería independientemente del pase; no se deduce del QR ni significa que otro residente lo comparta. El orden de selección en la tablet queda en §7-5.
+
+```mermaid
+flowchart TD
+    A[Residente preautoriza visita] --> B[Pase emitido para edificio y unidad]
+    B --> C[Visitante presenta QR o código]
+    D[Portería declara edificio y unidad destino] --> E[Sistema contrasta pase y declaración]
+    C --> E
+    E --> F{¿Coinciden edificio y unidad?}
+    F -- No --> G[Rechazo legible; pase no consumido]
+    F -- Sí --> H{¿Autenticidad, turno, ventana y estado válidos?}
+    H -- No --> G
+    H -- Sí --> I[Consumo atómico: exactamente un uso]
+```
+
+#### Delta ED-116 · Ingreso y egreso efectivos
+
+**Referencia:** P1-7 · R-ACC-11 y R-ACC-12 · TC-ACC-03 y TC-ACC-04. ED-115 consume el pase; este incremento registra el acceso efectivo y su cierre.
+
+```mermaid
+sequenceDiagram
+    actor P as Portería
+    participant S as Sistema
+    P->>S: Presenta un pase válido en su ámbito autorizado
+    S->>S: Consume el pase una sola vez
+    S->>S: Registra el ingreso y abre el acceso
+    S->>S: Deja la visita en curso y emite el evento de ingreso
+    Note over S: Consumo, ingreso y evento se confirman en el mismo acto
+    S-->>P: Confirma el ingreso
+    P->>S: Selecciona el ingreso abierto y confirma el egreso
+    S->>S: Cierra el acceso y registra la salida
+    S->>S: Finaliza la visita y emite el evento de egreso
+    Note over S: Cierre, salida y evento se confirman en el mismo acto
+    S-->>P: Confirma el egreso
+    Note over P,S: Sin ingreso abierto: rechazo genérico, sin salida ni evento (§7-9)
+```
+
+#### Delta ED-117 · Precache y dataset de demo
+
+**Referencia:** P1-8 y P2-9 · R-ACC-13 y R-ACC-14. El precache devuelve solo las visitas que se superponen al día local del edificio autorizado; el dataset permite repetir los casos sin duplicados.
+
+```mermaid
+flowchart TD
+    subgraph Demo[Dataset de demo · R-ACC-14]
+        A[Datos ficticios reproducibles] --> B[Cargar de nuevo no crea registros duplicados]
+        B --> C[QA prepara aislamiento y casos QR]
+    end
+    subgraph Precache[Arranque en frío · R-ACC-13]
+        D[Portería indica el edificio] --> E{Sistema contrasta rol, turno y ámbito}
+        E -- Válido --> F[Visitas que se superponen al día local]
+        E -- Inválido o fuera de ámbito --> G[Rechazo uniforme sin datos ajenos]
+        F --> H[Sin material de pases ni escrituras]
+    end
+```
+
 ## 6. Requisitos
 
 | ID | Requisito | Origen | Historia | Estado |
@@ -197,3 +256,4 @@ Decisiones de trabajo del área. El plazo de issue #25 cubrió cinco frentes esp
 | 2026-12-26 | Delta ED-117 · R-ACC-13 y R-ACC-14 | `en revisión` → `aprobado` por Kevin | Aprobados `spec.md` (P1-8/P2-9/§7-10) y `plan.md` §12 (`403` uniforme, `ADMIN_A` org-wide y seed local automatizado con `SEED_DEMO_PASSWORD`); habilita redactar `tasks.md` desde `T-49` | — |
 | 2026-12-26 | Delta ED-117 · R-ACC-13 y R-ACC-14 · cierre C-14 | `aprobado` → `implementado` | T-49 a T-52 implementadas: guard de host local Auth + helper `resolveSeedAuthUserId` + `SEED_DEMO_PASSWORD` en setup:local; seed ampliado (unidad 402 con vigencias distintas, turnos renovados, 5 visitas y 5 pases en todos los estados, idempotente en dos corridas); `parseTodayVisitsQuery` estricto + `PorteriaService` + `PorteriaController` + OpenAPI con `buildingId` requerido solo en `getTodayVisits`. Verde: 299/299 unitarios, 26/26 verificaciones de seed en dos corridas, `db:drift` limpio, build/lint/tsc sin errores, escaneo de secretos limpio. E2E HTTP+PostgreSQL real del endpoint pendiente para QA con tokens Auth de portería; TC-MT-01 a 04 y TC-QR-01 a 08 quedan para confirmación de QA. Evidencia: `output/posibles.issues-ed-117.md` | 827e8b9, f684a1a, 132f9d1, a919946, C-14 |
 | 2026-12-26 | Delta ED-117 · R-ACC-13 y R-ACC-14 · corrección de evidencia C-14 | 299/299 unitarios y E2E HTTP+DB pendiente → 296/296 unitarios y 11/11 E2E focused (10 HTTP+PostgreSQL + 1 SQL de fronteras); seed 41/41 OK | Las revisiones ETAPA=D de C-11/C-12/C-13 corrigieron pruebas y seed; la aceptación versionada `backend/test/porteria-today.e2e-spec.ts` y `npm run db:seed:verify` actualizan las cifras y el límite anteriores. `db:drift` sin diferencias, build/lint/tsc sin errores; TC-MT-01 a 04 y TC-QR-01 a 08 siguen pendientes de confirmación QA | 040cef0, 79b814a, 391c3f4, C-14 |
+| 2026-12-28 | §5 · Diagramas por incremento | Sin diagramas → tres diagramas Mermaid para ED-115, delta ED-116 y delta ED-117 | Clarificar emisión, contraste y consumo; ingreso y egreso; precache y dataset, sin cambiar requisitos ni duplicar reglas de dominio | — |
