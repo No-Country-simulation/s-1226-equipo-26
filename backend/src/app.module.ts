@@ -113,6 +113,10 @@ import {
   DeliveryOperationalAuditService,
 } from './services/delivery-operational-audit.service.js';
 
+import {
+  DeliveryStorageService,
+} from './services/delivery-storage.service.js';
+
 @Module({
   controllers: [
     HealthController,
@@ -144,6 +148,7 @@ import {
     ReservationsService,
     DeliveriesService,
     DeliveryOperationalAuditService,
+    DeliveryStorageService,
 
     {
       provide: APP_GUARD,
