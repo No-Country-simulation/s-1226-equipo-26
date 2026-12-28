@@ -31,7 +31,12 @@ import {
 
 import {
   DeliveryStatus,
+  AttachmentKind,
 } from '../src/generated/prisma/enums.js';
+
+import {
+  DELIVERY_FILE_MAX_BYTES,
+} from '../src/services/delivery-storage.service.js';
 
 import {
   SUPABASE_CLIENT,
@@ -53,6 +58,11 @@ const ISSUER =
   'http://127.0.0.1:54321/auth/v1';
 
 const TEST_SECRET = '55'.repeat(32);
+
+const PHOTO_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==',
+  'base64',
+);
 
 interface Fixtures {
   org: string;
@@ -95,6 +105,32 @@ describe('ED-209 Escrituras de entregas (e2e)', () => {
   const auditEmit = vi.fn<
     DeliveryOperationalAuditService['emit']
   >();
+
+  const storageUpload = vi.fn<
+    (
+      path: string,
+      buffer: Buffer,
+      options: {
+        contentType: string;
+        upsert: boolean;
+      },
+    ) => Promise<{
+      data: { path: string } | null;
+      error: Error | null;
+    }>
+  >();
+
+  const storageRemove = vi.fn<
+    (paths: string[]) => Promise<{
+      data: unknown[] | null;
+      error: Error | null;
+    }>
+  >();
+
+  const storageFrom = vi.fn(() => ({
+    upload: storageUpload,
+    remove: storageRemove,
+  }));
 
   beforeAll(async () => {
     const directUrl = process.env.DIRECT_URL;
@@ -255,6 +291,10 @@ describe('ED-209 Escrituras de entregas (e2e)', () => {
         .overrideProvider(SUPABASE_CLIENT)
         .useValue({
           auth: { getClaims },
+
+          storage: {
+            from: storageFrom,
+          },
         })
 
         // Sustitucion temporal exclusiva de esta suite.
@@ -276,6 +316,24 @@ describe('ED-209 Escrituras de entregas (e2e)', () => {
   beforeEach(() => {
     auditEmit.mockReset();
     auditEmit.mockResolvedValue(undefined);
+
+    storageFrom.mockClear();
+
+    storageUpload.mockReset();
+
+    storageUpload.mockImplementation(
+      (path) => Promise.resolve({
+        data: { path },
+        error: null,
+      }),
+    );
+
+    storageRemove.mockReset();
+
+    storageRemove.mockResolvedValue({
+      data: [],
+      error: null,
+    });
   });
 
   function post(
@@ -329,6 +387,21 @@ describe('ED-209 Escrituras de entregas (e2e)', () => {
         personId,
         code,
       });
+  }
+
+  function uploadPhoto(
+    id: string,
+    token = 'porter',
+    buffer = PHOTO_PNG,
+    contentType = 'image/png',
+  ) {
+    return post(
+      `/deliveries/${id}/photo`,
+      token,
+    ).attach('photo', buffer, {
+      filename: 'entrega.png',
+      contentType,
+    });
   }
 
   // ==========================================
@@ -732,6 +805,328 @@ describe('ED-209 Escrituras de entregas (e2e)', () => {
 
     await pickup(delivery.id, code)
       .expect(200);
+  });
+
+  // ==========================================
+  // FOTOGRAFIAS DE ENTREGAS
+  // ==========================================
+
+  it('registra una fotografia en una entrega asignada', async () => {
+    const delivery = await createDelivery();
+
+    const response = await uploadPhoto(
+      delivery.id,
+    ).expect(201);
+
+    expect(response.body).toMatchObject({
+      deliveryId: delivery.id,
+      kind: 'photo',
+      fileName: 'entrega.png',
+      mimeType: 'image/png',
+      sizeBytes: PHOTO_PNG.length,
+    });
+
+    expect(response.body).not.toHaveProperty(
+      'storagePath',
+    );
+
+    expect(response.body).not.toHaveProperty(
+      'bucket',
+    );
+
+    const body = response.body as {
+      id: string;
+    };
+
+    const attachment =
+      await fixtureDb.attachment.findUniqueOrThrow({
+        where: {
+          id: body.id,
+        },
+      });
+
+    expect(attachment).toMatchObject({
+      orgId: f.org,
+      buildingId: f.building,
+      unitId: f.unit,
+      deliveryId: delivery.id,
+      kind: AttachmentKind.PHOTO,
+      bucket: 'deliveries',
+      fileName: 'entrega.png',
+      mimeType: 'image/png',
+      sizeBytes: PHOTO_PNG.length,
+    });
+
+    const path = [
+      f.org,
+      f.building,
+      delivery.id,
+      attachment.id,
+    ].join('/');
+
+    expect(attachment.storagePath).toBe(path);
+
+    expect(storageFrom).toHaveBeenCalledWith(
+      'deliveries',
+    );
+
+    expect(storageUpload).toHaveBeenCalledWith(
+      path,
+      PHOTO_PNG,
+      {
+        contentType: 'image/png',
+        upsert: false,
+      },
+    );
+
+    expect(storageRemove).not.toHaveBeenCalled();
+
+    expect(auditEmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('registra una fotografia sin unidad y la asigna atomicamente', async () => {
+    const delivery = await createDelivery(null);
+
+    const response = await uploadPhoto(
+      delivery.id,
+    ).expect(201);
+
+    const body = response.body as {
+      id: string;
+    };
+
+    const before =
+      await fixtureDb.attachment.findUniqueOrThrow({
+        where: {
+          id: body.id,
+        },
+      });
+
+    expect(before.unitId).toBeNull();
+
+    await post(
+      `/deliveries/${delivery.id}/assign`,
+    )
+      .send({
+        unitId: f.unit,
+      })
+      .expect(200);
+
+    const after =
+      await fixtureDb.attachment.findUniqueOrThrow({
+        where: {
+          id: body.id,
+        },
+      });
+
+    expect(after.unitId).toBe(f.unit);
+
+    expect(after.storagePath).toBe(
+      before.storagePath,
+    );
+  });
+
+  it('rechaza fotografias sin autenticacion', async () => {
+    const delivery = await createDelivery();
+
+    await request(app.getHttpServer())
+      .post(`/deliveries/${delivery.id}/photo`)
+      .attach('photo', PHOTO_PNG, {
+        filename: 'entrega.png',
+        contentType: 'image/png',
+      })
+      .expect(401);
+
+    expect(storageFrom).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'admin',
+    'tenant',
+  ])(
+    'rechaza fotografias desde el rol %s',
+    async (token) => {
+      const delivery = await createDelivery();
+
+      await uploadPhoto(
+        delivery.id,
+        token,
+      ).expect(403);
+
+      expect(storageFrom).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rechaza fotografias de porteria sin turno', async () => {
+    const delivery = await createDelivery();
+
+    await uploadPhoto(
+      delivery.id,
+      'idle-porter',
+    ).expect(404);
+
+    expect(storageFrom).not.toHaveBeenCalled();
+  });
+
+  it('rechaza fotografias de otra organizacion', async () => {
+    await uploadPhoto(
+      f.externalDelivery,
+    ).expect(404);
+
+    expect(storageFrom).not.toHaveBeenCalled();
+  });
+
+  it('rechaza solicitudes sin fotografia', async () => {
+    const delivery = await createDelivery();
+
+    await post(
+      `/deliveries/${delivery.id}/photo`,
+    )
+      .send({})
+      .expect(400);
+
+    expect(storageFrom).not.toHaveBeenCalled();
+  });
+
+  it('rechaza archivos cuyo contenido no es una imagen', async () => {
+    const delivery = await createDelivery();
+
+    await uploadPhoto(
+      delivery.id,
+      'porter',
+      Buffer.from('Archivo invalido'),
+    ).expect(400);
+
+    expect(storageFrom).not.toHaveBeenCalled();
+  });
+
+  it('rechaza fotografias superiores a 5 MiB', async () => {
+    const delivery = await createDelivery();
+
+    const oversized = Buffer.alloc(
+      DELIVERY_FILE_MAX_BYTES + 1,
+    );
+
+    await uploadPhoto(
+      delivery.id,
+      'porter',
+      oversized,
+    ).expect(413);
+
+    expect(storageFrom).not.toHaveBeenCalled();
+  });
+
+  it('rechaza fotografias posteriores al retiro', async () => {
+    const delivery = await createDelivery();
+
+    const code = await getCode(delivery.id);
+
+    await pickup(
+      delivery.id,
+      code,
+    ).expect(200);
+
+    await uploadPhoto(
+      delivery.id,
+    ).expect(409);
+
+    expect(storageFrom).not.toHaveBeenCalled();
+  });
+
+  it('conserva la entrega cuando falla Storage', async () => {
+    const delivery = await createDelivery();
+
+    storageUpload.mockResolvedValueOnce({
+      data: null,
+      error: new Error(
+        'Storage no disponible',
+      ),
+    });
+
+    await uploadPhoto(
+      delivery.id,
+    ).expect(503);
+
+    const saved =
+      await fixtureDb.delivery.findUniqueOrThrow({
+        where: {
+          id: delivery.id,
+        },
+      });
+
+    expect(saved.status).toBe(
+      DeliveryStatus.RECEIVED,
+    );
+
+    const attachments =
+      await fixtureDb.attachment.count({
+        where: {
+          deliveryId: delivery.id,
+        },
+      });
+
+    expect(attachments).toBe(0);
+
+    expect(storageRemove).not.toHaveBeenCalled();
+  });
+
+  it('compensa la fotografia si la entrega se retira durante la carga', async () => {
+    const delivery = await createDelivery();
+
+    const code = await getCode(delivery.id);
+
+    // Simular un retiro concurrente mientras
+    // se encuentra en progreso la carga.
+
+    storageUpload.mockImplementationOnce(
+      async (path) => {
+        await pickup(
+          delivery.id,
+          code,
+        ).expect(200);
+
+        return {
+          data: { path },
+          error: null,
+        };
+      },
+    );
+
+    await uploadPhoto(
+      delivery.id,
+    ).expect(409);
+
+    const path =
+      storageUpload.mock.calls[0]?.[0];
+
+    expect(path).toBeDefined();
+
+    expect(storageRemove).toHaveBeenCalledTimes(
+      1,
+    );
+
+    expect(storageRemove).toHaveBeenCalledWith([
+      path,
+    ]);
+
+    const saved =
+      await fixtureDb.delivery.findUniqueOrThrow({
+        where: {
+          id: delivery.id,
+        },
+      });
+
+    expect(saved.status).toBe(
+      DeliveryStatus.PICKED_UP,
+    );
+
+    expect(
+      await fixtureDb.attachment.count({
+        where: {
+          deliveryId: delivery.id,
+        },
+      }),
+    ).toBe(0);
   });
 
   // ==========================================

@@ -8,6 +8,7 @@ import {
   ConflictException,
   HttpException,
   HttpStatus,
+  Logger,
 } from '@nestjs/common';
 
 import { randomUUID } from 'node:crypto';
@@ -46,6 +47,13 @@ import {
 import {
   DeliveryCodeService,
 } from './delivery-code.service.js';
+
+import {
+  DeliveryStorageService,
+  type DeliveryStorageScope,
+  type DeliveryStoredFile,
+  type DeliveryUpload,
+} from './delivery-storage.service.js';
 
 // Seleccion explicita de columnas autorizadas.
 // Nunca consultar hashes ni contadores de intentos.
@@ -150,12 +158,19 @@ function hasSqlState(
 
 @Injectable()
 export class DeliveriesService {
+  private readonly logger = new Logger(
+    DeliveriesService.name,
+  );
+
   constructor(
     @Inject(RlsContextService)
     private readonly rls: RlsContextService,
 
     @Inject(DeliveryOperationalAuditService)
     private readonly audit: DeliveryOperationalAuditService,
+
+    @Inject(DeliveryStorageService)
+    private readonly storage: DeliveryStorageService,
   ) {}
 
   // ==========================================
@@ -592,6 +607,178 @@ export class DeliveriesService {
     }
 
     return result.delivery;
+  }
+
+  // ==========================================
+  // REGISTRAR FOTOGRAFIA DE ENTREGA
+  // ==========================================
+
+  async addPhoto(
+    user: AuthenticatedUser,
+    id: string,
+    file: DeliveryUpload | undefined,
+  ) {
+    if (!file) {
+      throw new BadRequestException(
+        'Debe proporcionar una fotografia',
+      );
+    }
+
+    const scope = await this.prepareAttachmentScope(
+      user,
+      id,
+    );
+
+    return this.withUploadedFile(
+      user,
+      scope,
+      file,
+      async (tx, stored) => {
+        const rows = await tx.$queryRaw<
+          {
+            id: string;
+          }[]
+        >`
+          SELECT
+            ediflow_private.register_delivery_photo(
+              ${scope.deliveryId}::uuid,
+              ${scope.attachmentId}::uuid,
+              ${stored.fileName}::text,
+              ${stored.mimeType}::text,
+              ${stored.sizeBytes}::integer
+            ) AS id
+        `;
+
+        if (
+          rows[0]?.id !== scope.attachmentId
+        ) {
+          throw new Error(
+            'No se pudo registrar la fotografia',
+          );
+        }
+
+        return {
+          id: scope.attachmentId,
+          deliveryId: scope.deliveryId,
+          kind: 'photo' as const,
+          fileName: stored.fileName,
+          mimeType: stored.mimeType,
+          sizeBytes: stored.sizeBytes,
+        };
+      },
+    );
+  }
+
+  // ==========================================
+  // AUTORIZAR OPERACIONES CON ARCHIVOS
+  // ==========================================
+
+  private async prepareAttachmentScope(
+    user: AuthenticatedUser,
+    id: string,
+  ): Promise<DeliveryStorageScope> {
+    return this.runWrite(user, async (tx) => {
+      const rows = await tx.$queryRaw<
+        {
+          id: string;
+          orgId: string;
+          buildingId: string;
+          status: string;
+        }[]
+      >`
+        SELECT
+          d.id,
+          d.org_id AS "orgId",
+          d.building_id AS "buildingId",
+          d.status::text AS status
+
+        FROM public.deliveries d
+
+        WHERE d.id = ${id}::uuid
+          AND d.org_id = ${user.orgId}::uuid
+          AND ediflow_private.can_access_building(
+            d.org_id,
+            d.building_id,
+            'porter'::text
+          )
+      `;
+
+      const delivery = rows[0];
+
+      if (!delivery) {
+        throw new NotFoundException(
+          'Entrega no encontrada o no accesible',
+        );
+      }
+
+      if (delivery.status === 'retirado') {
+        throw new ConflictException({
+          code: 'INVALID_DELIVERY_STATE',
+          message:
+            'No se pueden agregar archivos a una entrega retirada',
+        });
+      }
+
+      return {
+        orgId: delivery.orgId,
+        buildingId: delivery.buildingId,
+        deliveryId: delivery.id,
+        attachmentId: randomUUID(),
+      };
+    });
+  }
+
+  // ==========================================
+  // CARGAR ARCHIVO Y PERSISTIR METADATOS
+  // ==========================================
+
+  private async withUploadedFile<T>(
+    user: AuthenticatedUser,
+    scope: DeliveryStorageScope,
+    file: DeliveryUpload,
+    operation: (
+      tx: Prisma.TransactionClient,
+      stored: DeliveryStoredFile,
+    ) => Promise<T>,
+  ): Promise<T> {
+    const stored = await this.storage.upload(
+      scope,
+      file,
+    );
+
+    let readyToCommit = false;
+
+    try {
+      return await this.runWrite(
+        user,
+        async (tx) => {
+          const result = await operation(
+            tx,
+            stored,
+          );
+
+          readyToCommit = true;
+
+          return result;
+        },
+      );
+    } catch (error) {
+      if (!readyToCommit) {
+        try {
+          await this.storage.remove(scope);
+        } catch {
+          this.logger.warn(
+            `No se pudo compensar el adjunto ${scope.attachmentId}`,
+          );
+        }
+      } else {
+        this.logger.warn(
+          `Resultado de transaccion incierto para adjunto ${scope.attachmentId}`,
+        );
+      }
+
+      throw error;
+    }
   }
 
   // ==========================================

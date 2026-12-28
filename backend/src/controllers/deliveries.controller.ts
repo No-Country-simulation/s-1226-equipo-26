@@ -8,12 +8,16 @@ import {
   Body,
   HttpCode,
   Post,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
 
 import {
   ApiBearerAuth,
   ApiOperation,
   ApiTags,
+  ApiConsumes,
+  ApiBody,
 } from '@nestjs/swagger';
 
 import {
@@ -43,6 +47,15 @@ import {
 import {
   DeliveriesService,
 } from '../services/deliveries.service.js';
+
+import {
+  FileInterceptor,
+} from '@nestjs/platform-express';
+
+import {
+  DELIVERY_FILE_MAX_BYTES,
+  type DeliveryUpload,
+} from '../services/delivery-storage.service.js';
 
 @ApiTags('Deliveries')
 @ApiBearerAuth()
@@ -126,6 +139,46 @@ export class DeliveriesController {
     return this.deliveries.create(
       user,
       parseDeliveryCreate(body),
+    );
+  }
+
+  @Post(':id/photo')
+  @Roles('porter')
+  @UseInterceptors(
+    FileInterceptor('photo', {
+      limits: {
+        fileSize: DELIVERY_FILE_MAX_BYTES + 1,
+        files: 1,
+        fields: 0,
+      },
+    }),
+  )
+  @ApiOperation({
+    summary: 'Registrar fotografia de una entrega',
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['photo'],
+      properties: {
+        photo: {
+          type: 'string',
+          format: 'binary',
+        },
+      },
+    },
+  })
+  addPhoto(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @UploadedFile() photo: DeliveryUpload | undefined,
+  ) {
+    return this.deliveries.addPhoto(
+      user,
+      readUuid(id, 'id'),
+      photo,
     );
   }
 
