@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { X } from 'lucide-react';
-import { coreApi, type Membership, type Person, type Unit } from '../api/core-api';
+import { coreApi, type Membership, type Unit } from '../api/core-api';
+import { PersonSelect } from './person-select';
 
 const schema = z.object({
   personId: z.string().uuid('Selecciona una persona.'),
@@ -34,7 +35,6 @@ function membershipStatus(member: Membership, today: string): string {
 
 export function MembershipDialog({ unit, towerName, onClose }: { unit: Unit; towerName: string; onClose: () => void }) {
   const [memberships, setMemberships] = useState<Membership[]>([]);
-  const [people, setPeople] = useState<Person[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -42,15 +42,13 @@ export function MembershipDialog({ unit, towerName, onClose }: { unit: Unit; tow
   const [closingDate, setClosingDate] = useState('');
   const [updating, setUpdating] = useState(false);
   const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { personId: '', role: 'tenant', validFrom: todayLocal(), validTo: '' } });
+  const personId = useWatch({ control: form.control, name: 'personId' });
 
   const load = useCallback(async () => {
     setLoading(true); setError('');
     try {
-      const [members, persons] = await Promise.all([
-        coreApi.listMemberships(unit.id, { page: 1, pageSize: 100 }),
-        coreApi.listPeople({ page: 1, pageSize: 100 }),
-      ]);
-      setMemberships(members.items); setPeople(persons.items);
+      const members = await coreApi.listMemberships(unit.id, { page: 1, pageSize: 100 });
+      setMemberships(members.items);
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'No se pudieron cargar las membresías.'); }
     finally { setLoading(false); }
   }, [unit.id]);
@@ -88,7 +86,7 @@ export function MembershipDialog({ unit, towerName, onClose }: { unit: Unit; tow
         {notice && <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
         {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
         {loading ? <p role="status">Cargando residentes…</p> : memberships.length === 0 ? <p className="rounded-xl border border-[#E8E8E3] bg-white p-5 text-sm text-[#5C5C4C]">Sin residente asignado.</p> : <div className="space-y-3">{memberships.map((member) => <article key={member.id} className="rounded-xl border border-[#E8E8E3] bg-white p-4"><div className="flex items-start justify-between gap-2"><div><p className="font-semibold">{member.personName}</p><p className="text-sm text-[#5C5C4C]">{member.role === 'owner' ? 'Propietario' : 'Inquilino'} · Desde {member.validFrom}{member.validTo ? ` hasta ${member.validTo}` : ''} · {membershipStatus(member, todayLocal())}</p></div><button onClick={() => { setClosingId(member.id); setClosingDate(member.validTo ?? ''); }} className="min-h-10 text-sm font-medium text-[#CA3500]">Editar vigencia</button></div>{closingId === member.id && <div className="mt-3 flex flex-wrap items-end gap-2 border-t pt-3"><label className="text-sm">Fecha final<input type="date" min={member.validFrom} value={closingDate} onChange={(event) => setClosingDate(event.target.value)} className={inputClass} /></label><button onClick={() => void close()} disabled={!closingDate || updating} className="min-h-11 rounded-lg bg-[#CA3500] px-4 text-sm text-white disabled:opacity-50">{updating ? 'Guardando…' : 'Guardar'}</button><button onClick={() => setClosingId(null)} disabled={updating} className="min-h-11 px-3 text-sm">Cancelar</button></div>}</article>)}</div>}
-        <form onSubmit={save} className="space-y-4 border-t border-[#E8E8E3] pt-5"><h3 className="font-semibold">Vincular persona</h3><label className="block text-sm font-medium">Persona<select className={inputClass} {...form.register('personId')}><option value="">Seleccionar persona</option>{people.map((person) => <option key={person.id} value={person.id}>{person.fullName}</option>)}</select>{form.formState.errors.personId && <small className="text-red-700">{form.formState.errors.personId.message}</small>}</label><label className="block text-sm font-medium">Relación<select className={inputClass} {...form.register('role')}><option value="owner">Propietario</option><option value="tenant">Inquilino</option></select></label><div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm font-medium">Desde<input type="date" className={inputClass} {...form.register('validFrom')} />{form.formState.errors.validFrom && <small className="text-red-700">{form.formState.errors.validFrom.message}</small>}</label><label className="block text-sm font-medium">Hasta (opcional)<input type="date" className={inputClass} {...form.register('validTo')} />{form.formState.errors.validTo && <small className="text-red-700">{form.formState.errors.validTo.message}</small>}</label></div><button disabled={form.formState.isSubmitting || loading || people.length === 0} className="min-h-11 w-full rounded-lg bg-[#CA3500] px-4 text-sm font-medium text-white disabled:opacity-50">{form.formState.isSubmitting ? 'Guardando…' : 'Registrar membresía'}</button></form>
+        <form onSubmit={save} className="space-y-4 border-t border-[#E8E8E3] pt-5"><h3 className="font-semibold">Vincular persona</h3><PersonSelect value={personId} onChange={(id) => form.setValue('personId', id, { shouldValidate: true })} />{form.formState.errors.personId && <small className="text-red-700">{form.formState.errors.personId.message}</small>}<label className="block text-sm font-medium">Relación<select className={inputClass} {...form.register('role')}><option value="owner">Propietario</option><option value="tenant">Inquilino</option></select></label><div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm font-medium">Desde<input type="date" className={inputClass} {...form.register('validFrom')} />{form.formState.errors.validFrom && <small className="text-red-700">{form.formState.errors.validFrom.message}</small>}</label><label className="block text-sm font-medium">Hasta (opcional)<input type="date" className={inputClass} {...form.register('validTo')} />{form.formState.errors.validTo && <small className="text-red-700">{form.formState.errors.validTo.message}</small>}</label></div><button disabled={form.formState.isSubmitting || loading || !personId} className="min-h-11 w-full rounded-lg bg-[#CA3500] px-4 text-sm font-medium text-white disabled:opacity-50">{form.formState.isSubmitting ? 'Guardando…' : 'Registrar membresía'}</button></form>
       </div>
     </aside>
   </div>;
