@@ -1,6 +1,6 @@
 import { apiClient } from '@/shared/lib/api/client';
 
-// Contrato de ED-114: revisar si cambia antes de integrar su PR.
+// Contrato de ED-114, integrado en dev.
 export interface CorePage<T> {
   items: T[];
   total: number;
@@ -112,7 +112,7 @@ export const coreApi = {
   createMembership: (unitId: string, input: { personId: string; role: 'owner' | 'tenant'; validFrom: string; validTo: string | null }) =>
     apiClient.post<Membership>(`/units/${unitId}/memberships`, input),
 
-  closeMembership: (unitId: string, membershipId: string, validTo: string) =>
+  updateMembershipValidity: (unitId: string, membershipId: string, validTo: string) =>
     apiClient.patch<Membership>(`/units/${unitId}/memberships/${membershipId}`, { validTo }),
 
   listStaff: (params: CoreListParams & { buildingId?: string } = {}) =>
