@@ -29,6 +29,7 @@ import type {
   DeliveryCreateInput,
   DeliveryAssignInput,
   DeliveryPickupCodeInput,
+  DeliveryPickupSignatureInput,
 } from '../models/delivery.model.js';
 
 import {
@@ -610,6 +611,63 @@ export class DeliveriesService {
   }
 
   // ==========================================
+  // RETIRAR MEDIANTE FIRMA
+  // ==========================================
+
+  async pickupBySignature(
+    user: AuthenticatedUser,
+    id: string,
+    input: DeliveryPickupSignatureInput,
+    signature: DeliveryUpload | undefined,
+  ) {
+    if (!signature) {
+      throw new BadRequestException(
+        'Debe proporcionar una firma',
+      );
+    }
+
+    const scope = await this.prepareAttachmentScope(
+      user,
+      id,
+      input.personId,
+    );
+
+    return this.withUploadedFile(
+      user,
+      scope,
+      signature,
+      async (tx, stored) => {
+        const rows = await tx.$queryRaw<
+          { id: string }[]
+        >`
+          SELECT
+            ediflow_private.pickup_delivery_signature(
+              ${scope.deliveryId}::uuid,
+              ${input.personId}::uuid,
+              ${scope.attachmentId}::uuid,
+              ${stored.fileName}::text,
+              ${stored.mimeType}::text,
+              ${stored.sizeBytes}::integer
+            ) AS id
+        `;
+
+        if (rows[0]?.id !== scope.deliveryId) {
+          throw new Error(
+            'No se pudo registrar el retiro mediante firma',
+          );
+        }
+
+        return this.completeWrite(
+          tx,
+          user,
+          scope.deliveryId,
+          'picked_up',
+        );
+      },
+    );
+  }
+
+  // ==========================================
   // REGISTRAR FOTOGRAFIA DE ENTREGA
   // ==========================================
 
@@ -676,6 +734,7 @@ export class DeliveriesService {
   private async prepareAttachmentScope(
     user: AuthenticatedUser,
     id: string,
+    pickupPersonId?: string,
   ): Promise<DeliveryStorageScope> {
     return this.runWrite(user, async (tx) => {
       const rows = await tx.$queryRaw<
@@ -683,6 +742,7 @@ export class DeliveriesService {
           id: string;
           orgId: string;
           buildingId: string;
+          unitId: string | null;
           status: string;
         }[]
       >`
@@ -690,6 +750,7 @@ export class DeliveriesService {
           d.id,
           d.org_id AS "orgId",
           d.building_id AS "buildingId",
+          d.unit_id AS "unitId",
           d.status::text AS status
 
         FROM public.deliveries d
@@ -717,6 +778,41 @@ export class DeliveriesService {
           message:
             'No se pueden agregar archivos a una entrega retirada',
         });
+      }
+
+      // Para registrar una firma, tambien se debe
+      // comprobar la elegibilidad de quien retira.
+
+      if (pickupPersonId !== undefined) {
+        if (delivery.unitId === null) {
+          throw new ConflictException({
+            code: 'INVALID_DELIVERY_STATE',
+            message:
+              'La entrega no tiene una unidad asignada',
+          });
+        }
+
+        const eligible = await tx.$queryRaw<
+          { allowed: boolean }[]
+        >`
+          SELECT EXISTS (
+            SELECT 1
+
+            FROM ediflow_private.list_delivery_pickup_eligible(
+              ${delivery.id}::uuid
+            ) AS person
+
+            WHERE person.person_id =
+              ${pickupPersonId}::uuid
+
+          ) AS allowed
+        `;
+
+        if (eligible[0]?.allowed !== true) {
+          throw new ForbiddenException(
+            'La persona no esta autorizada para retirar',
+          );
+        }
       }
 
       return {

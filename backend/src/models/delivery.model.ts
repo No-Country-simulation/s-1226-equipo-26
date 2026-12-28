@@ -119,6 +119,15 @@ export interface DeliveryPickupCodeInput {
   personId: string;
   code: string;
 }
+export interface DeliveryPickupSignatureInput {
+  method: 'signature';
+  personId: string;
+}
+
+export type DeliveryPickupInput =
+  | DeliveryPickupCodeInput
+  | DeliveryPickupSignatureInput;
+
 
 function readOptionalText(
   value: unknown,
@@ -243,4 +252,31 @@ export function parseDeliveryPickupCode(
     ),
     code: data.code,
   };
+}
+
+export function parseDeliveryPickup(
+  value: unknown,
+): DeliveryPickupInput {
+  const data = readObject(value, [
+    'method',
+    'personId',
+    'code',
+  ]);
+
+  if (data.method === 'signature') {
+    const signature = readObject(value, [
+      'method',
+      'personId',
+    ]);
+
+    return {
+      method: 'signature',
+      personId: readUuid(
+        signature.personId,
+        'personId',
+      ),
+    };
+  }
+
+  return parseDeliveryPickupCode(value);
 }

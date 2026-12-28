@@ -32,6 +32,7 @@ import {
 import {
   DeliveryStatus,
   AttachmentKind,
+  PickupMethod,
 } from '../src/generated/prisma/enums.js';
 
 import {
@@ -402,6 +403,23 @@ describe('ED-209 Escrituras de entregas (e2e)', () => {
       filename: 'entrega.png',
       contentType,
     });
+  }
+
+  function pickupWithSignature(
+    id: string,
+    personId: string = f.tenantNoAccount,
+    token = 'porter',
+  ) {
+    return post(
+      `/deliveries/${id}/pickup`,
+      token,
+    )
+      .field('method', 'signature')
+      .field('personId', personId)
+      .attach('signature', PHOTO_PNG, {
+        filename: 'firma.png',
+        contentType: 'image/png',
+      });
   }
 
   // ==========================================
@@ -1127,6 +1145,340 @@ describe('ED-209 Escrituras de entregas (e2e)', () => {
         },
       }),
     ).toBe(0);
+  });
+
+  // ==========================================
+  // RETIRO MEDIANTE FIRMA
+  // ==========================================
+
+  it('permite retirar mediante firma a una persona sin cuenta', async () => {
+    const delivery = await createDelivery();
+
+    const person =
+      await fixtureDb.person.findUniqueOrThrow({
+        where: {
+          id: f.tenantNoAccount,
+        },
+      });
+
+    await pickupWithSignature(
+      delivery.id,
+    )
+      .expect(200)
+      .expect((response) => {
+        expect(response.body).toMatchObject({
+          id: delivery.id,
+          status: 'retirado',
+          pickupMethod: 'signature',
+          pickedUpByPersonId: person.id,
+          pickedUpByPersonName: person.fullName,
+        });
+      });
+
+    const saved =
+      await fixtureDb.delivery.findUniqueOrThrow({
+        where: {
+          id: delivery.id,
+        },
+      });
+
+    expect(saved.status).toBe(
+      DeliveryStatus.PICKED_UP,
+    );
+
+    expect(saved.pickupMethod).toBe(
+      PickupMethod.SIGNATURE,
+    );
+
+    expect(saved.pickupCodeHash).toBeNull();
+
+    const attachments =
+      await fixtureDb.attachment.findMany({
+        where: {
+          deliveryId: delivery.id,
+        },
+      });
+
+    expect(attachments).toHaveLength(1);
+
+    expect(attachments[0]).toMatchObject({
+      orgId: f.org,
+      buildingId: f.building,
+      unitId: f.unit,
+      kind: AttachmentKind.SIGNATURE,
+      bucket: 'deliveries',
+      fileName: 'firma.png',
+      mimeType: 'image/png',
+    });
+
+    expect(auditEmit).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        id: delivery.id,
+      }),
+      'picked_up',
+    );
+  });
+
+  it('permite retirar mediante firma a una persona con cuenta', async () => {
+    const delivery = await createDelivery();
+
+    await pickupWithSignature(
+      delivery.id,
+      f.tenant,
+    )
+      .expect(200)
+      .expect((response) => {
+        expect(response.body).toMatchObject({
+          status: 'retirado',
+          pickupMethod: 'signature',
+          pickedUpByPersonId: f.tenant,
+        });
+      });
+  });
+
+  it('rechaza firmas del propietario con inquilino vigente', async () => {
+    const delivery = await createDelivery();
+
+    await pickupWithSignature(
+      delivery.id,
+      f.owner,
+    ).expect(403);
+
+    expect(storageFrom).not.toHaveBeenCalled();
+  });
+
+  it('rechaza retirar mediante firma una entrega sin unidad', async () => {
+    const delivery = await createDelivery(null);
+
+    await pickupWithSignature(
+      delivery.id,
+    ).expect(409);
+
+    expect(storageFrom).not.toHaveBeenCalled();
+  });
+
+  it('rechaza el retiro cuando falta el archivo de firma', async () => {
+    const delivery = await createDelivery();
+
+    await post(
+      `/deliveries/${delivery.id}/pickup`,
+    )
+      .send({
+        method: 'signature',
+        personId: f.tenantNoAccount,
+      })
+      .expect(400);
+
+    expect(storageFrom).not.toHaveBeenCalled();
+  });
+
+  it('rechaza el retiro con una firma invalida', async () => {
+    const delivery = await createDelivery();
+
+    await post(
+      `/deliveries/${delivery.id}/pickup`,
+    )
+      .field('method', 'signature')
+      .field('personId', f.tenantNoAccount)
+      .attach(
+        'signature',
+        Buffer.from('Firma invalida'),
+        {
+          filename: 'firma.png',
+          contentType: 'image/png',
+        },
+      )
+      .expect(400);
+
+    expect(storageFrom).not.toHaveBeenCalled();
+  });
+
+  it('rechaza combinar codigo y archivo de firma', async () => {
+    const delivery = await createDelivery();
+
+    const code = await getCode(delivery.id);
+
+    await post(
+      `/deliveries/${delivery.id}/pickup`,
+    )
+      .field('method', 'code')
+      .field('personId', f.tenant)
+      .field('code', code)
+      .attach('signature', PHOTO_PNG, {
+        filename: 'firma.png',
+        contentType: 'image/png',
+      })
+      .expect(400);
+
+    expect(storageFrom).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'admin',
+    'tenant',
+  ])(
+    'rechaza retiros mediante firma desde %s',
+    async (token) => {
+      const delivery = await createDelivery();
+
+      await pickupWithSignature(
+        delivery.id,
+        f.tenantNoAccount,
+        token,
+      ).expect(403);
+
+      expect(storageFrom).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rechaza retiros mediante firma de porteria sin turno', async () => {
+    const delivery = await createDelivery();
+
+    await pickupWithSignature(
+      delivery.id,
+      f.tenantNoAccount,
+      'idle-porter',
+    ).expect(404);
+
+    expect(storageFrom).not.toHaveBeenCalled();
+  });
+
+  it('rechaza retirar mediante firma una entrega externa', async () => {
+    await pickupWithSignature(
+      f.externalDelivery,
+    ).expect(404);
+
+    expect(storageFrom).not.toHaveBeenCalled();
+  });
+
+  it('rechaza firmas sin autenticacion', async () => {
+    const delivery = await createDelivery();
+
+    await request(app.getHttpServer())
+      .post(`/deliveries/${delivery.id}/pickup`)
+      .field('method', 'signature')
+      .field('personId', f.tenantNoAccount)
+      .attach('signature', PHOTO_PNG, {
+        filename: 'firma.png',
+        contentType: 'image/png',
+      })
+      .expect(401);
+
+    expect(storageFrom).not.toHaveBeenCalled();
+  });
+
+  it('no completa el retiro cuando falla Storage', async () => {
+    const delivery = await createDelivery();
+
+    storageUpload.mockResolvedValueOnce({
+      data: null,
+      error: new Error('Storage no disponible'),
+    });
+
+    await pickupWithSignature(
+      delivery.id,
+    ).expect(503);
+
+    const saved =
+      await fixtureDb.delivery.findUniqueOrThrow({
+        where: {
+          id: delivery.id,
+        },
+      });
+
+    expect(saved.status).toBe(
+      DeliveryStatus.RECEIVED,
+    );
+
+    expect(saved.pickedUpAt).toBeNull();
+
+    expect(saved.pickupCodeHash).not.toBeNull();
+
+    expect(
+      await fixtureDb.attachment.count({
+        where: {
+          deliveryId: delivery.id,
+        },
+      }),
+    ).toBe(0);
+  });
+
+  it('revierte el retiro mediante firma si falla la auditoria', async () => {
+    const delivery = await createDelivery();
+
+    auditEmit.mockRejectedValueOnce(
+      new ServiceUnavailableException(
+        'Auditoria no disponible',
+      ),
+    );
+
+    await pickupWithSignature(
+      delivery.id,
+    ).expect(503);
+
+    const path =
+      storageUpload.mock.calls[0]?.[0];
+
+    expect(path).toBeDefined();
+
+    expect(storageRemove).toHaveBeenCalledWith([
+      path,
+    ]);
+
+    const saved =
+      await fixtureDb.delivery.findUniqueOrThrow({
+        where: {
+          id: delivery.id,
+        },
+      });
+
+    expect(saved.status).toBe(
+      DeliveryStatus.RECEIVED,
+    );
+
+    expect(saved.pickedUpAt).toBeNull();
+
+    expect(
+      await fixtureDb.attachment.count({
+        where: {
+          deliveryId: delivery.id,
+        },
+      }),
+    ).toBe(0);
+
+    await pickupWithSignature(
+      delivery.id,
+    ).expect(200);
+  });
+
+  it('solo registra una firma ante dos retiros simultaneos', async () => {
+    const delivery = await createDelivery();
+
+    const responses = await Promise.all([
+      pickupWithSignature(delivery.id),
+      pickupWithSignature(delivery.id),
+    ]);
+
+    expect(
+      responses
+        .map((response) => response.status)
+        .sort((a, b) => a - b),
+    ).toEqual([200, 409]);
+
+    expect(
+      await fixtureDb.attachment.count({
+        where: {
+          deliveryId: delivery.id,
+          kind: AttachmentKind.SIGNATURE,
+        },
+      }),
+    ).toBe(1);
+
+    expect(storageRemove).toHaveBeenCalledTimes(
+      storageUpload.mock.calls.length - 1,
+    );
   });
 
   // ==========================================

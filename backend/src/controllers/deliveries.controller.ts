@@ -10,6 +10,7 @@ import {
   Post,
   UploadedFile,
   UseInterceptors,
+  BadRequestException,
 } from '@nestjs/common';
 
 import {
@@ -40,8 +41,9 @@ import {
   parseDeliveryFilters,
   parseDeliveryCreate,
   parseDeliveryAssign,
-  parseDeliveryPickupCode,
+  parseDeliveryPickup,
   validateDeliveryNotifyBody,
+
 } from '../models/delivery.model.js';
 
 import {
@@ -222,18 +224,52 @@ export class DeliveriesController {
   @Post(':id/pickup')
   @HttpCode(200)
   @Roles('porter')
+  @UseInterceptors(
+    FileInterceptor('signature', {
+      limits: {
+        fileSize: DELIVERY_FILE_MAX_BYTES + 1,
+        files: 1,
+        fields: 3,
+        fieldSize: 1024,
+      },
+    }),
+  )
+  @ApiConsumes(
+    'application/json',
+    'multipart/form-data',
+  )
   @ApiOperation({
-    summary: 'Registrar retiro mediante codigo',
+    summary: 'Registrar retiro mediante codigo o firma',
   })
   pickup(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
     @Body() body: unknown,
+    @UploadedFile() signature: DeliveryUpload | undefined,
   ) {
+    const deliveryId = readUuid(id, 'id');
+
+    const input = parseDeliveryPickup(body);
+
+    if (input.method === 'signature') {
+      return this.deliveries.pickupBySignature(
+        user,
+        deliveryId,
+        input,
+        signature,
+      );
+    }
+
+    if (signature) {
+      throw new BadRequestException(
+        'El retiro por codigo no admite una firma',
+      );
+    }
+
     return this.deliveries.pickupByCode(
       user,
-      readUuid(id, 'id'),
-      parseDeliveryPickupCode(body),
+      deliveryId,
+      input,
     );
   }
 
