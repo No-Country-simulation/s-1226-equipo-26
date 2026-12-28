@@ -1,15 +1,23 @@
 ID,Historia,Caso,Resultado esperado,Prioridad,Estado,Fecha,Evidencia / Issue
-TC-AUTH-01,ED-106/113,Login de Admin con credenciales válidas,Entra a la navegación de Admin de su edificio,Alta,Pendiente,,
-TC-AUTH-02,ED-106/113,Login de Portería con credenciales válidas,Entra a la vista de tablet de Portería,Alta,Pendiente,,
-TC-AUTH-03,ED-106/113,Login de Residente con credenciales válidas,Entra a la PWA y ve solo su unidad,Alta,Pendiente,,
-TC-AUTH-04,ED-106,Login con contraseña incorrecta,Mensaje de error; no se crea sesión,Media,Pendiente,,
-TC-AUTH-05,ED-113,Llamar a un endpoint sin token,401,Alta,Pendiente,,
+TC-AUTH-01,ED-106/113,Login de Admin con credenciales válidas,Entra a la navegación de Admin de su organización,Alta,Aprobado,2026-12-19,#15 (PRUEBASTC.pdf)
+TC-AUTH-02,ED-106/113,Login de Portería con credenciales válidas,Entra a la vista de tablet de Portería,Alta,Aprobado,2026-12-19,#15 (PRUEBASTC.pdf)
+TC-AUTH-03,ED-106/113,Login de Residente con credenciales válidas,Entra a la PWA y ve solo su unidad,Alta,Parcial,2026-12-19,"#15 · entra a /app; ""solo su unidad"" se valida con ED-108"
+TC-AUTH-04,ED-106,Login con contraseña incorrecta,Mensaje de error; no se crea sesión,Media,Aprobado,2026-12-21,#15 · Bug #44 corregido y cerrado
+TC-AUTH-05,ED-113,Llamar a un endpoint sin token,401,Alta,Aprobado,2026-12-21,#15 (Postman: 401 sin token / 401 token falso / 200 token válido)
 TC-RBAC-01,ED-113,Residente llama al endpoint de crear unidad,403; no se crea nada,Alta,Pendiente,,
-TC-RBAC-02,ED-106,Residente abre por URL una ruta de Admin,Redirige o muestra acceso denegado,Media,Pendiente,,
-TC-MT-01,ED-119,Admin del edificio A lista unidades,Solo ve unidades del edificio A,Alta,Pendiente,,
-TC-MT-02,ED-119,Admin del edificio A pide por API una unidad del edificio B por su ID,403 o 404; nunca devuelve datos,Alta,Pendiente,,
-TC-MT-03,ED-119,Admin del edificio A intenta editar una persona del edificio B,Rechazado; el registro de B no cambia,Alta,Pendiente,,
-TC-MT-04,ED-119,Buscador global con un nombre que solo existe en el edificio B,Sin resultados,Alta,Pendiente,,
+TC-RBAC-02,ED-106,Residente abre por URL una ruta de Admin,Redirige o muestra acceso denegado,Media,Aprobado,2026-12-19,#15 (PRUEBASTC.pdf)
+TC-AUTH-06,ED-106,Abrir /admin sin sesión,Va a /login?returnTo=/admin y después del login vuelve a /admin,Alta,Aprobado,2026-12-19,#15 (PRUEBASTC.pdf)
+TC-AUTH-07,ED-106,Sesión vencida (borrar sesión o jwt_expiry en 60),Pide login otra vez o renueva el token; sin pantalla en blanco ni congelamiento,Alta,Fallido,2026-12-21,#15 · Bug #61 (bucle de refresh con JWT ≤ 90 s)
+TC-AUTH-08,ED-106,"Logout y después ""atrás"" en el navegador",No vuelve a mostrar la superficie protegida,Alta,Aprobado,2026-12-21,#15 (PRUEBASTC-2.pdf)
+TC-AUTH-09,ED-106,Usuario autenticado sin rol,Va a /unauthorized con la opción de volver al login,Media,Aprobado,2026-12-19,#15 (PRUEBASTC.pdf)
+TC-AUTH-10,ED-106,"returnTo externo: //evil.com, https://evil.com y /\evil.com",Siempre se queda en EdiFlow,Alta,Aprobado,2026-12-21,#15 (PRUEBASTC-2.pdf)
+TC-AUTH-11,ED-106,Build de producción,"No aparecen el selector ""Dev"" ni el botón ""Alternar error""",Alta,Aprobado,2026-12-21,#15 (PRUEBASTC-2.pdf)
+TC-RBAC-03,ED-106,Portero abre /admin y /app; admin abre /porteria,Pantalla 403,Media,Aprobado,2026-12-19,#15 (PRUEBASTC.pdf)
+TC-RBAC-04,ED-106,Usuario con rol admin y portero,Registrar a qué superficie entra,Baja,Aprobado,2026-12-21,#15 · entra a /admin y puede abrir /porteria
+TC-MT-01,ED-119,Portería con turno vigente en Torre Andes lista unidades,Solo ve unidades de Torre Andes,Alta,Pendiente,,
+TC-MT-02,ED-119,Portería de Torre Andes pide por API una unidad del edificio B por su ID,403 o 404; nunca devuelve datos,Alta,Pendiente,,
+TC-MT-03,ED-119,Residente de la unidad 402 pide por API los datos de otra unidad,403 o 404; nunca devuelve datos,Alta,Pendiente,,
+TC-MT-04,ED-119,Admin de la organización lista los edificios,Ve Torre Andes y Edificio B (los 2 edificios de su organización; ver #15),Alta,Pendiente,,
 TC-ACC-01,ED-108,Residente preautoriza una visita con fecha y motivo,Se crea el pase y aparece en su listado con QR,Alta,Pendiente,,
 TC-ACC-02,ED-108,Residente crea una visita recurrente,El pase vale en cada fecha configurada,Media,Pendiente,,
 TC-ACC-03,ED-109/116,Portería escanea un QR válido y registra entrada,Check-in en 3 taps o menos; evento de entrada en events con quién validó,Alta,Pendiente,,

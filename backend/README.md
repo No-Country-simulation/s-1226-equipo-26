@@ -191,6 +191,7 @@ Actualmente están habilitadas las acciones created
 y updated para:
 
 - building
+- tower
 - unit
 - person
 - unit_membership
@@ -235,3 +236,80 @@ privilegiadas ni deshabilitando RLS.
 | Puerto 54322 ocupado | Cerrar el otro proceso, o cambiar `db.port` en `supabase/config.jsonc` y el puerto en `DATABASE_URL` |
 | `supabase start` o `npx supabase` no se encuentran | `npm install` en la raíz (el CLI es una dependencia del repo) |
 | `Cannot find module` después de un pull | `npm run up` (recrea `node_modules` desde la imagen) |
+
+## Administración de Core — ED-114
+
+Los endpoints de Core requieren autenticación mediante
+Supabase Auth.
+
+Las operaciones administrativas requieren el rol admin.
+Las consultas GET /units y GET /units/:id también admiten
+el rol porter, limitado por RLS a los edificios con turno vigente.
+
+| Método | Ruta | Operación |
+| --- | --- | --- |
+| GET | /buildings | Listar edificios |
+| POST | /buildings | Crear edificio |
+| GET | /buildings/:id | Consultar edificio |
+| PATCH | /buildings/:id | Editar edificio |
+| GET | /buildings/:id/towers | Listar torres |
+| POST | /buildings/:id/towers | Crear torre |
+| GET | /units | Listar unidades (admin y porter) |
+| POST | /units | Crear unidad |
+| GET | /units/:id | Consultar unidad (admin y porter) |
+| PATCH | /units/:id | Editar unidad |
+| GET | /people | Listar personas |
+| POST | /people | Crear persona |
+| GET | /people/:id | Consultar persona |
+| PATCH | /people/:id | Editar persona |
+| GET | /units/:id/memberships | Listar membresías |
+| POST | /units/:id/memberships | Crear membresía |
+| PATCH | /units/:id/memberships/:membershipId | Cerrar, reducir o extender vigencia |
+| GET | /staff | Listar personal |
+| POST | /staff | Crear asignación de personal |
+| GET | /staff/:id | Consultar personal |
+| PATCH | /staff/:id | Editar personal |
+| GET | /staff/:id/shifts | Listar turnos |
+| POST | /staff/:id/shifts | Crear turno |
+| PATCH | /staff/:id/shifts/:shiftId | Editar turno |
+
+### Reglas de administración
+
+- El sistema está dedicado a una única organización.
+- Los edificios no se pueden desactivar.
+- Los identificadores y relaciones estructurales son inmutables.
+- Las unidades, personas y asignaciones de personal
+  admiten desactivación lógica.
+- Las membresías conservan su historial de vigencias.
+- El final del turno debe ser posterior al inicio.
+- No se permite el borrado físico de los recursos.
+- Las escrituras administrativas utilizan RLS.
+- La auditoría se emite dentro de la misma transacción.
+- La vinculación con cuentas de Supabase Auth permanece
+  separada del CRUD de personas.
+- Portería puede consultar unidades únicamente durante
+  un turno vigente en el edificio correspondiente.
+- Administración puede extender la vigencia de membresías
+  siempre que no exista superposición para la misma
+  persona y unidad, independientemente del rol.
+- Las membresías vencidas no conceden acceso.
+- Las respuestas de membresías y personal incluyen personName.
+- Las actualizaciones sin modificaciones efectivas no
+  generan eventos de auditoría.
+
+### Documentación OpenAPI
+
+- /docs: documentación de los endpoints implementados.
+- /docs-json: contrato JSON de la API implementada.
+- /docs-s1: contrato general del Sprint 1.
+
+### Pruebas de Core
+
+Ejecutar desde la raíz del repositorio:
+
+    docker compose exec api npm run test:e2e -- test/core.e2e-spec.ts
+    docker compose exec api npm run test:e2e -- test/membership-validity.e2e-spec.ts
+    docker compose exec api npm run test:e2e -- test/porter-scope.e2e-spec.ts
+
+Las pruebas de Core utilizan la autenticación simulada
+y las políticas RLS reales de PostgreSQL.
