@@ -2,6 +2,9 @@
 import type { INestApplication } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { sprint1Document } from './sprint1.openapi.js';
+import {
+  applyCoreOpenApi,
+} from './core.openapi.js';
 
 export function setupSwagger(app: INestApplication): void {
 
@@ -19,6 +22,7 @@ export function setupSwagger(app: INestApplication): void {
     .build();
 
   const document = SwaggerModule.createDocument(app, config);
+  applyCoreOpenApi(document);
 
   SwaggerModule.setup('docs', app, document, {
     jsonDocumentUrl: '/docs-json',

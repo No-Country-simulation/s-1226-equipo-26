@@ -14,7 +14,7 @@ El diccionario usa los nombres físicos de PostgreSQL. Las restricciones compues
 
 ### `organizations` — Organization
 
-Raíz del tenant; nombre único.
+Representa la única organización administrada por la instalación de EdiFlow.
 
 | Atributo | Tipo | Nullable | Clave |
 | --- | --- | --- | --- |
@@ -24,7 +24,9 @@ Raíz del tenant; nombre único.
 
 ### `buildings` — Building
 
-Pertenece a una organización; nombre único dentro de ella; baja lógica.
+Pertenece a la organización administrada por EdiFlow.
+Su nombre es único. No se permite su desactivación
+ni eliminación física.
 
 | Atributo | Tipo | Nullable | Clave |
 | --- | --- | --- | --- |
