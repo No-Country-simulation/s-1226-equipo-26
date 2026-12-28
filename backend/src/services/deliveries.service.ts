@@ -3,6 +3,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 
 import { Prisma } from '../generated/prisma/client.js';
@@ -23,6 +24,14 @@ import type {
 import {
   RlsContextService,
 } from './rls-context.service.js';
+
+import {
+  loadDeliveryCodeSecret,
+} from '../config/delivery-code.config.js';
+
+import {
+  DeliveryCodeService,
+} from './delivery-code.service.js';
 
 // Seleccion explicita de columnas autorizadas.
 // Nunca consultar hashes ni contadores de intentos.
@@ -305,6 +314,64 @@ export class DeliveriesService {
       }
 
       throw error;
+    }
+  }
+
+  // ==========================================
+  // CONSULTAR CODIGO DE RETIRO
+  // ==========================================
+
+  async pickupCode(
+    user: AuthenticatedUser,
+    id: string,
+  ) {
+    if (!user.roles.includes('resident')) {
+      throw new ForbiddenException(
+        'Solo los residentes pueden consultar el codigo',
+      );
+    }
+
+    const codes = this.getCodeService();
+
+    const pickupCode = codes.deriveCode(id);
+
+    const proof = codes.proofForCode(
+      id,
+      pickupCode,
+    );
+
+    return this.rls.run(user, async (tx) => {
+      const rows = await tx.$queryRaw<
+        { allowed: boolean }[]
+      >`
+        SELECT
+          ediflow_private.matches_delivery_pickup_proof(
+            ${id}::uuid,
+            ${proof}
+          ) AS allowed
+      `;
+
+      if (rows[0]?.allowed !== true) {
+        throw new NotFoundException(
+          'Codigo de retiro no disponible',
+        );
+      }
+
+      return {
+        pickupCode,
+      };
+    });
+  }
+
+  private getCodeService(): DeliveryCodeService {
+    try {
+      return new DeliveryCodeService(
+        loadDeliveryCodeSecret(),
+      );
+    } catch {
+      throw new ServiceUnavailableException(
+        'Servicio de codigo de retiro no disponible',
+      );
     }
   }
 }

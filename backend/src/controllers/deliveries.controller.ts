@@ -4,6 +4,7 @@ import {
   Inject,
   Param,
   Query,
+  Header,
 } from '@nestjs/common';
 
 import {
@@ -89,4 +90,23 @@ export class DeliveriesController {
       readUuid(id, 'id'),
     );
   }
+
+  @Get(':id/pickup-code')
+  @Roles('resident')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary: 'Consultar codigo de retiro autorizado',
+  })
+  pickupCode(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.deliveries.pickupCode(
+      user,
+      readUuid(id, 'id'),
+    );
+  }
+
 }
+
+

@@ -35,10 +35,21 @@ import type {
   AppRole,
 } from '../src/models/auth-user.model.js';
 
+import {
+  DeliveryCodeService,
+} from '../src/services/delivery-code.service.js';
+
 const ISSUER = 'http://127.0.0.1:54321/auth/v1';
 
 const todayDeliveryId = randomUUID();
 const yesterdayDeliveryId = randomUUID();
+const codeDeliveryId = randomUUID();
+
+const TEST_DELIVERY_SECRET = '33'.repeat(32);
+
+const testCodes = new DeliveryCodeService(
+  Buffer.from(TEST_DELIVERY_SECRET, 'hex'),
+);
 
 interface Fixtures {
   org: string;
@@ -253,6 +264,29 @@ describe('ED-209 Consultas de entregas (e2e)', () => {
         )
       `;
 
+      await tx.$executeRaw`
+        INSERT INTO public.deliveries (
+          id,
+          org_id,
+          building_id,
+          unit_id,
+          received_by_staff_id,
+          description,
+          pickup_code_hash
+        )
+        SELECT
+          ${codeDeliveryId}::uuid,
+          org_id,
+          building_id,
+          unit_id,
+          received_by_staff_id,
+          'ED209 codigo valido',
+          ${testCodes.initialProof(codeDeliveryId)}
+
+        FROM public.deliveries
+        WHERE id = ${fixture.delivery}::uuid
+      `;
+
       return fixture;
     });
 
@@ -298,6 +332,11 @@ describe('ED-209 Consultas de entregas (e2e)', () => {
     vi.stubEnv(
       'SUPABASE_JWT_ISSUER',
       ISSUER,
+    );
+
+    vi.stubEnv(
+      'DELIVERY_CODE_SECRET',
+      TEST_DELIVERY_SECRET,
     );
 
     // Solo se simula la verificacion del JWT.
@@ -604,6 +643,105 @@ describe('ED-209 Consultas de entregas (e2e)', () => {
     ).expect(403);
   });
 
+
+  // ==========================================
+  // CONSULTA SEGURA DEL CODIGO
+  // ==========================================
+
+  it('devuelve el codigo al inquilino autorizado sin cache', async () => {
+    await get(
+      `/deliveries/${codeDeliveryId}/pickup-code`,
+      'tenant',
+    )
+      .expect(200)
+      .expect('Cache-Control', 'no-store')
+      .expect({
+        pickupCode: testCodes.deriveCode(codeDeliveryId),
+      });
+  });
+
+  it.each([
+    'admin',
+    'porter',
+  ])('no permite consultar el codigo como %s', async (token) => {
+    await get(
+      `/deliveries/${codeDeliveryId}/pickup-code`,
+      token,
+    ).expect(403);
+  });
+
+  it('propietario con inquilino no recibe el codigo', async () => {
+    await get(
+      `/deliveries/${codeDeliveryId}/pickup-code`,
+      'owner',
+    ).expect(404);
+  });
+
+  it('entrega sin unidad no devuelve codigo', async () => {
+    await get(
+      `/deliveries/${f.unassigned}/pickup-code`,
+      'tenant',
+    ).expect(404);
+  });
+
+  it('entrega sin prueba no devuelve codigo', async () => {
+    await get(
+      `/deliveries/${f.delivery}/pickup-code`,
+      'tenant',
+    ).expect(404);
+  });
+
+  it('entrega retirada no devuelve codigo', async () => {
+    await get(
+      `/deliveries/${todayDeliveryId}/pickup-code`,
+      'tenant',
+    ).expect(404);
+  });
+
+  it('rechaza un identificador invalido', async () => {
+    await get(
+      '/deliveries/invalid/pickup-code',
+      'tenant',
+    ).expect(400);
+  });
+
+  it('no devuelve un codigo si la clave no coincide', async () => {
+    vi.stubEnv(
+      'DELIVERY_CODE_SECRET',
+      '44'.repeat(32),
+    );
+
+    try {
+      await get(
+        `/deliveries/${codeDeliveryId}/pickup-code`,
+        'tenant',
+      ).expect(404);
+    } finally {
+      vi.stubEnv(
+        'DELIVERY_CODE_SECRET',
+        TEST_DELIVERY_SECRET,
+      );
+    }
+  });
+
+  it('falla de forma segura si no existe la clave', async () => {
+    vi.stubEnv(
+      'DELIVERY_CODE_SECRET',
+      '',
+    );
+
+    try {
+      await get(
+        `/deliveries/${codeDeliveryId}/pickup-code`,
+        'tenant',
+      ).expect(503);
+    } finally {
+      vi.stubEnv(
+        'DELIVERY_CODE_SECRET',
+        TEST_DELIVERY_SECRET,
+      );
+    }
+  });
   // ==========================================
   // LIMPIEZA DE FIXTURES
   // ==========================================
