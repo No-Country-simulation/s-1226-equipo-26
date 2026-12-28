@@ -66,10 +66,28 @@ export class UnitsService {
 
         ...(filters.q
           ? {
-              code: {
-                contains: filters.q,
-                mode: 'insensitive',
-              },
+              OR: [
+                {
+                  code: {
+                    contains: filters.q,
+                    mode: 'insensitive',
+                  },
+                },
+                {
+                  memberships: {
+                    some: {
+                      orgId: user.orgId,
+                      person: {
+                        orgId: user.orgId,
+                        fullName: {
+                          contains: filters.q,
+                          mode: 'insensitive',
+                        },
+                      },
+                    },
+                  },
+                },
+              ],
             }
           : {}),
       };

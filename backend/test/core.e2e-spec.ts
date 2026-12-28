@@ -678,6 +678,26 @@ describe('ED-114 Core (e2e)', () => {
       });
     });
 
+    it('busca unidades por persona vinculada sin cruzar organizaciones', async () => {
+      const found = await request(app.getHttpServer())
+        .get('/units?q=residente%20andes')
+        .set('Authorization', ADMIN)
+        .expect(200);
+
+      expect(found.body.total).toBe(1);
+      expect(found.body.items[0].id).toBe(seedId(101));
+
+      const foreign = await request(app.getHttpServer())
+        .get('/units?q=Residente%20C')
+        .set('Authorization', ADMIN)
+        .expect(200);
+
+      expect(foreign.body).toMatchObject({
+        items: [],
+        total: 0,
+      });
+    });
+
     it('consulta una unidad autorizada', async () => {
       await request(app.getHttpServer())
         .get(`/units/${seedId(101)}`)
