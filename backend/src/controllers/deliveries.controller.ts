@@ -129,6 +129,43 @@ export class DeliveriesController {
     );
   }
 
+  @Get(':id/attachments')
+  @Roles('admin', 'porter')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary: 'Listar adjuntos autorizados de una entrega',
+  })
+  listAttachments(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.deliveries.listAttachments(
+      user,
+      readUuid(id, 'id'),
+    );
+  }
+
+  @Get(':id/attachments/:attachmentId/url')
+  @Roles('admin', 'porter')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary: 'Obtener URL firmada de un adjunto autorizado',
+  })
+  getAttachmentUrl(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('attachmentId') attachmentId: string,
+  ) {
+    return this.deliveries.getAttachmentUrl(
+      user,
+      readUuid(id, 'id'),
+      readUuid(
+        attachmentId,
+        'attachmentId',
+      ),
+    );
+  }
+
   @Post()
   @Roles('porter')
   @ApiOperation({

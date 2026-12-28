@@ -18,6 +18,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import {
   DeliveryStatus,
   PickupMethod,
+  AttachmentKind,
 } from '../generated/prisma/enums.js';
 
 import type {
@@ -54,6 +55,8 @@ import {
   type DeliveryStorageScope,
   type DeliveryStoredFile,
   type DeliveryUpload,
+  DELIVERY_STORAGE_BUCKET,
+  DELIVERY_SIGNED_URL_SECONDS,
 } from './delivery-storage.service.js';
 
 // Seleccion explicita de columnas autorizadas.
@@ -725,6 +728,189 @@ export class DeliveriesService {
         };
       },
     );
+  }
+
+  // ==========================================
+  // AUTORIZAR CONSULTA DE ADJUNTOS
+  // ==========================================
+
+  private async requireAttachmentReadAccess(
+    tx: Prisma.TransactionClient,
+    user: AuthenticatedUser,
+    deliveryId: string,
+  ): Promise<void> {
+    if (
+      !user.roles.includes('admin') &&
+      !user.roles.includes('porter')
+    ) {
+      throw new ForbiddenException(
+        'No tiene permiso para consultar adjuntos',
+      );
+    }
+
+    const rows = await tx.$queryRaw<
+      { id: string }[]
+    >`
+      SELECT d.id
+
+      FROM public.deliveries d
+
+      WHERE d.id = ${deliveryId}::uuid
+        AND d.org_id = ${user.orgId}::uuid
+
+        AND (
+          ediflow_private.has_org_role(
+            d.org_id,
+            'admin'::text
+          )
+
+          OR
+
+          ediflow_private.can_access_building(
+            d.org_id,
+            d.building_id,
+            'porter'::text
+          )
+        )
+    `;
+
+    if (!rows[0]) {
+      throw new NotFoundException(
+        'Entrega no encontrada o no accesible',
+      );
+    }
+  }
+
+  // ==========================================
+  // LISTAR ADJUNTOS AUTORIZADOS
+  // ==========================================
+
+  async listAttachments(
+    user: AuthenticatedUser,
+    deliveryId: string,
+  ) {
+    return this.rls.run(user, async (tx) => {
+      await this.requireAttachmentReadAccess(
+        tx,
+        user,
+        deliveryId,
+      );
+
+      const attachments =
+        await tx.attachment.findMany({
+          where: {
+            orgId: user.orgId,
+            deliveryId,
+            ticketId: null,
+            bucket: DELIVERY_STORAGE_BUCKET,
+
+            kind: {
+              in: [
+                AttachmentKind.PHOTO,
+                AttachmentKind.SIGNATURE,
+              ],
+            },
+          },
+
+          select: {
+            id: true,
+            kind: true,
+            fileName: true,
+            mimeType: true,
+            sizeBytes: true,
+            createdAt: true,
+          },
+
+          orderBy: [
+            { createdAt: 'asc' },
+            { id: 'asc' },
+          ],
+        });
+
+      return {
+        items: attachments.map((attachment) => ({
+          ...attachment,
+
+          kind:
+            attachment.kind === AttachmentKind.PHOTO
+              ? 'photo'
+              : 'signature',
+        })),
+      };
+    });
+  }
+
+  // ==========================================
+  // OBTENER URL FIRMADA DE UN ADJUNTO
+  // ==========================================
+
+  async getAttachmentUrl(
+    user: AuthenticatedUser,
+    deliveryId: string,
+    attachmentId: string,
+  ) {
+    const attachment = await this.rls.run(
+      user,
+      async (tx) => {
+        await this.requireAttachmentReadAccess(
+          tx,
+          user,
+          deliveryId,
+        );
+
+        const row = await tx.attachment.findFirst({
+          where: {
+            id: attachmentId,
+            orgId: user.orgId,
+            deliveryId,
+            ticketId: null,
+            bucket: DELIVERY_STORAGE_BUCKET,
+
+            kind: {
+              in: [
+                AttachmentKind.PHOTO,
+                AttachmentKind.SIGNATURE,
+              ],
+            },
+          },
+
+          select: {
+            id: true,
+            orgId: true,
+            buildingId: true,
+            bucket: true,
+            storagePath: true,
+          },
+        });
+
+        if (!row) {
+          throw new NotFoundException(
+            'Adjunto no encontrado o no accesible',
+          );
+        }
+
+        return row;
+      },
+    );
+
+    const url =
+      await this.storage.getBrowserSignedUrl(
+        {
+          orgId: attachment.orgId,
+          buildingId: attachment.buildingId,
+          deliveryId,
+          attachmentId: attachment.id,
+        },
+        {
+          bucket: attachment.bucket,
+          storagePath: attachment.storagePath,
+        },
+      );
+
+    return {
+      url,
+      expiresIn: DELIVERY_SIGNED_URL_SECONDS,
+    };
   }
 
   // ==========================================

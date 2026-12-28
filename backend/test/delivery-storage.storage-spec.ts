@@ -176,8 +176,65 @@ describe('ED-209 Storage real (integration)', () => {
         downloaded.equals(buffer),
       ).toBe(true);
 
+      // 6. Generar una URL firmada accesible desde el navegador.
+
+      const browserSignedUrl =
+        await service.getBrowserSignedUrl(
+          scope,
+          stored,
+        );
+
+      const browserUrl = new URL(
+        browserSignedUrl,
+      );
+
+      const internalUrl = new URL(
+        signedUrl,
+      );
+
+      const publicOrigin = new URL(
+        process.env.SUPABASE_PUBLIC_URL?.trim()
+          || internalUrl.origin,
+      ).origin;
+
+      expect(browserUrl.origin).toBe(
+        publicOrigin,
+      );
+
+      expect(browserUrl.pathname).toBe(
+        internalUrl.pathname,
+      );
+
+      expect(
+        browserUrl.searchParams.has('token'),
+      ).toBe(true);
+
+      // 7. Comprobar que la ruta y el token siguen siendo
+      // validos contra Supabase Storage real.
+      //
+      // Desde Docker utilizamos el origen interno para descargar.
+
+      const reachableUrl = new URL(
+        `${browserUrl.pathname}${browserUrl.search}`,
+        internalUrl.origin,
+      );
+
+      const browserResponse = await fetch(
+        reachableUrl,
+      );
+
+      expect(browserResponse.status).toBe(200);
+
+      const browserDownloaded = Buffer.from(
+        await browserResponse.arrayBuffer(),
+      );
+
+      expect(
+        browserDownloaded.equals(buffer),
+      ).toBe(true);
+
     } finally {
-      // 6. Limpiar solamente el archivo de prueba.
+      // 8. Limpiar solamente el archivo de prueba.
 
       await service.remove(scope);
 

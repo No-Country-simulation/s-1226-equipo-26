@@ -13,6 +13,10 @@ import {
   SUPABASE_CLIENT,
 } from '../config/supabase.provider.js';
 
+import {
+  resolveDeliveryBrowserUrl,
+} from '../config/delivery-storage-url.config.js';
+
 export const DELIVERY_STORAGE_BUCKET = 'deliveries';
 
 export const DELIVERY_FILE_MAX_BYTES = 5 * 1024 * 1024;
@@ -263,6 +267,24 @@ export class DeliveryStorageService {
     } catch {
       throw this.storageUnavailable();
     }
+  }
+
+  async getBrowserSignedUrl(
+    scope: DeliveryStorageScope,
+    metadata: {
+      bucket: string;
+      storagePath: string;
+    },
+  ): Promise<string> {
+    const signedUrl = await this.getSignedUrl(
+      scope,
+      metadata,
+    );
+
+    return resolveDeliveryBrowserUrl(
+      signedUrl,
+      this.buildPath(scope),
+    );
   }
 
   // Operacion interna de compensacion.

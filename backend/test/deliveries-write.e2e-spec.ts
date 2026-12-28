@@ -128,9 +128,22 @@ describe('ED-209 Escrituras de entregas (e2e)', () => {
     }>
   >();
 
+  const storageCreateSignedUrl = vi.fn<
+    (
+      path: string,
+      expiresIn: number,
+    ) => Promise<{
+      data: {
+        signedUrl: string;
+      } | null;
+      error: Error | null;
+    }>
+  >();
+
   const storageFrom = vi.fn(() => ({
     upload: storageUpload,
     remove: storageRemove,
+    createSignedUrl: storageCreateSignedUrl,
   }));
 
   beforeAll(async () => {
@@ -248,6 +261,16 @@ describe('ED-209 Escrituras de entregas (e2e)', () => {
       TEST_SECRET,
     );
 
+    vi.stubEnv(
+      'SUPABASE_URL',
+      'http://host.docker.internal:54321',
+    );
+
+    vi.stubEnv(
+      'SUPABASE_PUBLIC_URL',
+      'http://127.0.0.1:54321',
+    );
+
     const getClaims = vi.fn(
       async (token: string) => {
         const identity = profiles.find(
@@ -335,6 +358,19 @@ describe('ED-209 Escrituras de entregas (e2e)', () => {
       data: [],
       error: null,
     });
+
+    storageCreateSignedUrl.mockReset();
+
+    storageCreateSignedUrl.mockImplementation(
+      (path) =>
+        Promise.resolve({
+          data: {
+            signedUrl:
+              `http://host.docker.internal:54321/storage/v1/object/sign/deliveries/${path}?token=test-only`,
+          },
+          error: null,
+        }),
+    );
   });
 
   function post(
@@ -420,6 +456,44 @@ describe('ED-209 Escrituras de entregas (e2e)', () => {
         filename: 'firma.png',
         contentType: 'image/png',
       });
+  }
+
+  function listAttachments(
+    deliveryId: string,
+    token = 'porter',
+  ) {
+    return request(app.getHttpServer())
+      .get(`/deliveries/${deliveryId}/attachments`)
+      .set('Authorization', `Bearer ${token}`);
+  }
+
+  function getAttachmentUrl(
+    deliveryId: string,
+    attachmentId: string,
+    token = 'porter',
+  ) {
+    return request(app.getHttpServer())
+      .get(
+        `/deliveries/${deliveryId}/attachments/${attachmentId}/url`,
+      )
+      .set('Authorization', `Bearer ${token}`);
+  }
+
+  async function createPhotoAttachment(
+    deliveryId: string,
+  ) {
+    await uploadPhoto(deliveryId)
+      .expect(201);
+
+    return fixtureDb.attachment.findFirstOrThrow({
+      where: {
+        deliveryId,
+      },
+      select: {
+        id: true,
+        storagePath: true,
+      },
+    });
   }
 
   // ==========================================
@@ -1479,6 +1553,292 @@ describe('ED-209 Escrituras de entregas (e2e)', () => {
     expect(storageRemove).toHaveBeenCalledTimes(
       storageUpload.mock.calls.length - 1,
     );
+  });
+
+  // ==========================================
+  // CONSULTA SEGURA DE ADJUNTOS
+  // ==========================================
+
+  describe('Consulta de adjuntos', () => {
+
+    it('devuelve una lista vacia sin adjuntos', async () => {
+      const delivery = await createDelivery();
+
+      await listAttachments(delivery.id)
+        .expect(200)
+        .expect({
+          items: [],
+        });
+    });
+
+    it('permite a porteria consultar los metadatos de la foto', async () => {
+      const delivery = await createDelivery();
+
+      const attachment =
+        await createPhotoAttachment(delivery.id);
+
+      const response =
+        await listAttachments(delivery.id)
+          .expect(200);
+
+      const body = response.body as {
+        items: Record<string, unknown>[];
+      };
+
+      expect(body.items).toHaveLength(1);
+
+      expect(body.items[0]).toMatchObject({
+        id: attachment.id,
+        kind: 'photo',
+        mimeType: 'image/png',
+      });
+
+      expect(body.items[0])
+        .not.toHaveProperty('bucket');
+
+      expect(body.items[0])
+        .not.toHaveProperty('storagePath');
+
+      expect(body.items[0])
+        .not.toHaveProperty('url');
+
+      expect(
+        storageCreateSignedUrl,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('permite al administrador consultar una foto sin unidad', async () => {
+      const delivery = await createDelivery(null);
+
+      const attachment =
+        await createPhotoAttachment(delivery.id);
+
+      const response = await listAttachments(
+        delivery.id,
+        'admin',
+      ).expect(200);
+
+      expect(response.body).toEqual({
+        items: [
+          expect.objectContaining({
+            id: attachment.id,
+            kind: 'photo',
+          }),
+        ],
+      });
+    });
+
+    it('genera una URL publica firmada de 60 segundos', async () => {
+      const delivery = await createDelivery();
+
+      const attachment =
+        await createPhotoAttachment(delivery.id);
+
+      const response = await getAttachmentUrl(
+        delivery.id,
+        attachment.id,
+      )
+        .expect(200)
+        .expect('Cache-Control', 'no-store');
+
+      expect(response.body).toEqual({
+        url:
+          `http://127.0.0.1:54321/storage/v1/object/sign/deliveries/${attachment.storagePath}?token=test-only`,
+        expiresIn: 60,
+      });
+
+      expect(
+        storageCreateSignedUrl,
+      ).toHaveBeenCalledExactlyOnceWith(
+        attachment.storagePath,
+        60,
+      );
+    });
+
+    it('permite consultar la URL como administrador', async () => {
+      const delivery = await createDelivery();
+
+      const attachment =
+        await createPhotoAttachment(delivery.id);
+
+      await getAttachmentUrl(
+        delivery.id,
+        attachment.id,
+        'admin',
+      ).expect(200);
+    });
+
+    it.each([
+      'tenant',
+      'owner',
+    ])('deniega la consulta de adjuntos al residente %s', async (token) => {
+      const delivery = await createDelivery();
+
+      const attachment =
+        await createPhotoAttachment(delivery.id);
+
+      await listAttachments(
+        delivery.id,
+        token,
+      ).expect(403);
+
+      await getAttachmentUrl(
+        delivery.id,
+        attachment.id,
+        token,
+      ).expect(403);
+
+      expect(
+        storageCreateSignedUrl,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('deniega la consulta a porteria sin turno vigente', async () => {
+      const delivery = await createDelivery();
+
+      const attachment =
+        await createPhotoAttachment(delivery.id);
+
+      await listAttachments(
+        delivery.id,
+        'idle-porter',
+      ).expect(404);
+
+      await getAttachmentUrl(
+        delivery.id,
+        attachment.id,
+        'idle-porter',
+      ).expect(404);
+
+      expect(
+        storageCreateSignedUrl,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('deniega la consulta de entregas externas', async () => {
+      await listAttachments(
+        f.externalDelivery,
+      ).expect(404);
+
+      await getAttachmentUrl(
+        f.externalDelivery,
+        randomUUID(),
+      ).expect(404);
+
+      expect(
+        storageCreateSignedUrl,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('rechaza un adjunto perteneciente a otra entrega', async () => {
+      const first = await createDelivery();
+      const second = await createDelivery();
+
+      const attachment =
+        await createPhotoAttachment(first.id);
+
+      await getAttachmentUrl(
+        second.id,
+        attachment.id,
+      ).expect(404);
+
+      expect(
+        storageCreateSignedUrl,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('rechaza un adjunto inexistente', async () => {
+      const delivery = await createDelivery();
+
+      await getAttachmentUrl(
+        delivery.id,
+        randomUUID(),
+      ).expect(404);
+
+      expect(
+        storageCreateSignedUrl,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('rechaza solicitudes sin autenticacion', async () => {
+      const delivery = await createDelivery();
+
+      const attachment =
+        await createPhotoAttachment(delivery.id);
+
+      await request(app.getHttpServer())
+        .get(`/deliveries/${delivery.id}/attachments`)
+        .expect(401);
+
+      await request(app.getHttpServer())
+        .get(
+          `/deliveries/${delivery.id}/attachments/${attachment.id}/url`,
+        )
+        .expect(401);
+
+      expect(
+        storageCreateSignedUrl,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('devuelve 503 si falla la generacion de URL firmada', async () => {
+      const delivery = await createDelivery();
+
+      const attachment =
+        await createPhotoAttachment(delivery.id);
+
+      storageCreateSignedUrl.mockResolvedValueOnce({
+        data: null,
+        error: new Error('Storage unavailable'),
+      });
+
+      await getAttachmentUrl(
+        delivery.id,
+        attachment.id,
+      ).expect(503);
+    });
+
+    it('rechaza una URL firmada de origen inesperado', async () => {
+      const delivery = await createDelivery();
+
+      const attachment =
+        await createPhotoAttachment(delivery.id);
+
+      storageCreateSignedUrl.mockResolvedValueOnce({
+        data: {
+          signedUrl:
+            `https://external.example.com/storage/v1/object/sign/deliveries/${attachment.storagePath}?token=test-only`,
+        },
+        error: null,
+      });
+
+      await getAttachmentUrl(
+        delivery.id,
+        attachment.id,
+      ).expect(503);
+    });
+
+    it('permite consultar la firma despues del retiro', async () => {
+      const delivery = await createDelivery();
+
+      await pickupWithSignature(delivery.id)
+        .expect(200);
+
+      const response = await listAttachments(
+        delivery.id,
+        'admin',
+      ).expect(200);
+
+      expect(response.body).toEqual({
+        items: [
+          expect.objectContaining({
+            kind: 'signature',
+            mimeType: 'image/png',
+          }),
+        ],
+      });
+    });
+
   });
 
   // ==========================================
