@@ -145,6 +145,7 @@ jobs:
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder
       WEB_URL: http://127.0.0.1:3000
+      E2E_NO_BACKEND: "true"
     steps:
       - uses: actions/checkout@v7
         with:
