@@ -19,7 +19,7 @@ Hay una constancia sin verificar de que Supabase está levantado para Auth. El C
 
 ## 2. Ámbitos
 
-- Admin: todos los edificios de su organización; nunca otra organización.
+- Admin: todos los edificios de la organización, según los permisos de la operación.
 - Portería: rol asignado, cuenta/persona/staff activos y turno vigente en el edificio (`starts_at <= now() < ends_at`). La política consulta los turnos, no claims de edificio.
 - Residente: rol asignado y membresía vigente de la unidad. Nunca otra unidad sin membresía.
 - Sistema: operaciones internas con permisos mínimos y actor explícito.
@@ -54,6 +54,9 @@ C crear, R leer, U actualizar, D desactivar; — denegado. Ámbitos anteriores o
 En `visits` y `qr_passes`, la lectura del residente también se limita a las visitas que creó y sus pases; la membresía sobre la unidad no basta (R-ACC-02/UC-08). El listado no expone hashes ni material; la reconsulta individual solo está disponible para el creador y mientras el pase esté vigente. El residente solo puede actualizar o cancelar las visitas que creó (RN-30). Los pases se revocan únicamente como efecto de cancelar su visita, nunca individualmente (RN-31).
 
 La lectura de una fila no implica autorización para ver todas sus columnas: exponer DTOs/proyecciones mínimas, proteger hashes y datos personales. Las escrituras pasan por API; clientes directos no reciben permisos de escritura por defecto. Las operaciones sobre cuentas y roles requieren autorización específica. El sistema emite eventos en la transacción de dominio, no mediante inserciones arbitrarias del frontend.
+
+Los edificios pueden crearse, consultarse y editarse.
+No pueden desactivarse ni eliminarse.
 
 ## 4. Aplicación y base
 

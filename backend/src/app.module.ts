@@ -1,4 +1,3 @@
-
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 
@@ -63,6 +62,46 @@ import {
 } from './services/visits.service.js';
 
 import {
+  BuildingsController,
+} from './controllers/buildings.controller.js';
+
+import {
+  BuildingsService,
+} from './services/buildings.service.js';
+
+import {
+  UnitsController,
+} from './controllers/units.controller.js';
+
+import {
+  UnitsService,
+} from './services/units.service.js';
+
+import {
+  PeopleController,
+} from './controllers/people.controller.js';
+
+import {
+  PeopleService,
+} from './services/people.service.js';
+
+import {
+  MembershipsController,
+} from './controllers/memberships.controller.js';
+
+import {
+  MembershipsService,
+} from './services/memberships.service.js';
+
+import {
+  StaffController,
+} from './controllers/staff.controller.js';
+
+import {
+  StaffService,
+} from './services/staff.service.js';
+
+import {
   qrPassProviders,
 } from './services/qr-passes.provider.js';
 
@@ -75,6 +114,11 @@ import {
     HealthController,
     AuthController,
     VisitsController,
+    BuildingsController,
+    UnitsController,
+    PeopleController,
+    MembershipsController,
+    StaffController,
     SpacesController,
     ReservationsController,
   ],
@@ -89,6 +133,11 @@ import {
     RlsContextService,
     RlsIdentityService,
     VisitsService,
+    BuildingsService,
+    UnitsService,
+    PeopleService,
+    MembershipsService,
+    StaffService,
     ReservationsService,
 
     {

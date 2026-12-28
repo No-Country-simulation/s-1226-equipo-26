@@ -32,13 +32,15 @@ export function getApiBaseUrl(): string {
 
 interface RequestOptions extends RequestInit {
   params?: Record<string, string | number | boolean | undefined>;
+  /** Use the token already held by the caller without asking Supabase to refresh it. */
+  accessToken?: string;
 }
 
 async function request<T>(
   endpoint: string,
   options: RequestOptions = {},
 ): Promise<T> {
-  const { params, headers, ...rest } = options;
+  const { params, headers, accessToken, ...rest } = options;
 
   const baseUrl = getApiBaseUrl();
   const url = new URL(endpoint.startsWith('/') ? endpoint : `/${endpoint}`, baseUrl);
@@ -56,7 +58,9 @@ async function request<T>(
   };
 
   // Adjuntar access token de Supabase en cliente navegador
-  if (typeof window !== 'undefined') {
+  if (accessToken) {
+    defaultHeaders['Authorization'] = `Bearer ${accessToken}`;
+  } else if (typeof window !== 'undefined') {
     try {
       const { data } = await supabase.auth.getSession();
       const token = data.session?.access_token;
