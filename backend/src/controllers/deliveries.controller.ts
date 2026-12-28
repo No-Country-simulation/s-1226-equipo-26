@@ -5,6 +5,9 @@ import {
   Param,
   Query,
   Header,
+  Body,
+  HttpCode,
+  Post,
 } from '@nestjs/common';
 
 import {
@@ -31,6 +34,10 @@ import {
 
 import {
   parseDeliveryFilters,
+  parseDeliveryCreate,
+  parseDeliveryAssign,
+  parseDeliveryPickupCode,
+  validateDeliveryNotifyBody,
 } from '../models/delivery.model.js';
 
 import {
@@ -104,6 +111,76 @@ export class DeliveriesController {
     return this.deliveries.pickupCode(
       user,
       readUuid(id, 'id'),
+    );
+  }
+
+  @Post()
+  @Roles('porter')
+  @ApiOperation({
+    summary: 'Registrar una entrega',
+  })
+  create(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: unknown,
+  ) {
+    return this.deliveries.create(
+      user,
+      parseDeliveryCreate(body),
+    );
+  }
+
+  @Post(':id/assign')
+  @HttpCode(200)
+  @Roles('porter')
+  @ApiOperation({
+    summary: 'Asignar una entrega a una unidad',
+  })
+  assign(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.deliveries.assign(
+      user,
+      readUuid(id, 'id'),
+      parseDeliveryAssign(body),
+    );
+  }
+
+  @Post(':id/notify')
+  @HttpCode(200)
+  @Roles('porter')
+  @ApiOperation({
+    summary: 'Notificar una entrega al residente',
+  })
+  notify(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    validateDeliveryNotifyBody(body);
+
+    return this.deliveries.notify(
+      user,
+      readUuid(id, 'id'),
+    );
+  }
+
+  @Post(':id/pickup')
+  @HttpCode(200)
+  @Roles('porter')
+  @ApiOperation({
+    summary: 'Registrar retiro mediante codigo',
+  })
+  pickup(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.deliveries.pickupByCode(
+      user,
+      readUuid(id, 'id'),
+      parseDeliveryPickupCode(body),
     );
   }
 

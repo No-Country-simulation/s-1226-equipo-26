@@ -1,0 +1,783 @@
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+
+import {
+  ServiceUnavailableException,
+  type INestApplication,
+} from '@nestjs/common';
+
+import { Test } from '@nestjs/testing';
+import { PrismaPg } from '@prisma/adapter-pg';
+
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+
+import request from 'supertest';
+
+import type { App } from 'supertest/types.js';
+
+import { AppModule } from '../src/app.module.js';
+
+import {
+  PrismaClient,
+} from '../src/generated/prisma/client.js';
+
+import {
+  DeliveryStatus,
+} from '../src/generated/prisma/enums.js';
+
+import {
+  SUPABASE_CLIENT,
+} from '../src/config/supabase.provider.js';
+
+import {
+  assertLocalDatabase,
+} from '../src/config/local-database.js';
+
+import {
+  DeliveryOperationalAuditService,
+} from '../src/services/delivery-operational-audit.service.js';
+
+import type {
+  AppRole,
+} from '../src/models/auth-user.model.js';
+
+const ISSUER =
+  'http://127.0.0.1:54321/auth/v1';
+
+const TEST_SECRET = '55'.repeat(32);
+
+interface Fixtures {
+  org: string;
+  externalOrg: string;
+  building: string;
+  unit: string;
+  owner: string;
+  tenant: string;
+  tenantNoAccount: string;
+
+  adminAuth: string;
+  tenantAuth: string;
+  ownerAuth: string;
+  porterAuth: string;
+  idlePorterAuth: string;
+
+  externalDelivery: string;
+}
+
+interface DeliveryResponse {
+  id: string;
+  unitId: string | null;
+  status: string;
+  pickedUpByPersonId: string | null;
+  pickedUpByPersonName: string | null;
+  pickupMethod: string | null;
+}
+
+interface Profile {
+  token: string;
+  authUserId: string;
+  role: AppRole;
+}
+
+describe('ED-209 Escrituras de entregas (e2e)', () => {
+  let app: INestApplication<App>;
+  let fixtureDb: PrismaClient;
+  let f: Fixtures;
+
+  const auditEmit = vi.fn<
+    DeliveryOperationalAuditService['emit']
+  >();
+
+  beforeAll(async () => {
+    const directUrl = process.env.DIRECT_URL;
+    const databaseUrl = process.env.DATABASE_URL;
+
+    assertLocalDatabase(directUrl);
+    assertLocalDatabase(databaseUrl);
+
+    if (!directUrl || !databaseUrl) {
+      throw new Error(
+        'Faltan conexiones de PostgreSQL',
+      );
+    }
+
+    const direct = new URL(directUrl);
+    const runtime = new URL(databaseUrl);
+
+    if (
+      direct.username !== 'postgres' ||
+      runtime.username !== 'ediflow_app' ||
+      direct.port !== '54322' ||
+      runtime.port !== '54322' ||
+      direct.hostname !== runtime.hostname ||
+      direct.pathname !== runtime.pathname
+    ) {
+      throw new Error(
+        'Se requiere Supabase local',
+      );
+    }
+
+    fixtureDb = new PrismaClient({
+      adapter: new PrismaPg({
+        connectionString: directUrl,
+      }),
+    });
+
+    await fixtureDb.$connect();
+
+    const source = await readFile(
+      new URL(
+        './sql/deliveries-rls.sql',
+        import.meta.url,
+      ),
+      'utf8',
+    );
+
+    const setup = source.match(
+      /^DO \$setup\$[\s\S]*?^\$setup\$;/m,
+    )?.[0];
+
+    if (!setup) {
+      throw new Error(
+        'No se encontraron los fixtures',
+      );
+    }
+
+    f = await fixtureDb.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(setup);
+
+      const rows = await tx.$queryRaw<
+        { fixture: Fixtures }[]
+      >`
+        SELECT
+          current_setting('ed209.fixture')::jsonb
+            AS fixture
+      `;
+
+      const fixture = rows[0]?.fixture;
+
+      if (!fixture) {
+        throw new Error(
+          'No se pudo cargar el fixture',
+        );
+      }
+
+      return fixture;
+    });
+
+    const profiles: Profile[] = [
+      {
+        token: 'admin',
+        authUserId: f.adminAuth,
+        role: 'admin',
+      },
+      {
+        token: 'tenant',
+        authUserId: f.tenantAuth,
+        role: 'resident',
+      },
+      {
+        token: 'owner',
+        authUserId: f.ownerAuth,
+        role: 'resident',
+      },
+      {
+        token: 'porter',
+        authUserId: f.porterAuth,
+        role: 'porter',
+      },
+      {
+        token: 'idle-porter',
+        authUserId: f.idlePorterAuth,
+        role: 'porter',
+      },
+    ];
+
+    vi.stubEnv(
+      'SUPABASE_JWT_ISSUER',
+      ISSUER,
+    );
+
+    vi.stubEnv(
+      'DELIVERY_CODE_SECRET',
+      TEST_SECRET,
+    );
+
+    const getClaims = vi.fn(
+      async (token: string) => {
+        const identity = profiles.find(
+          (item) => item.token === token,
+        );
+
+        if (!identity) {
+          return {
+            data: null,
+            error: {
+              message: 'Invalid JWT',
+              status: 401,
+            },
+          };
+        }
+
+        return {
+          data: {
+            claims: {
+              sub: identity.authUserId,
+              iss: ISSUER,
+              aud: ['authenticated'],
+              role: 'authenticated',
+              org_id: f.org,
+              app_roles: [identity.role],
+
+              exp:
+                Math.floor(Date.now() / 1000)
+                + 3600,
+            },
+          },
+
+          error: null,
+        };
+      },
+    );
+
+    const moduleFixture =
+      await Test.createTestingModule({
+        imports: [AppModule],
+      })
+        .overrideProvider(SUPABASE_CLIENT)
+        .useValue({
+          auth: { getClaims },
+        })
+
+        // Sustitucion temporal exclusiva de esta suite.
+        // La auditoria real depende de ED-115 y ED-116.
+
+        .overrideProvider(
+          DeliveryOperationalAuditService,
+        )
+        .useValue({
+          emit: auditEmit,
+        })
+        .compile();
+
+    app = moduleFixture.createNestApplication();
+
+    await app.init();
+  });
+
+  beforeEach(() => {
+    auditEmit.mockReset();
+    auditEmit.mockResolvedValue(undefined);
+  });
+
+  function post(
+    path: string,
+    token = 'porter',
+  ) {
+    return request(app.getHttpServer())
+      .post(path)
+      .set('Authorization', `Bearer ${token}`);
+  }
+
+  async function createDelivery(
+    unitId: string | null = f.unit,
+  ): Promise<DeliveryResponse> {
+    const response = await post('/deliveries')
+      .send({
+        buildingId: f.building,
+        unitId,
+        type: 'paquete',
+        carrier: 'Correo de prueba',
+        description: 'Entrega ED209',
+      })
+      .expect(201);
+
+    return response.body as DeliveryResponse;
+  }
+
+  async function getCode(id: string): Promise<string> {
+    const response = await request(
+      app.getHttpServer(),
+    )
+      .get(`/deliveries/${id}/pickup-code`)
+      .set('Authorization', 'Bearer tenant')
+      .expect(200);
+
+    const body = response.body as {
+      pickupCode: string;
+    };
+
+    return body.pickupCode;
+  }
+
+  function pickup(
+    id: string,
+    code: string,
+    personId: string = f.tenant,
+  ) {
+    return post(`/deliveries/${id}/pickup`)
+      .send({
+        method: 'code',
+        personId,
+        code,
+      });
+  }
+
+  // ==========================================
+  // AUTENTICACION Y PERMISOS
+  // ==========================================
+
+  it('rechaza creacion sin token', async () => {
+    await request(app.getHttpServer())
+      .post('/deliveries')
+      .send({})
+      .expect(401);
+  });
+
+  it.each([
+    'admin',
+    'tenant',
+  ])('rechaza creacion como %s', async (token) => {
+    await post('/deliveries', token)
+      .send({
+        buildingId: f.building,
+        unitId: f.unit,
+      })
+      .expect(403);
+  });
+
+  it('rechaza porteria sin turno', async () => {
+    await post('/deliveries', 'idle-porter')
+      .send({
+        buildingId: f.building,
+        unitId: f.unit,
+      })
+      .expect(403);
+  });
+
+  // ==========================================
+  // REGISTRO Y ASIGNACION
+  // ==========================================
+
+  it('registra una entrega asignada', async () => {
+    const delivery = await createDelivery();
+
+    expect(delivery.status).toBe('recibido');
+    expect(delivery.unitId).toBe(f.unit);
+
+    expect(delivery)
+      .not.toHaveProperty('pickupCode');
+
+    expect(delivery)
+      .not.toHaveProperty('pickupCodeHash');
+
+    expect(auditEmit).toHaveBeenCalledTimes(1);
+
+    expect(auditEmit).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        id: delivery.id,
+        unitId: f.unit,
+      }),
+      'created',
+    );
+  });
+
+  it('registra y asigna una entrega sin unidad', async () => {
+    const delivery = await createDelivery(null);
+
+    expect(delivery.unitId).toBeNull();
+
+    await post(`/deliveries/${delivery.id}/assign`)
+      .send({
+        unitId: f.unit,
+      })
+      .expect(200)
+      .expect((response) => {
+        expect(response.body).toMatchObject({
+          id: delivery.id,
+          unitId: f.unit,
+          status: 'recibido',
+        });
+      });
+
+    expect(auditEmit).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        id: delivery.id,
+        unitId: f.unit,
+      }),
+      'assigned',
+    );
+
+    expect(await getCode(delivery.id))
+      .toMatch(/^[0-9]{6}$/);
+  });
+
+  it('rechaza registrar en otro edificio', async () => {
+    const external =
+      await fixtureDb.delivery.findUniqueOrThrow({
+        where: {
+          id: f.externalDelivery,
+        },
+        select: {
+          buildingId: true,
+          unitId: true,
+        },
+      });
+
+    await post('/deliveries')
+      .send({
+        buildingId: external.buildingId,
+        unitId: external.unitId,
+      })
+      .expect(403);
+  });
+
+  it('rechaza campos protegidos enviados por el cliente', async () => {
+    await post('/deliveries')
+      .send({
+        buildingId: f.building,
+        unitId: f.unit,
+        orgId: f.org,
+      })
+      .expect(400);
+
+    expect(auditEmit).not.toHaveBeenCalled();
+  });
+
+  it('rechaza reasignar una entrega', async () => {
+    const delivery = await createDelivery();
+
+    await post(`/deliveries/${delivery.id}/assign`)
+      .send({
+        unitId: f.unit,
+      })
+      .expect(409);
+  });
+
+  // ==========================================
+  // NOTIFICACIONES
+  // ==========================================
+
+  it('notifica una entrega asignada', async () => {
+    const delivery = await createDelivery();
+
+    await post(`/deliveries/${delivery.id}/notify`)
+      .send({})
+      .expect(200)
+      .expect((response) => {
+        expect(response.body).toMatchObject({
+          status: 'notificado',
+        });
+      });
+
+    expect(auditEmit).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        id: delivery.id,
+      }),
+      'notified',
+    );
+  });
+
+  it('rechaza notificar una entrega sin unidad', async () => {
+    const delivery = await createDelivery(null);
+
+    await post(`/deliveries/${delivery.id}/notify`)
+      .send({})
+      .expect(409);
+  });
+
+  it('rechaza notificar dos veces', async () => {
+    const delivery = await createDelivery();
+
+    await post(`/deliveries/${delivery.id}/notify`)
+      .send({})
+      .expect(200);
+
+    await post(`/deliveries/${delivery.id}/notify`)
+      .send({})
+      .expect(409);
+  });
+
+  // ==========================================
+  // RETIRO MEDIANTE CODIGO
+  // ==========================================
+
+  it('retira mediante codigo sin notificacion previa', async () => {
+    const delivery = await createDelivery();
+
+    const code = await getCode(delivery.id);
+
+    const person =
+      await fixtureDb.person.findUniqueOrThrow({
+        where: {
+          id: f.tenant,
+        },
+      });
+
+    await pickup(delivery.id, code)
+      .expect(200)
+      .expect((response) => {
+        expect(response.body).toMatchObject({
+          status: 'retirado',
+          pickupMethod: 'code',
+          pickedUpByPersonId: f.tenant,
+          pickedUpByPersonName: person.fullName,
+        });
+      });
+
+    expect(auditEmit).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        id: delivery.id,
+      }),
+      'picked_up',
+    );
+  });
+
+  it('conserva el intento incorrecto entre solicitudes HTTP', async () => {
+    const delivery = await createDelivery();
+
+    const code = await getCode(delivery.id);
+
+    const wrong =
+      code === '000000'
+        ? '999999'
+        : '000000';
+
+    await pickup(delivery.id, wrong)
+      .expect(400)
+      .expect((response) => {
+        expect(response.body).toMatchObject({
+          code: 'INVALID_PICKUP_CODE',
+        });
+      });
+
+    const row =
+      await fixtureDb.delivery.findUniqueOrThrow({
+        where: {
+          id: delivery.id,
+        },
+      });
+
+    expect(row.pickupFailedAttempts).toBe(1);
+    expect(row.status).toBe(DeliveryStatus.RECEIVED);
+
+    await pickup(delivery.id, code)
+      .expect(200);
+  });
+
+  it('bloquea el retiro despues de cinco intentos incorrectos', async () => {
+    const delivery = await createDelivery();
+
+    const code = await getCode(delivery.id);
+
+    const wrong =
+      code === '000000'
+        ? '999999'
+        : '000000';
+
+    for (let i = 0; i < 4; i++) {
+      await pickup(delivery.id, wrong)
+        .expect(400);
+    }
+
+    await pickup(delivery.id, wrong)
+      .expect(429)
+      .expect((response) => {
+        expect(response.body).toMatchObject({
+          code: 'PICKUP_CODE_LOCKED',
+        });
+      });
+
+    await pickup(delivery.id, code)
+      .expect(429);
+
+    const row =
+      await fixtureDb.delivery.findUniqueOrThrow({
+        where: {
+          id: delivery.id,
+        },
+      });
+
+    expect(row.pickupFailedAttempts).toBe(5);
+    expect(row.status).toBe(DeliveryStatus.RECEIVED);
+  });
+
+  it('rechaza retirar al propietario con inquilino vigente', async () => {
+    const delivery = await createDelivery();
+
+    const code = await getCode(delivery.id);
+
+    await pickup(
+      delivery.id,
+      code,
+      f.owner,
+    ).expect(403);
+  });
+
+  it('rechaza retirar mediante codigo a una persona sin cuenta', async () => {
+    const delivery = await createDelivery();
+
+    const code = await getCode(delivery.id);
+
+    await pickup(
+      delivery.id,
+      code,
+      f.tenantNoAccount,
+    ).expect(409);
+  });
+
+  it('solo permite un retiro entre solicitudes simultaneas', async () => {
+    const delivery = await createDelivery();
+
+    const code = await getCode(delivery.id);
+
+    const responses = await Promise.all([
+      pickup(delivery.id, code),
+      pickup(delivery.id, code),
+    ]);
+
+    expect(
+      responses
+        .map((response) => response.status)
+        .sort((a, b) => a - b),
+    ).toEqual([200, 409]);
+
+    const row =
+      await fixtureDb.delivery.findUniqueOrThrow({
+        where: {
+          id: delivery.id,
+        },
+      });
+
+    expect(row.status)
+      .toBe(DeliveryStatus.PICKED_UP);
+  });
+
+  // ==========================================
+  // ATOMICIDAD DE AUDITORIA
+  // ==========================================
+
+  it('revierte la creacion si falla la auditoria', async () => {
+    const description = `rollback-${randomUUID()}`;
+
+    auditEmit.mockRejectedValueOnce(
+      new ServiceUnavailableException(
+        'Auditoria no disponible',
+      ),
+    );
+
+    await post('/deliveries')
+      .send({
+        buildingId: f.building,
+        unitId: f.unit,
+        description,
+      })
+      .expect(503);
+
+    const total = await fixtureDb.delivery.count({
+      where: {
+        orgId: f.org,
+        description,
+      },
+    });
+
+    expect(total).toBe(0);
+  });
+
+  it('revierte el retiro si falla la auditoria', async () => {
+    const delivery = await createDelivery();
+
+    const code = await getCode(delivery.id);
+
+    auditEmit.mockRejectedValueOnce(
+      new ServiceUnavailableException(
+        'Auditoria no disponible',
+      ),
+    );
+
+    await pickup(delivery.id, code)
+      .expect(503);
+
+    const row =
+      await fixtureDb.delivery.findUniqueOrThrow({
+        where: {
+          id: delivery.id,
+        },
+      });
+
+    expect(row.status)
+      .toBe(DeliveryStatus.RECEIVED);
+
+    expect(row.pickedUpAt).toBeNull();
+    expect(row.pickupCodeHash).not.toBeNull();
+
+    // El retiro puede intentarse nuevamente
+    // cuando la auditoria vuelve a funcionar.
+
+    await pickup(delivery.id, code)
+      .expect(200);
+  });
+
+  // ==========================================
+  // LIMPIEZA
+  // ==========================================
+
+  afterAll(async () => {
+    try {
+      if (app) {
+        await app.close();
+      }
+
+      if (fixtureDb && f) {
+        const where = {
+          orgId: {
+            in: [f.org, f.externalOrg],
+          },
+        };
+
+        await fixtureDb.$transaction(async (tx) => {
+          await tx.attachment.deleteMany({ where });
+          await tx.delivery.deleteMany({ where });
+          await tx.shift.deleteMany({ where });
+          await tx.staff.deleteMany({ where });
+          await tx.unitMembership.deleteMany({ where });
+          await tx.accountRole.deleteMany({ where });
+          await tx.account.deleteMany({ where });
+          await tx.person.deleteMany({ where });
+          await tx.unit.deleteMany({ where });
+          await tx.building.deleteMany({ where });
+
+          await tx.organization.deleteMany({
+            where: {
+              id: {
+                in: [f.org, f.externalOrg],
+              },
+            },
+          });
+        });
+      }
+    } finally {
+      if (fixtureDb) {
+        await fixtureDb.$disconnect();
+      }
+
+      vi.unstubAllEnvs();
+    }
+  });
+});

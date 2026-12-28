@@ -6,6 +6,7 @@ import {
   readObject,
   readPagination,
   readUuid,
+  readText,
 } from './core-validation.model.js';
 
 export type DeliveryView =
@@ -97,5 +98,149 @@ export function parseDeliveryFilters(
 
     status,
     view,
+  };
+}
+
+export interface DeliveryCreateInput {
+  buildingId: string;
+  unitId: string | null;
+  type: string | null;
+  carrier: string | null;
+  trackingNumber: string | null;
+  description: string | null;
+}
+
+export interface DeliveryAssignInput {
+  unitId: string;
+}
+
+export interface DeliveryPickupCodeInput {
+  method: 'code';
+  personId: string;
+  code: string;
+}
+
+function readOptionalText(
+  value: unknown,
+  field: string,
+  maxLength: number,
+): string | null {
+  if (value === undefined || value === null) {
+    return null;
+  }
+
+  const text = readText(value, field);
+
+  if (text.length > maxLength) {
+    throw new BadRequestException(
+      `${field} no puede superar ${maxLength} caracteres`,
+    );
+  }
+
+  return text;
+}
+
+export function parseDeliveryCreate(
+  value: unknown,
+): DeliveryCreateInput {
+  const data = readObject(value, [
+    'buildingId',
+    'unitId',
+    'type',
+    'carrier',
+    'trackingNumber',
+    'description',
+  ]);
+
+  return {
+    buildingId: readUuid(
+      data.buildingId,
+      'buildingId',
+    ),
+
+    unitId:
+      data.unitId === undefined ||
+      data.unitId === null
+        ? null
+        : readUuid(data.unitId, 'unitId'),
+
+    type: readOptionalText(
+      data.type,
+      'type',
+      80,
+    ),
+
+    carrier: readOptionalText(
+      data.carrier,
+      'carrier',
+      120,
+    ),
+
+    trackingNumber: readOptionalText(
+      data.trackingNumber,
+      'trackingNumber',
+      120,
+    ),
+
+    description: readOptionalText(
+      data.description,
+      'description',
+      1000,
+    ),
+  };
+}
+
+export function parseDeliveryAssign(
+  value: unknown,
+): DeliveryAssignInput {
+  const data = readObject(value, [
+    'unitId',
+  ]);
+
+  return {
+    unitId: readUuid(data.unitId, 'unitId'),
+  };
+}
+
+export function validateDeliveryNotifyBody(
+  value: unknown,
+): void {
+  if (value !== undefined) {
+    readObject(value, []);
+  }
+}
+
+export function parseDeliveryPickupCode(
+  value: unknown,
+): DeliveryPickupCodeInput {
+  const data = readObject(value, [
+    'method',
+    'personId',
+    'code',
+  ]);
+
+  if (data.method !== 'code') {
+    throw new BadRequestException(
+      'Metodo de retiro invalido para esta operacion',
+    );
+  }
+
+  if (
+    typeof data.code !== 'string' ||
+    data.code.length !== 6 ||
+    !/^[0-9]{6}$/.test(data.code)
+  ) {
+    throw new BadRequestException(
+      'El codigo debe contener seis digitos',
+    );
+  }
+
+  return {
+    method: 'code',
+    personId: readUuid(
+      data.personId,
+      'personId',
+    ),
+    code: data.code,
   };
 }

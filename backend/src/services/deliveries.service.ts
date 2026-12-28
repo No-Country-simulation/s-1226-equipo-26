@@ -4,7 +4,13 @@ import {
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
+  BadRequestException,
+  ConflictException,
+  HttpException,
+  HttpStatus,
 } from '@nestjs/common';
+
+import { randomUUID } from 'node:crypto';
 
 import { Prisma } from '../generated/prisma/client.js';
 
@@ -19,7 +25,15 @@ import type {
 
 import type {
   DeliveryFilters,
+  DeliveryCreateInput,
+  DeliveryAssignInput,
+  DeliveryPickupCodeInput,
 } from '../models/delivery.model.js';
+
+import {
+  DeliveryOperationalAuditService,
+  type DeliveryAuditAction,
+} from './delivery-operational-audit.service.js';
 
 import {
   RlsContextService,
@@ -139,6 +153,9 @@ export class DeliveriesService {
   constructor(
     @Inject(RlsContextService)
     private readonly rls: RlsContextService,
+
+    @Inject(DeliveryOperationalAuditService)
+    private readonly audit: DeliveryOperationalAuditService,
   ) {}
 
   // ==========================================
@@ -373,5 +390,287 @@ export class DeliveriesService {
         'Servicio de codigo de retiro no disponible',
       );
     }
+  }
+
+  // ==========================================
+  // REGISTRAR ENTREGA
+  // ==========================================
+
+  async create(
+    user: AuthenticatedUser,
+    input: DeliveryCreateInput,
+  ) {
+    return this.runWrite(user, async (tx) => {
+      const id = randomUUID();
+
+      const proof =
+        input.unitId === null
+          ? null
+          : this.getCodeService().initialProof(id);
+
+      const rows = await tx.$queryRaw<
+        { id: string }[]
+      >`
+        SELECT ediflow_private.create_delivery(
+          ${id}::uuid,
+          ${input.buildingId}::uuid,
+          ${input.unitId}::uuid,
+          ${input.type}::text,
+          ${input.carrier}::text,
+          ${input.trackingNumber}::text,
+          ${input.description}::text,
+          ${proof}::text
+        ) AS id
+      `;
+
+      if (rows[0]?.id !== id) {
+        throw new Error(
+          'No se pudo registrar la entrega',
+        );
+      }
+
+      return this.completeWrite(
+        tx,
+        user,
+        id,
+        'created',
+      );
+    });
+  }
+
+  // ==========================================
+  // ASIGNAR ENTREGA
+  // ==========================================
+
+  async assign(
+    user: AuthenticatedUser,
+    id: string,
+    input: DeliveryAssignInput,
+  ) {
+    return this.runWrite(user, async (tx) => {
+      const proof =
+        this.getCodeService().initialProof(id);
+
+      const rows = await tx.$queryRaw<
+        { id: string }[]
+      >`
+        SELECT ediflow_private.assign_delivery(
+          ${id}::uuid,
+          ${input.unitId}::uuid,
+          ${proof}::text
+        ) AS id
+      `;
+
+      if (rows[0]?.id !== id) {
+        throw new Error(
+          'No se pudo asignar la entrega',
+        );
+      }
+
+      return this.completeWrite(
+        tx,
+        user,
+        id,
+        'assigned',
+      );
+    });
+  }
+
+  // ==========================================
+  // NOTIFICAR ENTREGA
+  // ==========================================
+
+  async notify(
+    user: AuthenticatedUser,
+    id: string,
+  ) {
+    return this.runWrite(user, async (tx) => {
+      const rows = await tx.$queryRaw<
+        { id: string }[]
+      >`
+        SELECT ediflow_private.notify_delivery(
+          ${id}::uuid
+        ) AS id
+      `;
+
+      if (rows[0]?.id !== id) {
+        throw new Error(
+          'No se pudo notificar la entrega',
+        );
+      }
+
+      return this.completeWrite(
+        tx,
+        user,
+        id,
+        'notified',
+      );
+    });
+  }
+
+  // ==========================================
+  // RETIRAR MEDIANTE CODIGO
+  // ==========================================
+
+  async pickupByCode(
+    user: AuthenticatedUser,
+    id: string,
+    input: DeliveryPickupCodeInput,
+  ) {
+    const result = await this.runWrite(
+      user,
+      async (tx) => {
+        const proof =
+          this.getCodeService().proofForCode(
+            id,
+            input.code,
+          );
+
+        const rows = await tx.$queryRaw<
+          { outcome: string }[]
+        >`
+          SELECT ediflow_private.pickup_delivery_code(
+            ${id}::uuid,
+            ${input.personId}::uuid,
+            ${proof}::text
+          ) AS outcome
+        `;
+
+        const outcome = rows[0]?.outcome;
+
+        if (outcome === 'invalid_code') {
+          return {
+            outcome: 'invalid_code' as const,
+          };
+        }
+
+        if (outcome === 'locked') {
+          return {
+            outcome: 'locked' as const,
+          };
+        }
+
+        if (outcome !== 'picked_up') {
+          throw new Error(
+            'Resultado de retiro inesperado',
+          );
+        }
+
+        const delivery = await this.completeWrite(
+          tx,
+          user,
+          id,
+          'picked_up',
+        );
+
+        return {
+          outcome: 'picked_up' as const,
+          delivery,
+        };
+      },
+    );
+
+    // Los intentos fallidos deben quedar guardados.
+    // Por eso las excepciones HTTP se lanzan despues
+    // de finalizar correctamente la transaccion.
+
+    if (result.outcome === 'invalid_code') {
+      throw new BadRequestException({
+        code: 'INVALID_PICKUP_CODE',
+        message: 'Codigo de retiro incorrecto',
+      });
+    }
+
+    if (result.outcome === 'locked') {
+      throw new HttpException(
+        {
+          code: 'PICKUP_CODE_LOCKED',
+          message: 'Limite de intentos alcanzado',
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    return result.delivery;
+  }
+
+  // ==========================================
+  // EJECUTAR ESCRITURA CON RLS
+  // ==========================================
+
+  private async runWrite<T>(
+    user: AuthenticatedUser,
+    operation: (
+      tx: Prisma.TransactionClient,
+    ) => Promise<T>,
+  ): Promise<T> {
+    if (!user.roles.includes('porter')) {
+      throw new ForbiddenException(
+        'Solo porteria puede modificar entregas',
+      );
+    }
+
+    try {
+      return await this.rls.run(
+        user,
+        operation,
+      );
+    } catch (error) {
+      if (hasSqlState(error, '42501')) {
+        throw new ForbiddenException(
+          'Operacion de entrega no autorizada',
+        );
+      }
+
+      if (hasSqlState(error, '55000')) {
+        throw new ConflictException({
+          code: 'INVALID_DELIVERY_STATE',
+          message:
+            'La entrega no permite esta operacion',
+        });
+      }
+
+      if (hasSqlState(error, '22023')) {
+        throw new BadRequestException(
+          'Datos de entrega invalidos',
+        );
+      }
+
+      throw error;
+    }
+  }
+
+  // ==========================================
+  // COMPLETAR ESCRITURA Y AUDITORIA
+  // ==========================================
+
+  private async completeWrite(
+    tx: Prisma.TransactionClient,
+    user: AuthenticatedUser,
+    id: string,
+    action: DeliveryAuditAction,
+  ) {
+    const delivery = await tx.delivery.findFirst({
+      where: {
+        id,
+        orgId: user.orgId,
+      },
+      select: deliverySelect,
+    });
+
+    if (!delivery) {
+      throw new NotFoundException(
+        'Entrega no encontrada',
+      );
+    }
+
+    await this.audit.emit(
+      tx,
+      user,
+      delivery,
+      action,
+    );
+
+    return serializeDelivery(delivery);
   }
 }
