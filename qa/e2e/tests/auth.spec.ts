@@ -19,7 +19,7 @@ test.describe('Autenticación y Guards (ED-106 / TC-AUTH / TC-RBAC)', () => {
   test('TC-AUTH-04: formulario de login renderiza campos y botón correctamente', async ({ page }) => {
     await page.goto('/login');
     await expect(page.getByLabel('Email')).toBeVisible();
-    await expect(page.getByLabel('Contraseña')).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Contraseña' })).toBeVisible();
     await expect(page.getByRole('button', { name: /Ingresar a Ediflow/i })).toBeVisible();
   });
 
