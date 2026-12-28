@@ -132,3 +132,64 @@ jobs:
         run: |
           touch .env
           npm run test:e2e
+
+  e2e:
+    name: E2E smoke (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Valores de prueba: smoke y auth no llaman a la API ni a Supabase.
+    # El login real se salta solo porque no hay E2E_ADMIN_PASSWORD.
+    env:
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:3001
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder
+      WEB_URL: http://127.0.0.1:3000
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            qa/e2e/package-lock.json
+
+      - name: Instalar y compilar la web
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Levantar la web
+        working-directory: frontend
+        run: |
+          npm run start -- -p 3000 &
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:3000 > /dev/null && exit 0
+            sleep 2
+          done
+          echo "La web no respondió a tiempo" && exit 1
+
+      - name: Instalar Playwright
+        working-directory: qa/e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Correr smoke E2E
+        working-directory: qa/e2e
+        run: npx playwright test
+
+      - name: Subir reportes
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            qa/e2e/test-results/junit.xml
+            qa/e2e/playwright-report/
+          retention-days: 7
