@@ -193,4 +193,4 @@ jobs:
           path: |
             qa/e2e/test-results/junit.xml
             qa/e2e/playwright-report/
-          retention-days: 7
+          retention-days: 3
