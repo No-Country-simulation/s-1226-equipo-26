@@ -55,6 +55,14 @@ import type {
   AppRole,
 } from '../src/models/auth-user.model.js';
 
+import type {
+  OpenAPIObject,
+} from '@nestjs/swagger';
+
+import {
+  setupSwagger,
+} from '../src/config/swagger.config.js';
+
 const ISSUER =
   'http://127.0.0.1:54321/auth/v1';
 
@@ -333,6 +341,8 @@ describe('ED-209 Escrituras de entregas (e2e)', () => {
         .compile();
 
     app = moduleFixture.createNestApplication();
+
+    setupSwagger(app);
 
     await app.init();
   });
@@ -1837,6 +1847,504 @@ describe('ED-209 Escrituras de entregas (e2e)', () => {
           }),
         ],
       });
+    });
+
+  });
+
+  // ==========================================
+  // CONTRATO OPENAPI DE DELIVERIES
+  // ==========================================
+
+  describe('Deliveries OpenAPI', () => {
+    let document: OpenAPIObject;
+
+    beforeAll(async () => {
+      const response = await request(
+        app.getHttpServer(),
+      )
+        .get('/docs-json')
+        .expect(200);
+
+      document = response.body as OpenAPIObject;
+    });
+
+    it('documenta exactamente las once operaciones de entregas', () => {
+      const expected = [
+        'GET /deliveries',
+        'POST /deliveries',
+        'GET /deliveries/{id}',
+        'GET /deliveries/{id}/pickup-eligible',
+        'GET /deliveries/{id}/pickup-code',
+        'GET /deliveries/{id}/attachments',
+        'GET /deliveries/{id}/attachments/{attachmentId}/url',
+        'POST /deliveries/{id}/photo',
+        'POST /deliveries/{id}/assign',
+        'POST /deliveries/{id}/notify',
+        'POST /deliveries/{id}/pickup',
+      ];
+
+      const methods = [
+        'get',
+        'post',
+        'patch',
+        'put',
+        'delete',
+        'head',
+        'options',
+        'trace',
+      ];
+
+      const actual = Object.entries(
+        document.paths,
+      )
+        .filter(([path]) =>
+          path.startsWith('/deliveries'),
+        )
+        .flatMap(([path, operations]) =>
+          Object.keys(operations)
+            .filter((method) =>
+              methods.includes(method),
+            )
+            .map((method) =>
+              `${method.toUpperCase()} ${path}`,
+            ),
+        );
+
+      expect(actual).toHaveLength(11);
+
+      expect(actual).toEqual(
+        expect.arrayContaining(expected),
+      );
+    });
+
+    it('documenta autenticacion Bearer en todas las operaciones', () => {
+      for (const [path, operations] of Object.entries(
+        document.paths,
+      )) {
+        if (!path.startsWith('/deliveries')) {
+          continue;
+        }
+
+        for (const method of ['get', 'post'] as const) {
+          const operation = operations[method];
+
+          if (!operation) {
+            continue;
+          }
+
+          expect(operation.security).toEqual([
+            { bearer: [] },
+          ]);
+
+          expect(operation.responses)
+            .toHaveProperty('401');
+
+          expect(operation.responses)
+            .toHaveProperty('403');
+        }
+      }
+
+      expect(
+        document.components?.securitySchemes?.bearer,
+      ).toMatchObject({
+        type: 'http',
+        scheme: 'bearer',
+      });
+    });
+
+    it('documenta filtros y paginacion', () => {
+      const operation =
+        document.paths['/deliveries']?.get;
+
+      expect(operation?.parameters).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            name: 'buildingId',
+            in: 'query',
+          }),
+
+          expect.objectContaining({
+            name: 'unitId',
+            in: 'query',
+          }),
+
+          expect.objectContaining({
+            name: 'status',
+            in: 'query',
+          }),
+
+          expect.objectContaining({
+            name: 'view',
+            schema: {
+              type: 'string',
+              enum: [
+                'all',
+                'pending',
+                'picked_up_today',
+              ],
+              default: 'all',
+            },
+          }),
+
+          expect.objectContaining({
+            name: 'pageSize',
+            schema: {
+              type: 'integer',
+              minimum: 1,
+              maximum: 100,
+              default: 20,
+            },
+          }),
+        ]),
+      );
+    });
+
+    it('documenta buildingId obligatorio y unitId opcional', () => {
+      expect(
+        document.components?.schemas?.DeliveryCreate,
+      ).toMatchObject({
+        additionalProperties: false,
+        required: ['buildingId'],
+
+        properties: {
+          buildingId: {
+            type: 'string',
+            format: 'uuid',
+          },
+
+          unitId: {
+            type: 'string',
+            format: 'uuid',
+            nullable: true,
+          },
+        },
+      });
+
+      expect(
+        document.components?.schemas?.DeliveryCreate,
+      ).not.toHaveProperty('properties.orgId');
+
+      expect(
+        document.components?.schemas?.DeliveryCreate,
+      ).not.toHaveProperty('properties.photoUploadId');
+    });
+
+    it('protege los campos sensibles del esquema Delivery', () => {
+      const schema =
+        document.components?.schemas?.Delivery;
+
+      expect(schema).toMatchObject({
+        additionalProperties: false,
+
+        properties: {
+          unitCode: {
+            nullable: true,
+          },
+
+          pickupMethod: {
+            nullable: true,
+            enum: [
+              'code',
+              'signature',
+              null,
+            ],
+          },
+        },
+      });
+
+      for (const field of [
+        'pickupCode',
+        'pickupCodeHash',
+        'pickupFailedAttempts',
+        'pickupAttemptWindowStartedAt',
+        'storagePath',
+        'photoUrl',
+      ]) {
+        expect(schema).not.toHaveProperty(
+          `properties.${field}`,
+        );
+      }
+    });
+
+    it('documenta las personas elegibles para retirar', () => {
+      expect(
+        document.components?.schemas?.DeliveryEligiblePerson,
+      ).toMatchObject({
+        required: ['personId', 'fullName'],
+
+        properties: {
+          personId: {
+            type: 'string',
+            format: 'uuid',
+          },
+
+          fullName: {
+            type: 'string',
+          },
+        },
+      });
+
+      expect(
+        document.paths[
+          '/deliveries/{id}/pickup-eligible'
+        ]?.get?.responses['200'],
+      ).toMatchObject({
+        content: {
+          'application/json': {
+            schema: {
+              $ref:
+                '#/components/schemas/DeliveryEligiblePeople',
+            },
+          },
+        },
+      });
+    });
+
+    it('documenta el retiro por codigo y firma como formatos diferentes', () => {
+      const operation =
+        document.paths[
+          '/deliveries/{id}/pickup'
+        ]?.post;
+
+      expect(operation?.requestBody).toEqual({
+        required: true,
+
+        content: {
+          'application/json': {
+            schema: {
+              $ref:
+                '#/components/schemas/DeliveryPickupByCode',
+            },
+          },
+
+          'multipart/form-data': {
+            schema: {
+              $ref:
+                '#/components/schemas/DeliveryPickupBySignature',
+            },
+          },
+        },
+      });
+
+      expect(
+        document.components?.schemas?.DeliveryPickupByCode,
+      ).toMatchObject({
+        additionalProperties: false,
+        required: [
+          'method',
+          'personId',
+          'code',
+        ],
+
+        properties: {
+          method: {
+            enum: ['code'],
+          },
+
+          code: {
+            type: 'string',
+            minLength: 6,
+            maxLength: 6,
+            pattern: '^[0-9]{6}$',
+          },
+        },
+      });
+
+      expect(
+        document.components?.schemas?.DeliveryPickupBySignature,
+      ).toMatchObject({
+        additionalProperties: false,
+        required: [
+          'method',
+          'personId',
+          'signature',
+        ],
+
+        properties: {
+          method: {
+            enum: ['signature'],
+          },
+
+          signature: {
+            type: 'string',
+            format: 'binary',
+          },
+        },
+      });
+    });
+
+    it('documenta la fotografia multipart y su respuesta', () => {
+      expect(
+        document.paths[
+          '/deliveries/{id}/photo'
+        ]?.post?.requestBody,
+      ).toEqual({
+        required: true,
+
+        content: {
+          'multipart/form-data': {
+            schema: {
+              $ref:
+                '#/components/schemas/DeliveryPhotoUpload',
+            },
+          },
+        },
+      });
+
+      expect(
+        document.components?.schemas?.DeliveryPhotoUpload,
+      ).toMatchObject({
+        required: ['photo'],
+
+        properties: {
+          photo: {
+            type: 'string',
+            format: 'binary',
+          },
+        },
+      });
+
+      expect(
+        document.paths[
+          '/deliveries/{id}/photo'
+        ]?.post?.responses['201'],
+      ).toMatchObject({
+        content: {
+          'application/json': {
+            schema: {
+              $ref:
+                '#/components/schemas/DeliveryPhotoResult',
+            },
+          },
+        },
+      });
+    });
+
+    it('documenta adjuntos sin rutas internas de almacenamiento', () => {
+      const schema =
+        document.components?.schemas?.DeliveryAttachment;
+
+      expect(schema).toMatchObject({
+        properties: {
+          id: {
+            format: 'uuid',
+          },
+
+          kind: {
+            enum: ['photo', 'signature'],
+          },
+
+          createdAt: {
+            format: 'date-time',
+          },
+        },
+      });
+
+      expect(schema).not.toHaveProperty(
+        'properties.storagePath',
+      );
+
+      expect(schema).not.toHaveProperty(
+        'properties.bucket',
+      );
+    });
+
+    it('documenta respuestas privadas sin cache', () => {
+      const paths = [
+        '/deliveries/{id}/pickup-code',
+        '/deliveries/{id}/attachments',
+        '/deliveries/{id}/attachments/{attachmentId}/url',
+      ];
+
+      for (const path of paths) {
+        expect(
+          document.paths[path]?.get?.responses['200'],
+        ).toMatchObject({
+          headers: {
+            'Cache-Control': {
+              schema: {
+                type: 'string',
+                enum: ['no-store'],
+              },
+            },
+          },
+        });
+      }
+
+      expect(
+        document.components?.schemas?.DeliveryAttachmentUrl,
+      ).toMatchObject({
+        required: ['url', 'expiresIn'],
+
+        properties: {
+          url: {
+            format: 'uri',
+          },
+
+          expiresIn: {
+            type: 'integer',
+            enum: [60],
+          },
+        },
+      });
+    });
+
+    it('documenta los errores de retiro y almacenamiento', () => {
+      const pickupResponses =
+        document.paths[
+          '/deliveries/{id}/pickup'
+        ]?.post?.responses;
+
+      for (const statusCode of [
+        400,
+        401,
+        403,
+        404,
+        409,
+        413,
+        429,
+        503,
+      ]) {
+        expect(pickupResponses).toHaveProperty(
+          String(statusCode),
+        );
+      }
+
+      expect(
+        document.components?.schemas?.DeliveryApiError,
+      ).toMatchObject({
+        required: ['message'],
+
+        properties: {
+          code: {
+            type: 'string',
+          },
+        },
+      });
+
+      expect(
+        document.paths[
+          '/deliveries/{id}/photo'
+        ]?.post?.responses,
+      ).toHaveProperty('503');
+    });
+
+    it('mantiene el contrato del Sprint 1 sin rutas de entregas', async () => {
+      const response = await request(
+        app.getHttpServer(),
+      )
+        .get('/docs-s1-json')
+        .expect(200);
+
+      const sprint1 =
+        response.body as OpenAPIObject;
+
+      expect(
+        Object.keys(sprint1.paths)
+          .filter((path) =>
+            path.startsWith('/deliveries'),
+          ),
+      ).toEqual([]);
     });
 
   });
