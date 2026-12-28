@@ -32,6 +32,8 @@ const ids = {
   org: randomUUID(),
   building: randomUUID(),
   otherBuilding: randomUUID(),
+  unit: randomUUID(),
+  otherUnit: randomUUID(),
   person: randomUUID(),
   account: randomUUID(),
   authUser: randomUUID(),
@@ -111,6 +113,25 @@ describe('Porteria y revocacion de permisos (e2e)', () => {
             orgId: ids.org,
             name: 'Edificio no asignado',
             address: 'Direccion de prueba',
+            isActive: true,
+          },
+        ],
+      });
+
+      await tx.unit.createMany({
+        data: [
+          {
+            id: ids.unit,
+            orgId: ids.org,
+            buildingId: ids.building,
+            code: '101',
+            isActive: true,
+          },
+          {
+            id: ids.otherUnit,
+            orgId: ids.org,
+            buildingId: ids.otherBuilding,
+            code: '201',
             isActive: true,
           },
         ],
@@ -334,6 +355,179 @@ describe('Porteria y revocacion de permisos (e2e)', () => {
       .expect(403);
   });
 
+  it('TC-MT-01 y TC-MT-02: porteria solo consulta unidades del edificio autorizado', async () => {
+    const authorization = `Bearer ${TOKEN}`;
+
+    const now = Date.now();
+
+    // Activar el turno del portero.
+
+    await fixtureDb.shift.update({
+      where: {
+        id: ids.shift,
+      },
+      data: {
+        startsAt: new Date(now - HOUR),
+        endsAt: new Date(now + HOUR),
+      },
+    });
+
+    // Listado general: solo la unidad autorizada.
+
+    const response = await request(
+      app.getHttpServer(),
+    )
+      .get('/units')
+      .set('Authorization', authorization)
+      .expect(200);
+
+    expect(response.body).toMatchObject({
+      items: [
+        {
+          id: ids.unit,
+          buildingId: ids.building,
+          code: '101',
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    });
+
+    // Listado filtrado por edificio autorizado.
+
+    await request(app.getHttpServer())
+      .get('/units')
+      .query({
+        buildingId: ids.building,
+      })
+      .set('Authorization', authorization)
+      .expect(200)
+      .expect((result) => {
+        expect(result.body).toMatchObject({
+          total: 1,
+        });
+      });
+
+    // Consulta individual autorizada.
+
+    await request(app.getHttpServer())
+      .get(`/units/${ids.unit}`)
+      .set('Authorization', authorization)
+      .expect(200)
+      .expect((result) => {
+        expect(result.body).toMatchObject({
+          id: ids.unit,
+          buildingId: ids.building,
+        });
+      });
+
+    // Edificio no autorizado.
+
+    await request(app.getHttpServer())
+      .get('/units')
+      .query({
+        buildingId: ids.otherBuilding,
+      })
+      .set('Authorization', authorization)
+      .expect(404);
+
+    // Unidad de otro edificio.
+
+    await request(app.getHttpServer())
+      .get(`/units/${ids.otherUnit}`)
+      .set('Authorization', authorization)
+      .expect(404);
+
+    // Finalizar temporalmente el turno.
+
+    await fixtureDb.shift.update({
+      where: {
+        id: ids.shift,
+      },
+      data: {
+        startsAt: new Date(now - 2 * HOUR),
+        endsAt: new Date(now - HOUR),
+      },
+    });
+
+    // El mismo token pierde acceso a las unidades.
+
+    await request(app.getHttpServer())
+      .get('/units')
+      .set('Authorization', authorization)
+      .expect(200)
+      .expect({
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 20,
+      });
+
+    await request(app.getHttpServer())
+      .get(`/units/${ids.unit}`)
+      .set('Authorization', authorization)
+      .expect(404);
+  });
+
+  it('porteria no puede crear ni editar unidades aunque tenga turno vigente', async () => {
+    const authorization = `Bearer ${TOKEN}`;
+
+    const now = Date.now();
+
+    await fixtureDb.shift.update({
+      where: {
+        id: ids.shift,
+      },
+      data: {
+        startsAt: new Date(now - HOUR),
+        endsAt: new Date(now + HOUR),
+      },
+    });
+
+    await request(app.getHttpServer())
+      .post('/units')
+      .set('Authorization', authorization)
+      .send({
+        buildingId: ids.building,
+        code: '999',
+      })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .patch(`/units/${ids.unit}`)
+      .set('Authorization', authorization)
+      .send({
+        code: '999',
+      })
+      .expect(403);
+
+    // La lectura de unidades no habilita
+    // la consulta administrativa de membresias.
+
+    await request(app.getHttpServer())
+      .get(`/units/${ids.unit}/memberships`)
+      .set('Authorization', authorization)
+      .expect(403);
+
+    const unit = await fixtureDb.unit.findUnique({
+      where: {
+        id: ids.unit,
+      },
+    });
+
+    expect(unit?.code).toBe('101');
+
+    expect(
+      await fixtureDb.unit.count({
+        where: {
+          orgId: ids.org,
+          code: '999',
+        },
+      }),
+    ).toBe(0);
+  });
+
   // ==========================================
   // 5. REVOCACION DE IDENTIDAD Y ROL
   // ==========================================
@@ -396,6 +590,8 @@ describe('Porteria y revocacion de permisos (e2e)', () => {
     // Revocar el rol administrativo de la cuenta
     // de prueba: en este caso, el rol porter.
 
+
+
     const removed =
       await fixtureDb.accountRole.deleteMany({
         where: {
@@ -446,6 +642,18 @@ describe('Porteria y revocacion de permisos (e2e)', () => {
 
               await tx.person.deleteMany({
                 where: { id: ids.person },
+              });
+
+              await tx.unit.deleteMany({
+                where: {
+                  orgId: ids.org,
+                  id: {
+                    in: [
+                      ids.unit,
+                      ids.otherUnit,
+                    ],
+                  },
+                },
               });
 
               await tx.building.deleteMany({

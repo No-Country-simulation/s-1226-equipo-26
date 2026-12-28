@@ -6,6 +6,7 @@ import { ActorKind } from '../generated/prisma/enums.js';
 export const AUDIT_ACTIONS = {
   organization: ['created', 'updated'],
   building: ['created', 'updated'],
+  tower: ['created', 'updated'],
   unit: ['created', 'updated'],
   person: ['created', 'updated'],
   unit_membership: ['created', 'updated'],
