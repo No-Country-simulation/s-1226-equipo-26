@@ -288,3 +288,68 @@ describe('T-48 · R-ACC-11/R-ACC-12 · contrato OpenAPI de accesos', () => {
     expect(schemas.ApiError?.properties?.message).toBeDefined();
   });
 });
+
+describe('T-52 · R-ACC-13 · contrato OpenAPI de precache de portería', () => {
+  const todayPath = '/porteria/visits/today';
+  const boardPath = '/porteria/board';
+
+  it('R-ACC-13: getTodayVisits marca buildingId como query parameter requerido', () => {
+    const get = operation(todayPath);
+    const buildingIdParam = get.parameters?.find(
+      (p) => p.name === 'buildingId' && p.in === 'query',
+    );
+
+    expect(buildingIdParam).toBeDefined();
+    expect(buildingIdParam?.required).toBe(true);
+    expect(buildingIdParam?.schema?.format).toBe('uuid');
+  });
+
+  it('R-ACC-13: getTodayVisits está marcado como implementado', () => {
+    const get = operation(todayPath);
+    expect(get.description).toContain('Implementado');
+    expect(get.description).not.toContain('BORRADOR');
+  });
+
+  it('R-ACC-13: getTodayVisits documenta 200 Visit[] y errores 400/401/403', () => {
+    const get = operation(todayPath);
+
+    // La respuesta 200 es un array de Visit: el $ref está en items.
+    const okSchema = get.responses?.['200']?.content?.['application/json']?.schema;
+    expect(okSchema?.type).toBe('array');
+    expect(okSchema?.items?.$ref).toBe('#/components/schemas/Visit');
+
+    for (const status of [400, 401, 403]) {
+      expect(responseRef(get, status), `getTodayVisits ${status}`).toBe(
+        '#/components/schemas/ApiError',
+      );
+    }
+  });
+
+  it('R-ACC-13: getPorteriaBoard NO marca buildingId como requerido (sin cambio)', () => {
+    const get = operation(boardPath);
+    const buildingIdParam = get.parameters?.find(
+      (p) => p.name === 'buildingId' && p.in === 'query',
+    );
+
+    expect(buildingIdParam).toBeDefined();
+    expect(buildingIdParam?.required).toBe(false);
+  });
+
+  it('R-ACC-13: otros endpoints con query params conservan required: false', () => {
+    // listVisits tiene page, pageSize, unitId — ninguno debe ser requerido
+    const listVisits = operation('/visits');
+    for (const param of listVisits.parameters ?? []) {
+      if (param.in === 'query') {
+        expect(param.required).toBe(false);
+      }
+    }
+
+    // listUnit tiene page, pageSize, q, buildingId — ninguno requerido
+    const listUnit = operation('/units');
+    for (const param of listUnit.parameters ?? []) {
+      if (param.in === 'query') {
+        expect(param.required).toBe(false);
+      }
+    }
+  });
+});

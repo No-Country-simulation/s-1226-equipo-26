@@ -15,6 +15,7 @@ type Options = {
   roles: string;
   body?: string;
   query?: Query[];
+  requiredQuery?: Query[];
   extraErrors?: number[];
   excludeErrors?: number[];
   implemented?: boolean;
@@ -37,7 +38,8 @@ function operation(path: string, operationId: string, tag: string,
     const schema = name === 'page' || name === 'pageSize'
       ? { type: 'integer' as const, minimum: 1, ...(name === 'pageSize' ? { maximum: 100 } : {}) }
       : { type: 'string' as const, ...(name.endsWith('Id') ? { format: 'uuid' } : {}) };
-    parameters.push({ name, in: 'query', required: false, schema });
+    const required = (options.requiredQuery ?? []).includes(name);
+    parameters.push({ name, in: 'query', required, schema });
   }
   const responses: Operation['responses'] = {
     [options.code]: { description: 'OperaciÃ³n exitosa',
@@ -513,7 +515,7 @@ const paths: Paths = {
     get: operation("/porteria/board", "getPorteriaBoard", "Porteria", "Consultar panel del dÃ­a", {"code": 200, "response": "PorteriaBoard", "roles": "porter", "query": ["buildingId"]}),
   },
   "/porteria/visits/today": {
-    get: operation("/porteria/visits/today", "getTodayVisits", "Porteria", "Precache de visitas del día", {"code": 200, "response": "Visit[]", "roles": "porter", "query": ["buildingId"], "notes": "El día se calcula en America/Argentina/Buenos_Aires, no UTC."}),
+    get: operation("/porteria/visits/today", "getTodayVisits", "Porteria", "Precache de visitas del día", {"code": 200, "response": "Visit[]", "roles": "porter", "query": ["buildingId"], "requiredQuery": ["buildingId"], "implemented": true, "notes": "buildingId UUID obligatorio (400 si falta, es inválido o llega repetido). 403 uniforme fuera de ámbito o sin turno vigente (RN-03, RN-16), sin oráculo de existencia. El día se calcula en America/Argentina/Buenos_Aires con ediflow_private.local_day_range(), no UTC. Solo visitas que se superponen al día local del edificio autorizado, orden valid_from ASC, id ASC. Sin material de pases (QR, código manual, nonce, hashes) y sin escrituras."}),
   },
 };
 
