@@ -16,6 +16,7 @@ import { Client } from 'pg';
 
 import { assertLocalDatabase } from '../src/config/local-database.js';
 import { redactSecrets } from '../src/config/local-setup.js';
+import { deriveQrPassMaterial } from '../src/services/qr-passes.service.js';
 
 const backendRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -23,6 +24,7 @@ const backendRoot = path.resolve(
 );
 const directUrl = process.env.DIRECT_URL;
 const appDatabaseUrl = process.env.DATABASE_URL;
+const qrSecret = process.env.QR_SECRET;
 
 assertLocalDatabase(directUrl);
 assertLocalDatabase(appDatabaseUrl);
@@ -30,9 +32,15 @@ assertLocalDatabase(appDatabaseUrl);
 if (!directUrl || !appDatabaseUrl) {
   throw new Error('DIRECT_URL y DATABASE_URL son requeridas');
 }
+if (!qrSecret) {
+  throw new Error('QR_SECRET es requerida');
+}
 
 const DIRECT_URL: string = directUrl;
 const APP_DATABASE_URL: string = appDatabaseUrl;
+const QR_SECRET: string = qrSecret;
+// La membresía acotada tiene que cubrir la demo de la entrega final.
+const DEMO_DATE = new Date('2027-01-05T23:59:59.000-03:00');
 const SEED_AUTH_KEYS = [
   'SEED_AUTH_ADMIN_A',
   'SEED_AUTH_ADMIN_C',
@@ -294,6 +302,12 @@ async function verifyMemberships(client: Client): Promise<void> {
       'Owner y tenant son personas distintas con vigencias distintas',
       differentPeople && differentWindows,
     );
+    check(
+      'La membresía del tenant sigue vigente el día de la demo',
+      tenant.valid_from <= DEMO_DATE &&
+        (tenant.valid_to === null || tenant.valid_to > DEMO_DATE),
+      `valid_to=${tenant.valid_to?.toISOString()}`,
+    );
   }
 
   const old = await client.query<{ n: number }>(
@@ -379,8 +393,12 @@ async function verifyPasses(client: Client): Promise<void> {
     valid_to: Date;
     used_at: Date | null;
     used_by_staff_id: string | null;
+    nonce: string;
+    token_hash: string;
+    manual_code_hash: string;
   }>(
-    `SELECT id, status, valid_from, valid_to, used_at, used_by_staff_id
+    `SELECT id, status, valid_from, valid_to, used_at, used_by_staff_id,
+            nonce, token_hash, manual_code_hash
      FROM public.qr_passes WHERE id = ANY($1::uuid[]) ORDER BY id`,
     [PASS_IDS],
   );
@@ -412,6 +430,17 @@ async function verifyPasses(client: Client): Promise<void> {
     usado?.status === 'usado' && Boolean(usado.used_at && usado.used_by_staff_id),
   );
   check('Pase 9105 revocado', revocado?.status === 'revocado');
+
+  // Sin el material derivado de QR_SECRET, portería no puede reconocer el pase.
+  for (const row of result.rows) {
+    const expected = deriveQrPassMaterial(QR_SECRET, row.id, row.nonce);
+    check(
+      `Pase ${row.id} tiene QR y código manual reconocibles por portería`,
+      /^[A-Za-z0-9_-]{22}$/.test(row.nonce) &&
+        row.token_hash === expected.tokenHash &&
+        row.manual_code_hash === expected.manualCodeHash,
+    );
+  }
 }
 
 async function verifyGuards(client: Client): Promise<void> {

@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { createHmac } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { MembershipRole } from '../src/generated/prisma/enums.js';
@@ -8,6 +9,7 @@ import {
   resolveSeedAuthUserId,
   type SeedAuthAccount,
 } from '../src/config/local-auth.js';
+import { deriveQrPassMaterial } from '../src/services/qr-passes.service.js';
 
 // ==========================================
 // CONFIGURACIÓN DE PRISMA
@@ -23,6 +25,17 @@ if (!databaseUrl) {
 
 // Tipo estrecho: después del guard, databaseUrl es string definitivo.
 const directUrl: string = databaseUrl;
+
+const qrSecretValue = process.env.QR_SECRET;
+
+if (!qrSecretValue || qrSecretValue.trim().length < 32) {
+  throw new Error(
+    'QR_SECRET no configurada o con menos de 32 caracteres. Ejecutá npm run setup:local.',
+  );
+}
+
+// Tiene que ser el mismo secreto que usa la API para reconocer los pases.
+const qrSecret: string = qrSecretValue;
 
 const adapter = new PrismaPg({
   connectionString: directUrl,
@@ -215,6 +228,17 @@ interface PassFixture {
   usedByStaffId: string | null;
 }
 
+// Nonce estable entre corridas (el QR de demo no cambia al repetir el seed) y
+// con el mismo formato que emite la API: 16 bytes en base64url. Se deriva del
+// secreto para que nadie pueda predecirlo leyendo el repositorio.
+function demoPassNonce(passId: string): string {
+  return createHmac('sha256', qrSecret)
+    .update(`seed-nonce-v1\0${passId}`, 'utf8')
+    .digest()
+    .subarray(0, 16)
+    .toString('base64url');
+}
+
 function buildPassFixtures(usedAtHoy: Date): PassFixture[] {
   return [
     // emitido vigente: hereda la ventana de la visita de hoy (9001)
@@ -344,6 +368,8 @@ async function seedDemoVisitsAndPasses(
 
     // --- Pases: DISABLE qr_passes_issue_guard ---
     for (const pass of passFixtures) {
+      const nonce = demoPassNonce(pass.id);
+      const material = deriveQrPassMaterial(qrSecret, pass.id, nonce);
       await admin.query('BEGIN');
       try {
         await admin.query(
@@ -358,6 +384,9 @@ async function seedDemoVisitsAndPasses(
                   $2, $3, $4, v.valid_from, v.valid_to, $5, $6::qr_pass_status, $7
            FROM public.visits v WHERE v.id = $8
            ON CONFLICT (id) DO UPDATE SET
+             token_hash = EXCLUDED.token_hash,
+             nonce = EXCLUDED.nonce,
+             manual_code_hash = EXCLUDED.manual_code_hash,
              status = EXCLUDED.status,
              used_at = EXCLUDED.used_at,
              used_by_staff_id = EXCLUDED.used_by_staff_id,
@@ -365,9 +394,9 @@ async function seedDemoVisitsAndPasses(
              valid_to = EXCLUDED.valid_to`,
           [
             pass.id,
-            `seed-token-${pass.id}`,
-            `seed-nonce-${pass.id}`,
-            `seed-manual-${pass.id}`,
+            material.tokenHash,
+            nonce,
+            material.manualCodeHash,
             pass.usedAt,
             pass.status,
             pass.usedByStaffId,
@@ -626,7 +655,7 @@ async function main() {
           personId: seedId(408),
           role: MembershipRole.TENANT,
           validFrom: new Date('2026-01-01T00:00:00.000Z'),
-          validTo: new Date('2027-01-01T00:00:00.000Z'), // inquilino: vigencia acotada
+          validTo: new Date('2028-01-01T00:00:00.000Z'), // inquilino: vigencia acotada, cubre la demo
         },
         {
           id: seedId(503),
