@@ -24,6 +24,7 @@ test.describe('Autenticación y Guards (ED-106 / TC-AUTH / TC-RBAC)', () => {
   });
 
   test('Página /unauthorized muestra código 403 y botón de retorno', async ({ page }) => {
+    test.skip(!!process.env.E2E_NO_BACKEND, 'Necesita Supabase: sin él, el middleware redirige a /login');
     await page.goto('/unauthorized');
     await expect(page.getByText('[403 FORBIDDEN]')).toBeVisible();
     await expect(page.getByRole('heading', { name: /Sin permisos para acceder/i })).toBeVisible();

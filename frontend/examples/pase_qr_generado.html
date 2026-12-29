@@ -1,0 +1,245 @@
+<!DOCTYPE html><html lang="es"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pase QR generado — Ediflow</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'chart-1': '#8EC5FF',
+        'chart-2': '#2B7FFF',
+        'chart-3': '#155DFC',
+        'chart-4': '#1447E6',
+        'chart-5': '#193CB8',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'info': '#1D4ED8',
+        'on-info': '#FFFFFF',
+        'info-container': '#DBEAFE',
+        'on-info-container': '#1E3A8A',
+        'light-primary': '#CA3500',
+        'light-on-primary': '#FFF7ED',
+        'light-primary-container': '#FFEDD5',
+        'light-on-primary-container': '#9F2D00',
+        'light-secondary': '#F4F4F5',
+        'light-on-secondary': '#18181B',
+        'light-secondary-container': '#E4E4E7',
+        'light-on-secondary-container': '#1D1D16',
+        'light-tertiary': '#7C7C67',
+        'light-on-tertiary': '#0F0F0F',
+        'light-error': '#E7000B',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FEE2E2',
+        'light-on-error-container': '#991B1B',
+        'light-background': '#FFFFFF',
+        'light-on-background': '#0C0C09',
+        'light-surface': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#FBFBF9',
+        'light-surface-container': '#F4F4F0',
+        'light-surface-container-high': '#E8E8E3',
+        'light-surface-container-highest': '#D8D8D0',
+        'light-on-surface': '#0C0C09',
+        'light-on-surface-variant': '#5C5C4C',
+        'light-outline': '#ABAB9C',
+        'light-outline-variant': '#E8E8E3',
+        'light-sidebar': '#FBFBF9',
+        'light-sidebar-primary': '#F54900',
+        'light-on-sidebar-primary': '#22201F',
+        'light-inverse-surface': '#0C0C09',
+        'light-inverse-on-surface': '#FBFBF9',
+        'dark-primary': '#9F2D00',
+        'dark-on-primary': '#FFF7ED',
+        'dark-primary-container': '#431407',
+        'dark-on-primary-container': '#FFEDD5',
+        'dark-secondary': '#27272A',
+        'dark-on-secondary': '#FAFAFA',
+        'dark-secondary-container': '#3F3F46',
+        'dark-on-secondary-container': '#FBFBF9',
+        'dark-tertiary': '#ABAB9C',
+        'dark-on-tertiary': '#0C0C09',
+        'dark-error': '#FF6467',
+        'dark-on-error': '#450A0A',
+        'dark-error-container': '#7F1D1D',
+        'dark-on-error-container': '#FEE2E2',
+        'dark-background': '#0C0C09',
+        'dark-on-background': '#FBFBF9',
+        'dark-surface': '#1D1D16',
+        'dark-surface-container-lowest': '#0C0C09',
+        'dark-surface-container-low': '#1D1D16',
+        'dark-surface-container': '#2B2B22',
+        'dark-surface-container-high': '#3A3A2E',
+        'dark-surface-container-highest': '#4A4A3C',
+        'dark-on-surface': '#FBFBF9',
+        'dark-on-surface-variant': '#ABAB9C',
+        'dark-outline': '#7C7C67',
+        'dark-outline-variant': '#3A3A2E',
+        'dark-sidebar': '#1D1D16',
+        'dark-sidebar-primary': '#FF6900',
+        'dark-on-sidebar-primary': '#0C0C09',
+        'dark-inverse-surface': '#FBFBF9',
+        'dark-inverse-on-surface': '#0C0C09',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '14px',
+        'lg': '18px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Red Hat Text"', 'sans-serif'],
+        'headline': ['"Red Hat Text"', 'sans-serif'],
+        'title': ['"Red Hat Text"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.75px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.16, 1, 0.3, 1)',
+        'surface-exit': 'ease-in',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;family=Red+Hat+Text:wght@600;700&amp;family=Spline+Sans+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-surface-container-low text-light-on-surface font-body antialiased">
+  <div class="min-h-[884px] flex flex-col justify-between p-gutter-lg gap-gutter-lg" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Header Simple -->
+    <header class="flex items-center justify-between gap-gutter-sm pt-gutter-sm">
+      <span class="inline-flex items-center gap-1.5 rounded-full px-gutter-sm py-0.5 bg-success-container text-on-success-container">
+        <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+        <span data-design-text-token="label-md" class="font-label text-label-md">Pase generado</span>
+      </span>
+      <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">
+        Ediflow Pass
+      </span>
+    </header>
+
+    <!-- Card Central de Pase Generado -->
+    <main class="flex-1 flex flex-col items-center justify-center">
+      <article class="w-full rounded-xl border border-light-outline-variant bg-light-surface shadow-md p-gutter-xl flex flex-col items-center text-center gap-gutter-lg">
+
+        <!-- Código QR -->
+        <div class="p-gutter-lg rounded-lg border border-light-outline-variant bg-light-surface flex items-center justify-center shadow-xs">
+          <svg width="196" height="196" viewBox="0 0 21 21" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Código QR de acceso">
+            <rect x="0" y="0" width="7" height="7" fill="#0C0C09"></rect>
+            <rect x="1" y="1" width="5" height="5" fill="#FFFFFF"></rect>
+            <rect x="2" y="2" width="3" height="3" fill="#0C0C09"></rect>
+
+            <rect x="14" y="0" width="7" height="7" fill="#0C0C09"></rect>
+            <rect x="15" y="1" width="5" height="5" fill="#FFFFFF"></rect>
+            <rect x="16" y="2" width="3" height="3" fill="#0C0C09"></rect>
+
+            <rect x="0" y="14" width="7" height="7" fill="#0C0C09"></rect>
+            <rect x="1" y="15" width="5" height="5" fill="#FFFFFF"></rect>
+            <rect x="2" y="16" width="3" height="3" fill="#0C0C09"></rect>
+
+            <rect x="9" y="1" width="2" height="2" fill="#0C0C09"></rect>
+            <rect x="8" y="4" width="3" height="2" fill="#0C0C09"></rect>
+            <rect x="12" y="3" width="1" height="3" fill="#0C0C09"></rect>
+            <rect x="2" y="9" width="2" height="3" fill="#0C0C09"></rect>
+            <rect x="5" y="8" width="2" height="2" fill="#0C0C09"></rect>
+            <rect x="8" y="8" width="5" height="5" fill="#0C0C09"></rect>
+            <rect x="9" y="9" width="3" height="3" fill="#FFFFFF"></rect>
+            <rect x="10" y="10" width="1" height="1" fill="#0C0C09"></rect>
+            <rect x="14" y="9" width="3" height="2" fill="#0C0C09"></rect>
+            <rect x="18" y="8" width="2" height="3" fill="#0C0C09"></rect>
+            <rect x="8" y="15" width="2" height="3" fill="#0C0C09"></rect>
+            <rect x="11" y="14" width="3" height="2" fill="#0C0C09"></rect>
+            <rect x="15" y="14" width="2" height="2" fill="#0C0C09"></rect>
+            <rect x="18" y="15" width="3" height="2" fill="#0C0C09"></rect>
+            <rect x="13" y="18" width="3" height="3" fill="#0C0C09"></rect>
+            <rect x="17" y="18" width="2" height="2" fill="#0C0C09"></rect>
+          </svg>
+        </div>
+
+        <!-- Código manual debajo -->
+        <div class="w-full rounded-md border border-light-outline-variant bg-light-surface-container-low py-gutter-md px-gutter-lg flex flex-col items-center gap-0.5">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">
+            Código manual
+          </span>
+          <span data-design-text-token="headline-lg" class="font-mono text-headline-lg text-light-primary tracking-widest tabular-nums">
+            482-910
+          </span>
+        </div>
+
+        <!-- Resumen -->
+        <div class="flex flex-col gap-1">
+          <h1 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface text-balance">
+            María Gómez · Hoy 18:00 - 22:00 · Unidad 402
+          </h1>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">
+            Mostrá este QR o dictá el código manual en portería de Torre Andes.
+          </p>
+        </div>
+
+      </article>
+    </main>
+
+    <!-- Acciones inferiores -->
+    <footer class="flex flex-col gap-gutter-sm pb-gutter-md">
+      <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="h-12 w-full rounded bg-light-primary text-light-on-primary shadow-xs hover:bg-light-primary/90 transition-colors duration-state-change flex items-center justify-center gap-2">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">share</span>
+        <span data-design-text-token="label-lg" class="font-label text-label-lg">Compartir pase</span>
+      </button>
+
+      <a href="../ediflow-residente-visitas-hifi-light/ResidenteVisitas.html" class="h-12 w-full rounded border border-light-outline-variant bg-light-surface text-light-on-surface shadow-xs hover:bg-light-surface-container-low transition-colors duration-state-change flex items-center justify-center">
+        <span data-design-text-token="label-lg" class="font-label text-label-lg">Volver</span>
+      </a>
+    </footer>
+
+  </div>
+
+
+</body></html>
