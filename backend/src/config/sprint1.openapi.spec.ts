@@ -21,6 +21,12 @@ type Schema = {
 
 type OperationDoc = {
   description?: string;
+  parameters?: Array<{
+    name?: string;
+    in?: string;
+    required?: boolean;
+    schema?: Schema;
+  }>;
   responses?: Record<
     string,
     { content?: Record<string, { schema?: Schema }> }
@@ -52,6 +58,19 @@ function operation(path: string): OperationDoc {
     throw new Error(`Operación GET ausente: ${path}`);
   }
   return result;
+}
+
+function postOperation(path: string): OperationDoc {
+  const result = sprint1Document.paths[path]?.post as OperationDoc | undefined;
+  if (!result) {
+    throw new Error(`Operación POST ausente: ${path}`);
+  }
+  return result;
+}
+
+function responseRef(doc: OperationDoc, status: number): string | undefined {
+  return doc.responses?.[String(status)]?.content?.['application/json']?.schema
+    ?.$ref;
 }
 
 describe('T-15 · contrato OpenAPI de la Fase 2', () => {
@@ -167,5 +186,105 @@ describe('T-15 · contrato OpenAPI de la Fase 2', () => {
     expect(
       Object.keys(schemas.PassPresentation!.properties ?? {}).sort(),
     ).toEqual(['manualCode', 'pass', 'qrToken']);
+  });
+});
+
+describe('T-48 · R-ACC-11/R-ACC-12 · contrato OpenAPI de accesos', () => {
+  const checkInPath = '/access-events/check-in';
+  const checkOutPath = '/access-events/{id}/check-out';
+
+  it('R-ACC-11: check-in documenta 201 AccessEvent y errores ApiError 400/401/403/404/409', () => {
+    const post = postOperation(checkInPath);
+
+    expect(responseRef(post, 201)).toBe('#/components/schemas/AccessEvent');
+    for (const status of [400, 401, 403, 404, 409]) {
+      expect(responseRef(post, status), `check-in ${status}`).toBe(
+        '#/components/schemas/ApiError',
+      );
+    }
+  });
+
+  it('R-ACC-12: check-out documenta 200 CheckOutResult', () => {
+    expect(responseRef(postOperation(checkOutPath), 200)).toBe(
+      '#/components/schemas/CheckOutResult',
+    );
+  });
+
+  it('R-ACC-12: check-out no declara requestBody', () => {
+    expect(postOperation(checkOutPath)).not.toHaveProperty('requestBody');
+  });
+
+  it('R-ACC-12: check-out no documenta 404 para IDs que no identifican una entrada abierta', () => {
+    expect(postOperation(checkOutPath).responses?.['404']).toBeUndefined();
+  });
+
+  it('R-ACC-12: check-out documenta errores ApiError 400/401/403/409', () => {
+    const post = postOperation(checkOutPath);
+
+    for (const status of [400, 401, 403, 409]) {
+      expect(responseRef(post, status), `check-out ${status}`).toBe(
+        '#/components/schemas/ApiError',
+      );
+    }
+  });
+
+  it('R-ACC-12: el parámetro id es un UUID de path requerido', () => {
+    expect(postOperation(checkOutPath).parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: 'id',
+          in: 'path',
+          required: true,
+          schema: expect.objectContaining({ type: 'string', format: 'uuid' }),
+        }),
+      ]),
+    );
+  });
+
+  it.each([
+    { id: 'R-ACC-11', path: checkInPath },
+    { id: 'R-ACC-12', path: checkOutPath },
+  ])(
+    '$id: la descripción del endpoint implementado no queda como borrador ni propuesta',
+    ({ path }) => {
+      expect(postOperation(path).description ?? '').not.toMatch(
+        /borrador|propuesto/i,
+      );
+    },
+  );
+
+  it('R-ACC-11/R-ACC-12: el banner limita el estado autoritativo a ED-116', () => {
+    expect(sprint1Document.info).toEqual({
+      title: 'EdiFlow API — Contrato S1',
+      version: '0.1.0-draft',
+      description:
+        'Documento S1 en borrador. El estado autoritativo se limita a las operaciones /access-events de ED-116, implementadas; las demás etiquetas no certifican implementación. El ámbito de acceso se valida en servidor.',
+    });
+  });
+
+  it('R-ACC-11: check-in cita RN-03/RN-11/RN-13/RN-16/RN-18/RN-21', () => {
+    const description = postOperation(checkInPath).description ?? '';
+
+    for (const rule of ['RN-03', 'RN-11', 'RN-13', 'RN-16', 'RN-18', 'RN-21']) {
+      expect(description).toContain(rule);
+    }
+  });
+
+  it('R-ACC-12: check-out cita RN-16/RN-17/RN-18/RN-21 y documenta el 409 genérico', () => {
+    const description = postOperation(checkOutPath).description ?? '';
+
+    for (const rule of ['RN-16', 'RN-17', 'RN-18', 'RN-21']) {
+      expect(description).toContain(rule);
+    }
+    expect(description).toContain('409');
+    expect(description).toMatch(/gen[eé]rico/i);
+  });
+
+  it('CONTROL R-ACC-11/R-ACC-12: ApiError mantiene statusCode y message requeridos', () => {
+    expect(schemas.ApiError?.required).toEqual(
+      expect.arrayContaining(['statusCode', 'message']),
+    );
+    expect(schemas.ApiError?.properties?.statusCode).toBeDefined();
+    expect(schemas.ApiError?.properties?.message).toBeDefined();
   });
 });

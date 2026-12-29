@@ -1,10 +1,12 @@
 # SPEC — ACCESOS · especificación de dominio
 
+> **Estado del delta ED-116:** implementado en desarrollo con evidencia de T-44 a T-47 y verificación de contrato/regresión dirigida de T-48. C4 certifica PASS sobre OpenAPI servido por HTTP real (`output/ed116-t48-audit-c4.log`) y el cierre ejecuta sus checks en `output/ed116-c10-verify.log`. Los unitarios y los E2E focused están en verde; la suite E2E global no queda certificada por dependencias de seed y limitaciones heredadas del entorno (`output/ed116-t48-regression.log`). `R-ACC-01` a `R-ACC-10` conservan su implementación; `R-ACC-11` y `R-ACC-12` quedan implementados. No se declara aprobación QA ni despliegue: TC-ACC-03/04 requieren ED-109/116, TC-QR sigue su CSV y el E2E tardío permanece bloqueado hasta que ED-110 entregue la lista acotada. El historial §8 registra la evidencia y los commits.
+
 ## 1. Recorte del área
 
-- **Qué resuelve:** que un residente autorice de antemano la entrada de una visita y que portería, en el momento, compruebe que esa persona es legítima, cuándo vale su autorización y qué pasa cuando no vale — sin llamar al residente por teléfono.
-- **Requisitos que cubre:** RF-08, RF-09, RF-10 (validación y rechazo del pase) y RF-13 (transversal); con RF-06 (membresía vigente) y RF-07 (turnos) como dependencias indirectas.
-- **Fuera de alcance:** el registro del ingreso y el egreso como hechos operativos (ED-116), el panel de portería y su precache (ED-110, ED-117), el diseño visual del pase (ED-104, que coordina con esta spec), la autenticación y los roles (ED-113, transversal) y la emisión de pases adicionales sobre una visita ya creada (decisión §7-7).
+- **Qué resuelve:** que un residente autorice de antemano la entrada de una visita, que portería compruebe en el momento que esa persona es legítima y que el ingreso y egreso efectivos queden trazados con su autorización y validador — sin llamar al residente por teléfono ni depender de un registro manual.
+- **Requisitos que cubre:** RF-08, RF-09, RF-10 (validación y registro del ingreso), RF-11 (registro del egreso) y RF-13 (transversal); con RF-06 (membresía vigente) y RF-07 (turnos) como dependencias indirectas.
+- **Fuera de alcance:** el panel de portería y su precache (ED-110, ED-117), el diseño visual del pase (ED-104, que coordina con esta spec), la autenticación y los roles (ED-113, transversal) y la emisión de pases adicionales sobre una visita ya creada (decisión §7-7).
 - **Recurrencia en S1:** cada fecha configurada se materializa como una visita independiente con su propio pase y ciclo de vida (decisión §7-1).
 
 ## 2. Actores del área
@@ -12,7 +14,7 @@
 | Actor | Objetivo en esta área | Qué puede hacer | Qué no puede hacer |
 | --- | --- | --- | --- |
 | Residente | autorizar una visita y entregarle un pase | preautorizar la visita, ver y compartir sus pases vigentes, acotar la ventana del pase al emitir y cancelar las visitas que creó | autorizar visitas de una unidad donde no tiene membresía vigente; cancelar visitas creadas por otro residente; revocar pases individualmente; ver pases o metadatos de visita de otro residente; validar pases |
-| Portería | validar la entrada sin frenar la fila | presentar un pase (escaneado o por código manual) y conocer el motivo exacto de un rechazo | emitir o revocar pases; ver el material interno del pase; crear visitas |
+| Portería | validar la entrada y dejar trazado quién entra y sale sin frenar la fila | presentar un pase (escaneado o por código manual), registrar ingreso y egreso con turno vigente en el edificio y conocer el motivo exacto de un rechazo | emitir o revocar pases; ver el material interno del pase; crear visitas; registrar accesos de otro edificio o sin turno vigente |
 | Administración | cortar una autorización comprometida | cancelar una visita programada de su organización | revocar pases individualmente; reemitir un pase revocado o consumido |
 | Sistema | dejar rastro verificable | emitir los eventos de las transiciones con actor explícito | omitir el evento de una transición que ocurrió |
 
@@ -26,16 +28,17 @@
 - RN-14 — la validación es siempre del servidor; el QR del celular es una representación.
 - RN-15 — el código manual sigue las mismas reglas que el QR y consume el pase igual.
 - RN-16 — solo portería con staff activo y turno vigente en el edificio puede validar pases o registrar accesos.
+- RN-17 — una salida cierra el acceso abierto de esa visita; no puede haber dos ingresos abiertos del mismo pase.
 - RN-30 — solo el residente creador o la administración puede cancelar una visita.
 - RN-31 — los pases se revocan únicamente al cancelar su visita; no existe revocación individual.
-- RN-18 — toda transición relevante y todo rechazo identificable emiten un evento con edificio, unidad, actor y fecha; lo irreconocible queda solo en registro técnico sin datos personales.
+- RN-18 — toda transición relevante y todo rechazo que identifica un pase emiten un evento con edificio, unidad, actor y fecha; lo irreconocible queda solo en registro técnico sin datos personales.
 - RN-21 — un evento siempre tiene actor; los automáticos usan un actor de sistema explícito.
 
 ## 4. Objetivo y criterio de éxito
 
-- **Qué cambia para el usuario:** la autorización deja de viajar por WhatsApp; el visitante llega con un pase que portería comprueba en segundos, y el residente conserva el control (ventana, cancelación).
-- **Criterio de éxito (medible):** en ED-115 quedan probados con tests el servicio interno de consumo (dos presentaciones simultáneas del mismo pase producen exactamente un consumo; todo rechazo responde con motivo legible en menos de 1 s) y la API de emisión, lectura y cancelación. Los casos manuales TC-ACC-01 y TC-ACC-02 se cierran con ED-108/ED-104 (listado en la PWA) y los TC-QR-01 a TC-QR-08 de humo —escaneo real en portería— al componer ED-116 sobre el servicio de consumo, con QA.
-- **Cómo sabremos que falló:** portería vuelve a llamar al residente para confirmar visitas ya autorizadas; aparecen rechazos sin motivo o pases que validan fuera de su ventana, edificio o unidad.
+- **Qué cambia para el usuario:** la autorización deja de viajar por WhatsApp; el visitante llega con un pase que portería comprueba en segundos, el residente conserva el control (ventana, cancelación) y cada ingreso y egreso efectivo queda trazado con quién lo validó.
+- **Criterio de éxito (medible):** en ED-115 quedan probados con tests el servicio interno de consumo (dos presentaciones simultáneas del mismo pase producen exactamente un consumo; todo rechazo responde con motivo legible en menos de 1 s) y la API de emisión, lectura y cancelación. En ED-116 deben probarse el registro atómico de ingreso y egreso, sus rechazos y su trazabilidad. TC-ACC-01 y TC-ACC-02 se cierran con ED-108/ED-104; TC-ACC-03 y TC-ACC-04 se verifican conjuntamente entre ED-109 y ED-116; la actualización del panel corresponde a ED-110. Los TC-QR conservan la asignación vigente en `qa/test-cases/`; esta spec no reasigna responsables.
+- **Cómo sabremos que falló:** portería vuelve a llamar al residente para confirmar visitas ya autorizadas; aparecen rechazos sin motivo, pases que validan fuera de su ventana, edificio o unidad, accesos abiertos sin egreso, salidas sin ingreso previo o hechos sin su evento en la bitácora.
 
 ## 5. Historias priorizadas
 
@@ -84,6 +87,20 @@
   - Dado una cancelación y una presentación simultáneas sobre un pase de la visita · Cuando una de las dos gana · Entonces la otra falla con el motivo correspondiente; nunca quedan ambas aplicadas.
   - Dado una visita cancelada o un pase consumido · Cuando se intenta repetir una transición terminal · Entonces se rechaza.
 
+### P1-7 · Registrar la entrada y la salida efectiva — se entrega sola
+
+- **Actor · valor:** Portería · registrar el acceso real sin papel y saber quién validó cada operación.
+- **Escenarios** (TC-ACC-03, TC-ACC-04):
+  - Dado una visita programada con un pase vigente y portería autorizada en su edificio y unidad · Cuando se presenta el QR o el código manual · Entonces el pase se consume una sola vez, el ingreso queda registrado con fecha, pase, validador y unidad, la visita queda en curso y la bitácora recibe el evento con actor, fecha, edificio, unidad y visitante.
+  - Dado una visita con un ingreso abierto · Cuando portería autorizada selecciona ese ingreso y confirma el egreso · Entonces el acceso queda cerrado, la salida queda registrada con fecha y validador, la visita queda finalizada y la bitácora recibe el evento con actor, fecha, edificio y unidad.
+  - Dado una visita `en_curso` con un ingreso abierto cuya ventana o día local ya terminó · Cuando portería autorizada selecciona ese ingreso y confirma el egreso · Entonces el acceso se cierra y la visita finaliza; no se inventa un cierre automático (`02-dominio/04-estados.md`).
+  - Dado un pase ya consumido o dos presentaciones simultáneas · Cuando portería intenta registrar otro ingreso · Entonces solo existe un ingreso y el segundo se rechaza indicando la hora y quién validó el primero.
+  - Dado que no existe un ingreso abierto o que este ya fue cerrado · Cuando portería intenta registrar el egreso · Entonces se rechaza con el mismo `409` genérico, sin revelar existencia ni motivo, sin cerrar otro acceso, sin crear una salida duplicada y sin emitir evento de egreso ni de rechazo (decisión §7-9).
+  - Dado un ingreso o egreso cuya trazabilidad no puede completarse · Cuando se intenta confirmar la operación · Entonces no queda un hecho parcial: no se confirma el acceso sin su evento ni el evento sin el acceso.
+- Los escenarios de ventana, lugar, código manual y recurrencia de las historias anteriores se aplican sin cambios; finalizar una ocurrencia no modifica las demás (RN-10).
+- La membresía vencida del residente no bloquea el cierre de un acceso abierto (resolución RN-06/RN-17).
+- Para seleccionar un ingreso abierto fuera de día, la lista de personas dentro debe incluirlo con su nombre de visitante; esa lectura acotada es dependencia bloqueante de ED-110 (§7-8) y no se certifica usando un ID manual.
+
 ### P2 · El rechazo identificable queda en la bitácora
 
 - **Actor · valor:** Administración · detectar abuso o confusión sin esperar el reclamo.
@@ -97,7 +114,7 @@
 | --- | --- | --- | --- | --- |
 | R-ACC-01 | El residente con membresía vigente preautoriza una visita con visitante, motivo y ventana que comienza después del instante de creación; el pase hereda la ventana de la visita, solo puede acotarse al emitir y nunca la excede | RF-08 · RN-06, RN-09, RN-12 · UC-07 | P1-1 | implementado |
 | R-ACC-02 | El pase se emite con sus dos formas de presentación y el residente puede reconsultar el mismo QR y código y compartirlos mientras el pase esté vigente; para el rol residente, solo el creador lee los metadatos de sus visitas y el material de sus pases: la membresía sobre la unidad no basta | RF-09 · RN-14 · UC-08 | P1-1 | implementado |
-| R-ACC-03 | El primer uso válido consume el pase de forma atómica; los siguientes se rechazan con el motivo y con quién lo usó primero. ED-115 lo entrega como servicio interno probado con tests; la presentación pública en portería pertenece a ED-116 | RF-09, RF-10 · RN-11 · RNF-04 · UC-09 | P1-2 | implementado (servicio interno; la presentación pública la expone ED-116) |
+| R-ACC-03 | El primer uso válido consume el pase de forma atómica; los siguientes se rechazan con el motivo y con quién lo usó primero. ED-115 lo entrega como servicio interno probado con tests; la presentación pública en portería pertenece a ED-116 | RF-09, RF-10 · RN-11 · RNF-04 · UC-09 | P1-2 | implementado (servicio interno y presentación pública en ED-116) |
 | R-ACC-04 | El pase valida solo dentro de su ventana; antes y después se rechaza con motivo legible en menos de 1 s | RF-09, RF-10 · RN-12 · RNF-03 · UC-09 | P1-3 | implementado |
 | R-ACC-05 | El pase valida solo para su edificio y su unidad; lo declarado por portería se contrasta con el pase y el turno, y toda discrepancia se rechaza aunque el pase sea auténtico | RF-09, RF-10 · RN-13, RN-16 · UC-09 | P1-3 | implementado |
 | R-ACC-06 | El pase manipulado se rechaza sin revelar información del pase | RF-10 · RN-14 · RNF-03 · UC-09 | P1-3 | implementado |
@@ -105,6 +122,8 @@
 | R-ACC-08 | Solo el residente creador o la administración cancela una visita programada; la cancelación revoca todos sus pases emitidos en el mismo acto; no existe revocación individual y los estados terminales no admiten nuevas transiciones | RF-09, RF-10 · RN-30, RN-31 · 02-dominio/04-estados.md · UC-07, UC-08 | P1-5 | implementado |
 | R-ACC-09 | Emisión, consumo, revocación y rechazo identificable quedan en la bitácora con edificio, unidad, actor y fecha, en el mismo acto que el hecho; si el evento no se emite, el hecho se revierte; el rechazo irreconocible no emite evento de dominio y queda solo en registro técnico sin datos personales | RF-13 · RN-18, RN-21 · RNF-25 · UC-07, UC-08, UC-09 | P2-6 | implementado |
 | R-ACC-10 | Cada fecha de una recurrencia materializa una visita independiente con su propio pase y ventana; su ciclo de vida y cancelación son por ocurrencia y nunca se emite un pase de ventana extendida | RF-08 · RN-10 · UC-07 | P1-1 | implementado |
+| R-ACC-11 | Portería autorizada registra el ingreso efectivo de una visita con pase válido, conservando fecha, pase, validador y unidad, dejando la visita en curso y confirmando el hecho y su evento en el mismo acto | RF-10, RF-13 · RN-11, RN-16, RN-18, RN-21 · UC-09 · 02-dominio/04-estados.md | P1-7 | implementado |
+| R-ACC-12 | Portería autorizada registra el egreso y cierra el ingreso abierto de esa ocurrencia, conservando fecha y validador, dejando la visita finalizada y confirmando el hecho y su evento en el mismo acto; no existe egreso sin ingreso abierto | RF-11, RF-13 · RN-16, RN-17, RN-18, RN-21 · UC-10 · 02-dominio/04-estados.md | P1-7 | implementado |
 
 ## 7. Decisiones y preguntas abiertas
 
@@ -119,6 +138,8 @@ Decisiones de trabajo del área. El plazo de issue #25 cubrió cinco frentes esp
 | 5 | **Unidad y edificio al validar:** portería los declara al presentar; el servidor los contrasta con el pase y el turno, y nunca confía en lo declarado. | RN-13, RN-16, TC-QR-07 y el escenario de otra unidad exigen detectar la discrepancia; eliminar la declaración haría imposible ese caso. | El momento exacto de la declaración en la tablet se define en ED-104/ED-109 respetando RNF-11 y RNF-13. |
 | 6 | **Ventana:** el pase hereda la de su visita y solo puede acotarse al emitir; nunca la excede y S1 no agrega un tope global o por edificio. | RN-09 asigna la ventana a la visita y RN-12 limita el pase a su propia ventana; ningún requisito pide configuración adicional. | Decisión reflejada también en RN-12 y `docs/README.md` §5. |
 | 7 | **Emisión adicional:** queda fuera de S1. La emisión inicial ocurre al crear las visitas; no existe revocación ni reemisión individual. | Ningún RF/RN/UC pide pases adicionales; UC-07 emite al crear y UC-08 es solo lectura. Poder reconsultar el mismo material reduce la necesidad de reemplazo. | El contrato borrador se alinea en tasks T-15; un flujo nuevo exigiría editar RF-09/UC-07 y esta spec. |
+| 8 | **Check-out por ingreso abierto:** ED-116 recibe el ingreso abierto seleccionado; escanear el pase para registrar la salida queda fuera de S1. | Kevin eligió el contrato mínimo el 2026-12-23; ED-109/ED-110 obtienen el ingreso desde la lista de personas dentro. Para ingresos fuera de día, ED-110 debe listar solo los abiertos del edificio: es dependencia bloqueante del E2E tardío. UC-10 se editó en el mismo acto. | Contrato de entrada y pruebas en `plan.md` §11; lectura acotada de la lista tardía en ED-110; TC-ACC-04. |
+| 9 | **Rechazos de check-out:** no existe `access: rejected`; solo el egreso exitoso emite `access: checked_out`. Un ID que no identifica una entrada abierta accesible, uno ya cerrado o el perdedor de la carrera recibe el mismo `409` genérico, sin revelar existencia ni motivo. | Kevin eligió no ampliar el catálogo el 2026-12-23 y el plan §11.3 aprobado fija el `409` genérico idéntico. RN-18 cubre rechazos que identifican un pase, no comandos de egreso rechazados; UC-10 queda alineada con ese contrato en el mismo acto. | Mapeo de errores y pruebas en `plan.md` §11.3; no se crea acción de auditoría. |
 
 ## 8. Historial de cambios (solo se agrega)
 
@@ -133,3 +154,14 @@ Decisiones de trabajo del área. El plazo de issue #25 cubrió cinco frentes esp
 | 2026-12-21 | §5 P2 y §7-7 | Lista de rechazos identificables sin «aún no vigente» y seguimiento OpenAPI en T-14 → la lista incluye el rechazo antes de ventana y OpenAPI pasa a T-15 | Alinear P2 con RN-18/R-ACC-09 y TC-QR-06, y separar la alineación OpenAPI de la reconsulta tras la review de tasks; no confirma decisiones nuevas por plazo | — |
 | 2026-12-21 | R-ACC-01 y §5 P1-1 | Ventana sin frontera explícita respecto al instante de creación → inicio estrictamente posterior; el instante igual o pasado se rechaza sin crear nada | Alinear spec con RN-09 y UC-07; aprobada el 2026-12-21 junto con plan v0.6 y tasks v0.3 | — |
 | 2026-12-22 | R-ACC-01 a R-ACC-10 | `vigente` → `implementado` en las cinco fases de `tasks.md` | Cierre de la feature: emisión, reconsulta, titularidad, validación, consumo único, cancelación con cascada y rechazos auditables entregados con test de aceptación; R-ACC-03 queda como servicio interno hasta que ED-116 exponga la presentación en portería y QA cierre `TC-QR-01` a `06` | fdb1ae8, 1969760, 510a32f, 07cf2a3, fab18e9, 628c8f2 |
+| 2026-12-23 | §1 a §6 y R-ACC-11 a R-ACC-12 | ED-116 fuera de alcance → incremento ED-116 en revisión; R-ACC-01 a R-ACC-10 sin cambios | Incorporar el registro efectivo de ingresos y egresos citando RF-11, RN-17, UC-09 y UC-10, sin duplicar la spec del área ni reasignar los TC-QR | — |
+| 2026-12-23 | Delta ED-116 | `en revisión` → `aprobado` por Kevin | Habilita el plan mínimo de R-ACC-11 y R-ACC-12; no autoriza tareas ni implementación antes de aprobar el plan | — |
+| 2026-12-23 | Delta ED-116 | `aprobado` → `en revisión` por hallazgos de review independiente | Corregir el gate del trigger, el contrato de check-out, las citas RN-17/RN-18 y el escenario de cierre tardío antes de reaprobar | — |
+| 2026-12-23 | P1-7, RN-17/RN-18 y §7-8/9 | Review con hallazgos → correcciones decididas por Kevin: check-out por ingreso abierto, sin `access: rejected`, citas RN alineadas a su fuente y cierre tardío explícito | Resolver contradicciones spec/plan antes de reaprobar; UC-10 editada en el mismo acto | — |
+| 2026-12-23 | Delta ED-116 corregido | `en revisión` → `re-aprobado` por Kevin | Re-review independiente sin bloqueos de diseño y validaciones estáticas en verde; habilita aprobar el plan §11, no tasks ni código | — |
+| 2026-12-23 | Plan ED-116 §11 | `en revisión` → `aprobado` por Kevin | Habilita redactar tasks desde T-44; R-ACC-11/R-ACC-12 y sus escenarios no cambian | — |
+| 2026-12-23 | P1-7 y §7-8 | Se explicita que ED-110 debe listar los ingresos abiertos fuera de día para permitir su selección | Corrección de dependencia previa al primer commit ED-116; no cambia R-ACC-11/R-ACC-12 ni la asignación de TC-QR | — |
+| 2026-12-23 | Delta ED-116 · R-ACC-03, R-ACC-11 y R-ACC-12 | R-ACC-11/12: `vigente` → `implementado`; R-ACC-03: servicio interno → servicio + presentación pública | Writer, auditoría operativa, check-in/out y OpenAPI/RLS; regresión dirigida ejecutada (unitarios y E2E focused en verde; E2E global no certificado); límites QA y ED-110 explícitos. Evidencia: `output/ed116-c9-verify.log`, `output/ed116-t48-regression.log`, `output/ed116-t48-spec-verify.log`, `output/ed116-t48-audit-b1.log` y `output/ed116-t48-integrity.log` | 8f8c4f7, 01c62c6, C-10 |
+| 2026-12-23 | UC-10, P1-7 y §7-9 | `409` con causa visible → `409` genérico idéntico, sin existencia ni motivo | Alinear el origen con el contrato ya aprobado en `plan.md` §11.3 y con las pruebas HTTP; no cambia el comportamiento implementado | C-10 |
+| 2026-12-23 | R-ACC-11/R-ACC-12 · OpenAPI | Banner global que negaba implementación → documento en borrador con estado autoritativo solo para `/access-events` ED-116; las demás etiquetas no certifican implementación | Corregir la contradicción servida sin reetiquetar módulos ajenos. Rojo A7 certificado y verificación B3 independiente; evidencia: `output/ed116-t48-openapi-scope-red.log` y `output/ed116-t48-openapi-scope-green.log` | C-10 |
+| 2026-12-23 | R-ACC-11/R-ACC-12 · cierre C-10 | Sin cambio de requisito | C4 PASS con `GET /docs-s1-json` real y 90/90 tests de contrato; ataque3 PASS sin hallazgos (informe inline por denegación de escritura); checks y límites en `output/ed116-c10-verify.log`. Evidencia C4: `output/ed116-t48-audit-c4.log` | C-10 |

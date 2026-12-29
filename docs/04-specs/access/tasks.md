@@ -1,17 +1,19 @@
 ---
-estado: pendiente
-version: 1.0
-fecha: 2026-12-22
+estado: implementado
+version: 1.2
+fecha: 2026-12-23
 ---
 
-# TASKS — ED-115 · accesos · pase QR firmado
+# TASKS — ACCESOS
 
-> **Qué es:** el desglose ejecutable de `plan.md` (v0.9, aprobado el 2026-12-22). La v0.3 quedó aprobada el 2026-12-21; las v0.4/v0.5/v0.6 solo precisan los contratos de T-11/T-12/T-13 con decisiones explícitas de Kevin del 2026-12-22; la v0.7 registra el cierre y la evidencia de T-14/T-15; la v0.8 el de T-20/T-33 (Fase 4), la v0.9 el de T-32 (Fase 5) y la v1.0 el de la Fase 6 (T-40 a T-43), sin ampliar alcance en ninguna. Se versiona en el PR de implementación, aparte del PR #43 (spec + plan): permite a otra persona retomar la feature sin preguntar por dónde iba.
+> **Estado por incrementos:** las secciones 1–10 documentan la base implementada de ED-115, cuya issue y PR siguen abiertos; la sección 11 contiene las tasks ED-116 implementadas hasta T-48/C-10. Para ED-116 rigen la spec re-aprobada y el plan v0.10 aprobado; las exclusiones y asignaciones QA anteriores son histórico de ED-115. El cierre local no declara QA, despliegue, E2E global ni E2E tardío.
+
+> **Qué es:** el desglose ejecutable de `plan.md` (v0.10, aprobado el 2026-12-23; §11 = ED-116 y §1–10 = historial ED-115). La v0.3 quedó aprobada el 2026-12-21; las v0.4/v0.5/v0.6 solo precisan los contratos de T-11/T-12/T-13 con decisiones explícitas de Kevin del 2026-12-22; la v0.7 registra el cierre y la evidencia de T-14/T-15; la v0.8 el de T-20/T-33 (Fase 4), la v0.9 el de T-32 (Fase 5) y la v1.0 el de la Fase 6 (T-40 a T-43), sin ampliar alcance en ninguna. Se versiona en el PR de implementación, aparte del PR #43 (spec + plan): permite a otra persona retomar la feature sin preguntar por dónde iba.
 > **Orden:** las tareas se ejecutan de arriba abajo; una fase no empieza hasta que la anterior está cerrada. Una tarea a la vez.
 > **Regla:** una tarea que no se puede verificar sola está mal cortada. Una tarea sin historia detrás es trabajo inventado.
 > **Test primero:** si la tarea cambia comportamiento, primero el test rojo por la razón correcta, después el diff mínimo que lo pone verde (P-04 · ATDD/TDD).
 
-## 1. Resumen
+## 1. Resumen de ED-115 (base implementada)
 
 | Campo | Valor |
 | :--- | :--- |
@@ -174,3 +176,52 @@ Verde final: **21/21** unitarias + wiring (`output/t30-unit-final.log`), **67/67
 - Build Prisma + Nest correcto (`output/t31-build-final.log`); lint sin errores y solo la advertencia conocida `no-unsafe-finally` en `test/visits-read.e2e-spec.ts:1141` (`output/t31-lint-final.log`); `git diff --check` limpio (`output/t31-diff-check-final.log`). `db:drift` con todas las migraciones en base desechable: **No difference detected** (`output/t31-drift.log`).
 - Revisión independiente ETAPA=D: primera pasada **PARTIAL** por evidencia ATDD y cobertura; se exigió `22023`, se cubrieron los grants de `staff`/`can_access_building`, se retiró la aserción redundante de `rowCount` y se generaron los rojos auditables. Segunda instancia: **PASS**; reprodujo **24/24** unitarias y **76/76** E2E (`output/t31-review-2/unit-verify.log`, `output/t31-review-2/e2e-verify.log`), certificó el rojo inicial + siete mutaciones de aceptación, las unidades, lock/RLS/backfill y verificó además backfill con staff inactivo en base desechable (`output/t31-review-2/check-inactive-backfill.log`).
 - Las migraciones T-30/T-31 no se aplicaron a la base local principal. El full E2E global no queda certificado: conserva los fallos previos por `SEED_AUTH_*` ausente y fixtures de `porter-scope`; no se alteraron fixtures ajenos para ocultarlos.
+
+## 11. Incremento ED-116 · tasks implementadas
+
+> **Estado:** fase ED-116 implementada en desarrollo y C-10 verificado. T-44 a T-48 implementadas y auditadas. No se declara aprobación QA, despliegue, E2E global ni E2E tardío: este último sigue bloqueado hasta que ED-110 entregue la lista acotada.
+> **Rama y base:** `feature/ED-116-access-events`, creada desde `acd076c` (HEAD actual de PR #66). El commit documental no se integra en PR #66; el código se implementa aquí solo después de incluir PR #66 mergeado o de refrescar el contraste del plan antes de T-44.
+
+### 11.1 Resumen y trazabilidad
+
+| Campo | Valor |
+| :--- | :--- |
+| Feature | ED-116 · registro de accesos y emisión de eventos (issue #26) |
+| Spec | `docs/04-specs/access/spec.md` · delta re-aprobado · `R-ACC-11`, `R-ACC-12`, historia P1-7 y decisiones §7-8/9 |
+| Plan | `docs/04-specs/access/plan.md` · v0.10 · §11 aprobado |
+| Estrategia | fundaciones SQL y auditoría, check-in, check-out y cierre; una tarea a la vez |
+| Fuera de alcance | panel/suscriptores ED-110, pantalla ED-109, escaneo de pase para egreso, `access: rejected`, job `programada → vencida`, nueva recurrencia, rate limit |
+
+| Requisito | Tasks que lo cubren | Escenarios de spec cubiertos |
+| :--- | :--- | :--- |
+| `R-ACC-11` | T-44, T-45, T-46, T-48 | Ingreso válido QR/manual, doble ingreso, scope/actor/unidad, evento y atomicidad |
+| `R-ACC-12` | T-44, T-45, T-47, T-48 | Egreso por ID, salida sin ingreso/ya cerrada, doble egreso, cierre tardío, staff actual y atomicidad |
+| P1-7 · recurrencia | T-47 | Finalizar una ocurrencia no modifica las demás |
+
+### 11.2 Fases y tasks
+
+| ID | Tarea | Requisito | Qué cambia | Cómo se comprueba | Depende de | Estado |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `T-44` | Writer controlado de accesos y transiciones | R-ACC-11, R-ACC-12 · P-01/02/03 | Migración SQL con rol `ediflow_access_writer`, GRANT/RLS mínimos, `register_access_entry`/`close_access_entry` —este último solo con `direction = 'in' AND closed_at IS NULL`—, lock compartido y trigger por rol. `GRANT UPDATE(closed_at)` solo por columna; app sin escritura directa nueva. Preserva `details_changed`, edición con pases y guard T-20. Policies del writer permiten día vigente y solo `en_curso` para cierre tardío | **Rojo:** rol/funciones ausentes y trigger rechaza writer. **Verde en base desechable:** entrada/cierre/out y transiciones; ID de fila `out` sin mutaciones ni violaciones CHECK/UNIQUE; doble cierre concurrente; cierre después de `valid_to`/día local con turno; rechazo sin turno; app intentando `en_curso`/`finalizada`, writer fuera de allowlist y postgres/seed → `42501`; regresión de guards ED-115; UPDATE de otras columnas rechazado; dueño/`SECURITY DEFINER`/`search_path`/`EXECUTE` y `db:drift` | Base ED-116 con PR #66 mergeado o contraste del plan §11 refrescado antes de T-44 | implementada (2026-12-23): rojo A1/A3 certificado; 31/31 focused, 165/165 unitarios, 137/137 regresiones, build/lint y `db:drift` en verde (B2); ataque final PASS; evidencias `output/ed116-t44-*.log` |
+| `T-45` | Auditoría operativa `access` | R-ACC-11, R-ACC-12 · P-01/05 | Extiende tipo operativo TS, rama de `AuditService`, allowlists SQL de entidad/acción/rol, policy `audit_writer_operational_events_insert` y SELECT mínimos para derivar scope/payload. Solo `checked_in`/`checked_out`, receipt `{id}` sin relectura; no `access: rejected` | **Rojo:** `access` rechazado por tipo, función o policy. **Verde:** emisión portería de ambos eventos con entityId/payload/ámbito/actor correctos; payload derivado con app vacía; rollback si falla INSERT; mutación sin policy rechaza; app sin INSERT directo; tests de tipos y servicio | T-44 | implementada (2026-12-23): rojo A1 certificado; 4/4 unitarios focused, 8/8 e2e, 169/169 unitarios, build/lint, `tsc` sin casts y `db:drift` en verde (B1); ataque de permisos PASS; evidencias `output/ed116-t45-*.log` |
+| `T-46` | Endpoint de check-in | R-ACC-11 · P-04/06 | Controller/servicio/modelo y wiring: parsea entrada, genera `requestId`, compone `consume → register_access_entry → access: checked_in` en una `tx`; mapea HTTP fuera de `run`; todo fallo posterior a `consumed` propaga | **Rojo:** ruta inexistente y consumo sin acceso ante fallo forzado. **Verde HTTP+DB:** QR/manual, campos y visita/unidad; rechazos y auditoría dentro de la única `tx`; doble check-in concurrente; rollback en registro/transición/auditoría; errores 400/403/404/409 sin fuga ni secretos | T-44, T-45 | implementada (2026-12-23): rojos escalonados A1–A4 certificados; 39/39 HTTP+DB, 38/38 unitarios focused, 207/207 unitarios, 143/143 regresiones dirigidas, build/lint y mutaciones A/B reproducidas (B1); ataque de producto PASS (121 sondas); evidencias `output/ed116-t46-*.log` |
+| `T-47` | Endpoint de check-out por ID | R-ACC-12 · P-01/04/06 | Agrega `POST /access-events/{id}/check-out` sin body; `close_access_entry` filtra `id + direction = 'in' + closed_at IS NULL` en lectura y UPDATE; compone `close_access_entry → access: checked_out`; cualquier ID que no sea una entrada abierta —inexistente, ajeno, `out` o cerrado— y el perdedor de la carrera reciben el mismo `409` genérico; devuelve `{entry, exit}`: la entrada conserva su validador y la salida registra el staff actual, sin `access: rejected` | **Rojo:** ruta inexistente y ID de salida sin rechazo tipado. **Verde HTTP+DB:** cierre+out+visita+evento; ID inexistente/ajeno/`out`/cerrado y perdedor de carrera → mismo `409` genérico, sin `500`, `23514`, `23505`, escrituras ni eventos; doble egreso concurrente; cierre tardío con ID sembrado y membresía residente vencida —no certifica la lista ED-110—; rechazo sin turno (sin staff activo en el edificio, incluido inactivo → mismo `409` genérico; staff activo sin turno vigente → `403`); staff distinto; recurrencia independiente; rollback de auditoría | T-46 | implementada (2026-12-23): rojos escalonados A1–A6 certificados; 20/20 HTTP+DB, 62/62 unitarios focused, 231/231 unitarios, writer 31/31, check-in 39/39, auditoría 8/8, build/lint, 32 migraciones y `db:drift` en verde (B1); mutaciones reproducidas y ataque de producto PASS; evidencias `output/ed116-t47-*.log` |
+| `T-48` | Contrato, regresión y handoff | R-ACC-11, R-ACC-12 · cierre | Precisa OpenAPI y elimina «propuesto» del ID; actualiza `docs/02-dominio/05-rls-permisos.md`; ejecuta regresión completa y documenta como dependencia bloqueante la lectura ED-110 de ingresos `en_curso` fuera de día para armar la lista y obtener el ID | **Rojo:** contrato/documentación desalineados. **Verde:** unitarios, integración, build/lint, `db:drift`, diff y secretos; publicación Realtime con `integrity.sql`; spec §6/§8 al día solo con evidencia real. TC-ACC-03/04 quedan para QA conjunta ED-109/116; TC-QR según CSV; suscriptores Realtime y el aislamiento para ED-110. El TC-ACC-04 tardío E2E no se declara aprobado hasta que ED-110 entregue esa lectura; un ID sembrado no la certifica | T-46, T-47 | implementada (2026-12-23): rojos A1–A3 y A7 certificados; 252/252 unitarios y 113/113 E2E focused, build, `tsc`, lint, diff, secretos, 32 migraciones, `db:drift` e Integrity en verde; C4 PASS con `GET /docs-s1-json` real y ataque final PASS sin hallazgos. Evidencias: `output/ed116-t48-audit-b1.log`, `output/ed116-t48-openapi-scope-red.log`, `output/ed116-t48-openapi-scope-green.log`, `output/ed116-t48-audit-c4.log` y `output/ed116-c10-verify.log`. B2/B3 y ataque3 constan inline por denegación de escritura; E2E global no certificado |
+
+### 11.3 Checkpoints
+
+| Checkpoint | Al cerrar | Qué debe ser cierto |
+| :--- | :--- | :--- |
+| `C-7` | T-44 | Writer y transiciones verdes; guards ED-115 preservados; cierre tardío y default deny probados |
+| `C-8` | T-45 | `access: checked_in/out` emite sin relectura; policy, grants, payload y rollback verificados |
+| `C-9` | T-46/T-47 | Escenarios API de P1-7 verdes, incluida concurrencia, atomicidad, recurrencia, cierre tardío con ID sembrado y rechazo genérico de un ID `out` |
+| `C-10` | T-48 | Checks y drift en verde, documentación alineada, límites QA explícitos y spec actualizada solo con evidencia; dependencia ED-110 registrada y E2E tardío no certificado sin la lista acotada |
+
+### 11.4 Analyze y ejecución
+
+- Cada escenario P1-7 tiene task y prueba: ingreso/doble ingreso/atomicidad en T-46; egreso/sin ingreso/doble egreso/cierre tardío en T-47; ID de fila `out` en T-44/T-47; recurrencia en T-47; RLS y auditoría en T-44/T-45.
+- La lista de personas dentro fuera de día es dependencia bloqueante de ED-110. T-47 con ID sembrado verifica solo la API; C-10 no declara completo el E2E tardío hasta que ED-110 entregue la lectura acotada.
+- `P-01` a `P-06` se verifican según plan §11.4; no hay requisito de spec sin task ni task sin historia.
+- Se conservan las reglas de §5: test rojo causal antes de producción, una tarea a la vez y evidencia en `output/` no versionado. No se marca una task cerrada sin comando y salida real.
+- No se crea `access: rejected`, no se implementa `programada → vencida`, no se agregan grants para `authenticated`/`anon` y no se construye panel. El aislamiento de suscriptores queda para ED-110.
+- QA no se declara aprobada por este documento. Cualquier comentario en issues, commit, push o despliegue requiere autorización explícita de Kevin.

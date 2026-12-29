@@ -16,7 +16,7 @@ Tres documentos por área, todos versionados. Se leen en orden y ninguno se salt
 
 | Documento | Qué contiene | Quién lo escribe | Lo aprueba |
 | --- | --- | --- | --- |
-| `04-specs/<área>/spec.md` | **El QUÉ y el PORQUÉ.** Qué problema resuelve el área, para qué actores, qué reglas no se pueden romper y qué escenarios deben cumplirse | El dueño del área o el analista | Kevin, antes de planificar |
+| `04-specs/<área>/spec.md` | **El QUÉ y el PORQUÉ.** Qué problema resuelve el área, para qué actores, qué reglas no se pueden romper y qué escenarios deben cumplirse | El dueño del área o el analista | Lider Tecnico, antes de planificar |
 | `04-specs/<área>/plan.md` | **El CÓMO.** Con qué piezas se construye, dónde vive la regla de negocio y qué contratos cambian | Quien implementa, contra el código real | El dueño técnico |
 | `04-specs/<área>/tasks.md` | **En qué orden.** Tareas atómicas por historia, con su criterio de terminado y su estado | Quien implementa | — |
 
