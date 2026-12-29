@@ -18,16 +18,16 @@ TC-MT-01,ED-119,Portería con turno vigente en Torre Andes lista unidades,Solo v
 TC-MT-02,ED-119,Portería de Torre Andes pide por API una unidad del edificio B por su ID,403 o 404; nunca devuelve datos,Alta,Aprobado,2026-12-28,#24 · 404 sin datos
 TC-MT-03,ED-119,Residente de la unidad 402 pide por API los datos de otra unidad,403 o 404; nunca devuelve datos,Alta,Aprobado,2026-12-28,#24 · 403 sin datos
 TC-MT-04,ED-119,Admin de la organización lista los edificios,Ve Torre Andes y Edificio B (los 2 edificios de su organización; ver #15),Alta,Aprobado,2026-12-28,#24 · 200 con 2 edificios
-TC-ACC-01,ED-108,Residente preautoriza una visita con fecha y motivo,Se crea el pase y aparece en su listado con QR,Alta,Pendiente,,
+TC-ACC-01,ED-108,Residente preautoriza una visita con fecha y motivo,Se crea el pase y aparece en su listado con QR,Alta,Aprobado,2026-12-29,#31 · API: POST /visits 201 con qrToken y manualCode (sin campo de documento: ver REG-4)
 TC-ACC-02,ED-108,Residente crea una visita recurrente,Se crea una visita y un pase por fecha; cada ocurrencia tiene estado y cancelación independientes,Media,Pendiente,,
 TC-ACC-03,ED-109/116,Portería escanea un QR válido y registra entrada,Check-in en 3 taps o menos; evento de entrada en events con quién validó,Alta,Pendiente,,
 TC-ACC-04,ED-109/116,Portería registra la salida de esa visita,Check-out guardado y evento de salida,Alta,Pendiente,,
 TC-ACC-05,ED-110,Check-in con el panel en vivo abierto en otra tablet,El panel se actualiza sin recargar,Media,Pendiente,,
-TC-QR-01,ED-120,Escanear un QR vencido,Rechazado con mensaje claro,Alta,Pendiente,,
-TC-QR-02,ED-120,Escanear dos veces el mismo QR,El segundo escaneo se rechaza (used_at ya tiene valor),Alta,Pendiente,,
-TC-QR-03,ED-120,Escanear un QR con un carácter alterado,Firma inválida; rechazado,Alta,Pendiente,,
-TC-QR-04,ED-120,Escanear en el edificio B un QR emitido para el edificio A,Rechazado,Alta,Pendiente,,
-TC-QR-05,ED-120,"Validar el pase con el código manual, sin cámara",Mismo resultado que el escaneo,Alta,Pendiente,,
-TC-QR-06,ED-120,Escanear un QR antes del inicio de su ventana de validez,Rechazado,Media,Pendiente,,
-TC-QR-07,ED-115/120,Escanear para la unidad 402 un QR emitido para la unidad 301 del mismo edificio,Rechazado con motivo legible,Alta,Pendiente,,
-TC-QR-08,ED-115/120,Escanear dentro de su ventana un pase revocado al cancelar su visita,Rechazado: un pase revocado no valida,Alta,Pendiente,,
+TC-QR-01,ED-120,Escanear un QR vencido,Rechazado con mensaje claro,Alta,Aprobado,2026-12-29,#31 · 409 expired
+TC-QR-02,ED-120,Escanear dos veces el mismo QR,El segundo escaneo se rechaza (used_at ya tiene valor),Alta,Aprobado,2026-12-29,#31 · 409 used con usedAt y validatedByStaffId
+TC-QR-03,ED-120,Escanear un QR con un carácter alterado,Firma inválida; rechazado,Alta,Aprobado,2026-12-29,#31 · 409 tampered (token con formato roto: 400 malformed)
+TC-QR-04,ED-120,Escanear en el edificio B un QR emitido para el edificio A,Rechazado,Alta,Aprobado,2026-12-29,#31 · 403 genérico sin motivo legible (observación)
+TC-QR-05,ED-120,"Validar el pase con el código manual, sin cámara",Mismo resultado que el escaneo,Alta,Aprobado,2026-12-29,#31 · 201 entrada registrada con staff
+TC-QR-06,ED-120,Escanear un QR antes del inicio de su ventana de validez,Rechazado,Media,Aprobado,2026-12-29,#31 · 409 not_yet_valid
+TC-QR-07,ED-115/120,Escanear para la unidad 402 un QR emitido para la unidad 301 del mismo edificio,Rechazado con motivo legible,Alta,Aprobado,2026-12-29,#31 · 409 unit_mismatch (pase de la 402 declarado en la 301)
+TC-QR-08,ED-115/120,Escanear dentro de su ventana un pase revocado al cancelar su visita,Rechazado: un pase revocado no valida,Alta,Aprobado,2026-12-29,#31 · 409 revoked tras POST /visits/{id}/cancel
