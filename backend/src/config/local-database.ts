@@ -1,6 +1,6 @@
 // Hosts con los que se llega a la base local: el servicio del compose, el host
 // y el Supabase CLI visto desde un contenedor.
-const HOSTS_LOCALES = [
+export const HOSTS_LOCALES: readonly string[] = [
   'db',
   'localhost',
   '127.0.0.1',

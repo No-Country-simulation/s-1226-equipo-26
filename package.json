@@ -3,6 +3,7 @@
   "private": true,
   "description": "EdiFlow — gestión de edificios. Equipo S-1226-26 (No Country).",
   "scripts": {
+    "setup:local": "npm --prefix backend run setup:local --",
     "up": "supabase start && docker compose up -d --build --renew-anon-volumes --remove-orphans",
     "down": "docker compose down && supabase stop",
     "reset": "supabase db reset && docker compose run --rm --no-deps api npm run db:deploy && npm run seed",

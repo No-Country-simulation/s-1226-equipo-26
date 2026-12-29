@@ -1103,11 +1103,12 @@ describe('ED-114 Core (e2e)', () => {
 
   // 10. MEMBRESIAS
 
+  // ED-117: 501/502 viven en la unidad 402 (111); 101 queda sin demo.
   describe('Memberships', () => {
 
     it('devuelve el nombre de la persona en las membresias', async () => {
       const response = await request(app.getHttpServer())
-        .get(`/units/${seedId(101)}/memberships`)
+        .get(`/units/${seedId(111)}/memberships`)
         .set('Authorization', ADMIN)
         .expect(200);
 
@@ -1129,7 +1130,7 @@ describe('ED-114 Core (e2e)', () => {
       const response = await request(
         app.getHttpServer(),
       )
-        .get(`/units/${seedId(101)}/memberships`)
+        .get(`/units/${seedId(111)}/memberships`)
         .set('Authorization', ADMIN)
         .expect(200);
 
@@ -1195,7 +1196,7 @@ describe('ED-114 Core (e2e)', () => {
 
     it('rechaza membresias superpuestas del mismo rol', async () => {
       await request(app.getHttpServer())
-        .post(`/units/${seedId(101)}/memberships`)
+        .post(`/units/${seedId(111)}/memberships`)
         .set('Authorization', ADMIN)
         .send({
           personId: seedId(405),
@@ -1207,7 +1208,7 @@ describe('ED-114 Core (e2e)', () => {
 
     it('rechaza superposiciones entre roles de una misma persona', async () => {
       await request(app.getHttpServer())
-        .post(`/units/${seedId(101)}/memberships`)
+        .post(`/units/${seedId(111)}/memberships`)
         .set('Authorization', ADMIN)
         .send({
           personId: seedId(405),
@@ -1296,7 +1297,7 @@ describe('ED-114 Core (e2e)', () => {
         app.getHttpServer(),
       )
         .patch(
-          `/units/${seedId(101)}/memberships/${seedId(501)}`,
+          `/units/${seedId(111)}/memberships/${seedId(501)}`,
         )
         .set('Authorization', ADMIN)
         .send({
@@ -1316,7 +1317,7 @@ describe('ED-114 Core (e2e)', () => {
     it('no cierra con una fecha anterior al inicio', async () => {
       await request(app.getHttpServer())
         .patch(
-          `/units/${seedId(101)}/memberships/${seedId(501)}`,
+          `/units/${seedId(111)}/memberships/${seedId(501)}`,
         )
         .set('Authorization', ADMIN)
         .send({

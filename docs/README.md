@@ -1,7 +1,7 @@
 ---
 estado: borrador
-version: 0.2
-fecha: 2026-12-12
+version: 0.3
+fecha: 2026-12-16
 alcance: Sprint 1 detallado (Gate G1), Sprint 2 declarado, Sprint 3+ fuera
 ---
 
@@ -18,7 +18,7 @@ alcance: Sprint 1 detallado (Gate G1), Sprint 2 declarado, Sprint 3+ fuera
 | `03-arquitectura/` | Estrategia de solución, bloques, runtime, despliegue, ADR, riesgos | Vacía a propósito. Qué debe ir en cada archivo: [03-arquitectura/README.md](03-arquitectura/README.md) |
 | `qa/` | Plan de pruebas, casos de prueba y colecciones Postman | Existe, es de QA. Se enlaza, no se copia |
 | `backend/`, `frontend/` | Guías de operación y convenciones de código | Existen. La fuente del esquema es `backend/prisma/schema.prisma` |
-| `04-specs/` | Spec viva por área: criterios de aceptación testeables, cada `R-<ÁREA>-<nn>` citando su `RF-xx` | Empieza vacía. Convención y plantilla: [04-specs/README.md](04-specs/README.md) |
+| `04-specs/` | Por área: `spec.md` (dominio y escenarios verificables, cada `R-<ÁREA>-<nn>` citando su `RF-xx`), `plan.md` (cómo se construye y dónde vive el dominio) y `tasks.md` (en qué orden) | Empieza vacía. Guía, esqueletos y checklist: [04-specs/README.md](04-specs/README.md) |
 
 Fuera de alcance de todo el proyecto (definido en el Backlog V3): WhatsApp, pagos de gastos comunes, hardware de acceso, app nativa.
 
@@ -26,12 +26,27 @@ Fuera de alcance de todo el proyecto (definido en el Backlog V3): WhatsApp, pago
 
 - **Idioma:** contenido en español; tablas, columnas y rutas de API en inglés (`access_events`, `unit_memberships`), igual que el backlog.
 - **Archivos:** ASCII, minúsculas, guiones. Sin ñ ni tildes.
-- **Identificadores:** `RF-xx` requerimiento funcional, `RNF-xx` no funcional, `RN-xx` regla de negocio, `UC-xx` caso de uso. Los `ED-xxx` son del Backlog V3 y no se renumeran.
+- **Identificadores:** `RF-xx` requerimiento funcional, `RNF-xx` no funcional, `RN-xx` regla de negocio, `UC-xx` caso de uso, `R-<ÁREA>-nn` requisito de una spec, `TC-xx` caso de prueba de `qa/`. Los `ED-xxx` son del Backlog V3 y no se renumeran.
 - **Diagramas:** Mermaid dentro del `.md`. Nada de imágenes binarias como fuente principal.
 - **Esquema:** Prisma implementa, `02-dominio/03-modelo-datos.md` describe. Si cambia uno, cambia el otro en el mismo PR.
 - **Estado por documento:** `estado` (borrador / revisión / aprobado), `version`, `fecha`. El Gate G1 exige un ERD *firmado*: sin estado no se puede demostrar.
 - **Trazabilidad:** una fila por requerimiento en la tabla de §4. Nada de narrar el ciclo en prosa.
-- **Spec vs documentación:** `docs/` dice **qué** hace falta y **por qué**; `04-specs/<área>.md` dice **cómo se comprueba**. Ninguna copia a la otra: la spec cita el `RF-xx`. Los criterios de aceptación existen solo en la spec.
+- **Spec vs documentación:** `docs/` dice **qué** hace falta y **por qué**; `04-specs/<área>/spec.md` dice **cómo se comprueba**; `04-specs/<área>/plan.md` dice **cómo se construye y dónde vive la regla de negocio en el código**; `04-specs/<área>/tasks.md` dice **en qué orden**. Ninguno copia a otro: la spec cita el `RF-xx` y el `RN-xx`, y el plan cita la spec. Los criterios de aceptación existen solo en la spec, escritos como escenarios; los `TC-xx` de `qa/` los verifican.
+
+### 2.1 Principios verificables (la constitución)
+
+Los principios que ninguna feature puede violar. Se comprueban en el `plan.md` de cada área y en la revisión del PR; si uno no se puede comprobar, no es un principio.
+
+| ID | Principio | Cómo se verifica |
+| --- | --- | --- |
+| `P-01` | Ningún dato de un edificio es visible desde otro | `TC-MT-01` a `TC-MT-04` + política RLS en cada tabla con `building_id` u `organization_id` (RNF-02, RN-01) |
+| `P-02` | Prisma es el único dueño del esquema; RLS se escribe en la migración | `npm run db:migrate` es el único comando que cambia la base; la política queda dentro de una migración (ADR-002) |
+| `P-03` | Nada con historia se borra físicamente | revisión del esquema: `deleted_at` / `is_active` en las tablas con historia (RN-04) |
+| `P-04` | Ningún comportamiento nuevo entra sin un test que falle sin el cambio | el diff incluye el test y ese test falla con el código anterior |
+| `P-05` | Ninguna credencial, token ni secreto se versiona | escaneo de secretos sobre el diff; `.env` fuera de git |
+| `P-06` | Toda entrada se valida en el borde | un cuerpo inválido responde `400` nombrando el campo afectado (RNF-19) |
+
+Un principio nuevo se añade aquí y se cita desde el ADR o el `RN-xx` que lo origine; uno derogado se marca, no se borra.
 
 ## 3. Actores y superficies
 
@@ -91,6 +106,5 @@ Columnas: el `ED` del backlog, el requerimiento, el caso de uso, la entidad prin
 | --- | --- | --- |
 | Decidir opcionales: mudanzas, notificaciones, KPIs | Equipo | Alcance v1 y entidades de S3 |
 | Nombre del gate: el PR #2 dice `G0`, el backlog define `G1` | Equipo | Lenguaje de la propuesta |
-| Definir ventana de validez del pase QR: global o por edificio | Backend | RN-12 |
 | Confirmar si `events` se protege por permisos de rol, trigger, o ambos | Backend | RN-19, modelo de datos |
 | Dónde vive la numeración arc42: solo `03-arquitectura/` o todos los bloques | Autor de la propuesta | Nombres de archivo |
