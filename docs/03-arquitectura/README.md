@@ -1,7 +1,7 @@
 ---
 estado: borrador
-version: 0.1
-fecha: 2026-12-12
+version: 0.2
+fecha: 2026-12-16
 ---
 
 # Arquitectura
@@ -18,8 +18,22 @@ Carpeta vacía a propósito. Aquí va **solo lo que describe cómo está constru
 | Decisiones técnicas con sus alternativas descartadas | Esquema de tablas → `02-dominio/03-modelo-datos.md` |
 | Riesgos técnicos y deuda asumida | Vocabulario del dominio → `02-dominio/01-contexto-alcance.md` §3 |
 | Flujos de ejecución de un caso real | Cómo se prueba → `qa/` |
+| Reglas que valen para **todos** los módulos: contratos entre módulos, dependencias permitidas, capas de la solución | Cómo se construye **una** feature y dónde vive **su** regla de negocio → `04-specs/<área>/plan.md` |
 
 **Regla de admisión:** un archivo de esta carpeta se escribe cuando el código que describe ya está en `dev` o está por entrar en el sprint en curso. Documentar arquitectura futura produce diagramas que nadie puede contrastar y que envejecen en una semana.
+
+### Relación con `04-specs/<área>/plan.md`
+
+Son dos documentos distintos y no se copian:
+
+| | Esta carpeta | `04-specs/<área>/plan.md` |
+| --- | --- | --- |
+| Alcance | Toda la solución | Una feature concreta |
+| Responde | Cómo está organizado el sistema | Cómo se construye esta feature |
+| Se escribe | Cuando el código existe | Antes de implementar |
+| Ejemplo | «los módulos de Nest se comunican por servicios, no por acceso directo a repositorios ajenos» | «la regla de expiración vive en `src/access/domain/reserva.ts`» |
+
+Si algo de un `plan.md` termina valiendo para todo el sistema, se promueve aquí y el plan lo cita. Al revés no: esta carpeta no baja al detalle de una feature.
 
 ## 2. Archivos previstos
 
@@ -28,7 +42,7 @@ El número es la sección de arc42 que cubren, para no tener que traducir nada.
 | Archivo | Responde | Cuándo escribirlo | Dueño |
 | --- | --- | --- | --- |
 | `04-estrategia-solucion.md` | Qué forma tiene la solución y qué se descartó | Sprint 1, junto con el primer módulo | Backend |
-| `05-building-blocks.md` | Qué módulos existen, qué expone cada uno y qué puede importar | Cuando los módulos de S1 estén creados | Backend |
+| `05-building-blocks.md` | Qué módulos existen **en toda la solución**, qué expone cada uno y qué puede importar | Cuando los módulos de S1 estén creados | Backend |
 | `06-runtime-view.md` | Cómo colaboran los módulos en el flujo de acceso con QR y en la Ficha 360 | Cuando el flujo funcione de punta a punta | Backend |
 | `07-despliegue.md` | Entornos, Compose local, Vercel + Railway + Supabase, migraciones | Sprint 4 (`ED-408`) | Backend |
 | `08-conceptos-transversales.md` | Auth, tenancy, auditoría, errores, validación compartida, Storage | Al cerrar Sprint 1 | Backend |
@@ -38,7 +52,11 @@ El número es la sección de arc42 que cubren, para no tener que traducir nada.
 
 Si un archivo de esta tabla no se va a escribir, se borra la fila. Una tabla de pendientes que nunca se actualiza es peor que no tenerla.
 
-## 3. Decisiones que hay que registrar (ADR)
+## 3. Principios que esta carpeta debe respetar
+
+No hay un documento aparte de "constitución". Los principios del proyecto son los verificables `P-01` a `P-06` de `docs/README.md` §2.1 y los ADR aceptados de `09-decisiones-adr.md`. Un `plan.md` de área los recorre antes de implementar; un cambio de arquitectura que los contradiga exige primero un ADR, no un archivo nuevo.
+
+## 4. Decisiones que hay que registrar (ADR)
 
 Un ADR tiene cinco secciones y no más: **contexto, decisión, alternativas consideradas, consecuencias, estado**. Nada de historia ni de narrar el debate.
 
@@ -53,7 +71,7 @@ Un ADR tiene cinco secciones y no más: **contexto, decisión, alternativas cons
 
 Los ADR 003 a 006 están propuestos en un documento de dominio, que no es su lugar. Cuando se confirmen, se promueven a ADR en `09-decisiones-adr.md` y el documento de dominio queda citándolos.
 
-## 4. Formato de un ADR
+## 5. Formato de un ADR
 
 ```markdown
 ## ADR-002 — Prisma es el dueño del esquema; RLS se escribe como SQL en la migración
