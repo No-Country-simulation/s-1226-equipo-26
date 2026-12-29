@@ -14,16 +14,32 @@ import {
 } from './controllers/auth.controller.js';
 
 import {
+  VisitsController,
+} from './controllers/visits.controller.js';
+
+import {
+  SpacesController,
+} from './controllers/spaces.controller.js';
+
+import {
+  ReservationsController,
+} from './controllers/reservations.controller.js';
+
+import {
+  AccessEventsController,
+} from './controllers/access-events.controller.js';
+
+import {
+  PorteriaController,
+} from './controllers/porteria.controller.js';
+
+import {
   HealthService,
 } from './services/health.service.js';
 
 import {
   PrismaService,
 } from './services/prisma.service.js';
-
-import {
-  AuditService,
-} from './services/audit.service.js';
 
 import {
   AuthService,
@@ -48,6 +64,10 @@ import {
 import {
   RlsIdentityService,
 } from './services/rls-identity.service.js';
+
+import {
+  VisitsService,
+} from './services/visits.service.js';
 
 import {
   BuildingsController,
@@ -90,12 +110,8 @@ import {
 } from './services/staff.service.js';
 
 import {
-  SpacesController,
-} from './controllers/spaces.controller.js';
-
-import {
-  ReservationsController,
-} from './controllers/reservations.controller.js';
+  qrPassProviders,
+} from './services/qr-passes.provider.js';
 
 import {
   ReservationsService,
@@ -116,11 +132,18 @@ import {
 import {
   DeliveryStorageService,
 } from './services/delivery-storage.service.js';
+  AccessEventsService,
+} from './services/access-events.service.js';
+
+import {
+  PorteriaService,
+} from './services/porteria.service.js';
 
 @Module({
   controllers: [
     HealthController,
     AuthController,
+    VisitsController,
     BuildingsController,
     UnitsController,
     PeopleController,
@@ -129,17 +152,20 @@ import {
     SpacesController,
     ReservationsController,
     DeliveriesController,
+    AccessEventsController,
+    PorteriaController,
   ],
 
   providers: [
     PrismaService,
     supabaseProvider,
     HealthService,
-    AuditService,
+    ...qrPassProviders,
     AuthService,
     SessionService,
     RlsContextService,
     RlsIdentityService,
+    VisitsService,
     BuildingsService,
     UnitsService,
     PeopleService,
@@ -149,6 +175,8 @@ import {
     DeliveriesService,
     DeliveryOperationalAuditService,
     DeliveryStorageService,
+    AccessEventsService,
+    PorteriaService,
 
     {
       provide: APP_GUARD,
