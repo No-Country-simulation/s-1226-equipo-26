@@ -311,5 +311,3 @@ export class DeliveriesController {
   }
 
 }
-
-
