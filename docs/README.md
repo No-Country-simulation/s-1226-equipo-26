@@ -39,7 +39,7 @@ Fuera de alcance de todo el proyecto (definido en el Backlog V3): WhatsApp, pago
 | --- | --- | --- | --- |
 | Administración | Desktop | `/admin` | Edificios, unidades, personas, membresías, personal, reglas, tickets |
 | Portería | Tablet | `/porteria` | Validar pases, registrar ingreso/egreso, recibir deliveries |
-| Residente (propietario o inquilino) | PWA mobile | `/app` | Preautorizar visitas, ver pases, ver sus deliveries, reservar, crear tickets |
+| Residente (propietario o inquilino) | PWA mobile | `/resident/home` | Preautorizar visitas, ver pases, ver sus deliveries, reservar, crear tickets |
 | Sistema | — | — | Emite eventos, notifica, ejecuta jobs de recordatorio |
 
 ## 4. Matriz de trazabilidad

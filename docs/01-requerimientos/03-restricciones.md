@@ -16,7 +16,7 @@ fuente: README.md, backend/README.md, frontend/README.md, Ediflow Backlog V3.md
 | El usuario `postgres` con el que conecta Prisma **se saltea RLS** | El aislamiento por edificio se resuelve también en código, no solo en la base. Ver `02-dominio/05-rls-permisos.md` |
 | Postgres 16 con `btree_gist` disponible en Compose | Habilita el constraint de exclusión de reservas (RN-12) |
 | Supabase CLI + Docker Compose es el entorno local de paridad; Vercel + Railway + Supabase en deploy | Los RNF se verifican contra el entorno local, no contra el deploy |
-| Tres superficies en una sola app Next.js con App Router (`/admin`, `/porteria`, `/app`) | Un caso de uso se documenta una vez y se mapea a la superficie del actor |
+| Tres superficies en una sola app Next.js con App Router (`/admin`, `/porteria`, `/resident`) | Un caso de uso se documenta una vez y se mapea a la superficie del actor |
 | Node.js 22, npm 11 | — |
 
 ## 2. De alcance

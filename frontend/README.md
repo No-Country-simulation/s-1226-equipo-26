@@ -6,7 +6,7 @@ Aplicación web de EdiFlow en **Next.js 16 (App Router) + TypeScript + Tailwind 
 | --- | --- | --- |
 | `/admin` | Administración | Desktop |
 | `/porteria` | Portería | Tablet |
-| `/app` | Residente | Mobile (PWA) |
+| `/resident/home` | Residente | Mobile (PWA) |
 
 ## Levantar
 
@@ -41,7 +41,7 @@ frontend/
 │   │   ├── globals.css         Tailwind + tema de shadcn
 │   │   ├── admin/              Superficie de administración
 │   │   ├── porteria/           Superficie de portería
-│   │   └── app/                Superficie del residente
+│   │   └── resident/           Superficie del residente
 │   ├── features/               Un directorio por feature
 │   └── shared/                 Código compartido
 │       ├── components/ui/      Componentes de shadcn/ui

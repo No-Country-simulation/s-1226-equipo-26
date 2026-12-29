@@ -98,7 +98,7 @@ export function LoginForm({ forcedError }: LoginFormProps) {
         router.push('/porteria');
         break;
       case 'resident':
-        router.push('/app');
+        router.push('/resident/home');
         break;
       default:
         // Si el usuario no tiene rol asignado o no es válido, enviar a /unauthorized

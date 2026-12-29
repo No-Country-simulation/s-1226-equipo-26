@@ -40,7 +40,7 @@ Formato: actor, precondición, flujo principal, excepciones, postcondición y tr
   1. El usuario ingresa correo y contraseña.
   2. Supabase Auth valida y emite el JWT con los claims `sub` y `email`.
   3. El backend resuelve rol y edificios del usuario a partir de `people`, `unit_memberships` y `staff`.
-  4. El front redirige a la superficie del rol: `/admin`, `/porteria` o `/app`.
+  4. El front redirige a la superficie del rol: `/admin`, `/porteria` o `/resident/home`.
   5. Las consultas siguientes se filtran por el edificio resuelto en sesión.
 - **Excepciones:**
   - Contraseña incorrecta: mensaje genérico, sin indicar si el correo existe. No se crea sesión.
