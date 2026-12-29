@@ -503,9 +503,17 @@ async function verifyDirectWriteRejected(client: Client): Promise<void> {
   }
 }
 
-async function verifyReseedRestoresCancelledVisit(client: Client): Promise<void> {
+async function verifyReseedRestoresUsedFixtures(client: Client): Promise<void> {
   await client.query('BEGIN');
   try {
+    // Simula un ensayo previo de la demo: el pase vigente ya registró su entrada.
+    await client.query(
+      `INSERT INTO public.access_events
+       (id, org_id, building_id, unit_id, pass_id, staff_id, direction)
+       SELECT $1, org_id, building_id, unit_id, id, $2, 'in'
+       FROM public.qr_passes WHERE id = $3`,
+      [seedId(9201), seedId(701), seedId(9101)],
+    );
     await client.query(
       'ALTER TABLE public.visits DISABLE TRIGGER visits_app_update_guard',
     );
@@ -532,6 +540,16 @@ async function verifyReseedRestoresCancelledVisit(client: Client): Promise<void>
     result.rows[0]?.status === 'programada',
     `status=${result.rows[0]?.status}`,
   );
+
+  const entries = await client.query<{ n: number }>(
+    'SELECT COUNT(*)::int AS n FROM public.access_events WHERE pass_id = ANY($1::uuid[])',
+    [PASS_IDS],
+  );
+  check(
+    'El re-seed limpia las entradas de los pases de demo',
+    entries.rows[0].n === 0,
+    `entradas=${entries.rows[0].n}`,
+  );
 }
 
 async function main(): Promise<void> {
@@ -555,7 +573,7 @@ async function main(): Promise<void> {
     await verifyGuards(admin);
     await verifyDirectWriteRejected(admin);
 
-    await verifyReseedRestoresCancelledVisit(admin);
+    await verifyReseedRestoresUsedFixtures(admin);
   } finally {
     await app.end().catch(() => undefined);
     await admin.end().catch(() => undefined);

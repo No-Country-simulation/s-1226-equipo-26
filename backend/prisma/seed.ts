@@ -375,6 +375,12 @@ async function seedDemoVisitsAndPasses(
         await admin.query(
           'ALTER TABLE public.qr_passes DISABLE TRIGGER qr_passes_issue_guard',
         );
+        // El pase vuelve a su estado inicial: si conservara la entrada de un
+        // ensayo anterior, el próximo check-in chocaría con el índice único
+        // (pass_id, direction). Solo toca los pases fijos de la base local.
+        await admin.query('DELETE FROM public.access_events WHERE pass_id = $1', [
+          pass.id,
+        ]);
         await admin.query(
           `INSERT INTO public.qr_passes
            (id, org_id, building_id, unit_id, visit_id, token_hash, nonce,
