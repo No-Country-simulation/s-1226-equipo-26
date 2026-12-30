@@ -1496,6 +1496,13 @@ describe('T-47 · R-ACC-12 · POST /access-events/{id}/check-out · HTTP + DB', 
     expect(precondition.membership_valid_to.getTime()).toBeLessThan(Date.now());
     expect(precondition.shift_ends_at.getTime()).toBeGreaterThan(Date.now());
 
+    const boardBefore = await request(http.getHttpServer()).get('/porteria/board')
+      .set('Authorization', `Bearer ${PORTER_TOKEN}`).query({ buildingId: ids.building });
+    expect(boardBefore.status).toBe(200);
+    expect(boardBefore.body.inside).toContainEqual({
+      visitorName: fixture.visitorName,
+      entry: expect.objectContaining({ id: fixture.entryId }),
+    });
     const response = await checkOut(fixture.entryId);
     await expectCheckOutSuccess(
       response,

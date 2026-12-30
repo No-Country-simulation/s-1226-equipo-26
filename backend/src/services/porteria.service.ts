@@ -25,6 +25,17 @@ type CanAccessBuildingRow = {
   allowed: boolean;
 };
 
+type OpenEntryRow = {
+  id: string;
+  org_id: string;
+  building_id: string;
+  unit_id: string;
+  pass_id: string;
+  staff_id: string;
+  occurred_at: Date;
+  visitor_name: string;
+};
+
 type VisitRow = {
   id: string;
   org_id: string;
@@ -97,36 +108,20 @@ export class PorteriaService {
 
       const visits = await this.readTodayVisits(tx, buildingId);
       // No filtro de día ni de vigencia: un ingreso de ayer sigue abierto hoy.
-      const entries = await tx.accessEvent.findMany({
-        where: {
-          orgId: user.orgId,
-          buildingId,
-          direction: 'IN',
-          closedAt: null,
-        },
-        select: {
-          id: true,
-          orgId: true,
-          buildingId: true,
-          unitId: true,
-          passId: true,
-          staffId: true,
-          occurredAt: true,
-          pass: { select: { visit: { select: { visitorName: true } } } },
-        },
-        orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
-      });
+      const entries = await tx.$queryRaw<OpenEntryRow[]>`
+        SELECT * FROM ediflow_private.list_open_access_entries(${buildingId}::uuid)
+      `;
       const inside = entries.map((entry) => ({
-        visitorName: entry.pass.visit.visitorName,
+        visitorName: entry.visitor_name,
         entry: {
           id: entry.id,
-          orgId: entry.orgId,
-          buildingId: entry.buildingId,
-          unitId: entry.unitId,
-          passId: entry.passId,
-          staffId: entry.staffId,
+          orgId: entry.org_id,
+          buildingId: entry.building_id,
+          unitId: entry.unit_id,
+          passId: entry.pass_id,
+          staffId: entry.staff_id,
           direction: 'in' as const,
-          occurredAt: entry.occurredAt.toISOString(),
+          occurredAt: entry.occurred_at.toISOString(),
           closedAt: null,
         },
       }));

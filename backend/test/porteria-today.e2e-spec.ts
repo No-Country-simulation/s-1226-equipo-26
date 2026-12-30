@@ -723,4 +723,30 @@ describe('R-ACC-13 · GET /porteria/visits/today HTTP + DB', () => {
     expect((await request(http.getHttpServer()).get('/porteria/board')
       .set('Authorization', `Bearer ${RESIDENT_TOKEN}`).query({ buildingId: ids.building })).status).toBe(403);
   });
+
+  it('ED-109: lector SQL restringe EXECUTE y comprueba ámbito aun sin controller', async () => {
+    const permissions = await admin.query(`
+      SELECT p.prosecdef, p.provolatile, p.proconfig, r.rolname,
+        has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_execute,
+        has_function_privilege('authenticated', p.oid, 'EXECUTE') AS authenticated_execute,
+        has_function_privilege('ediflow_app', p.oid, 'EXECUTE') AS app_execute
+      FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
+      WHERE p.oid = 'ediflow_private.list_open_access_entries(uuid)'::regprocedure
+    `);
+    expect(permissions.rows[0]).toMatchObject({
+      prosecdef: true, provolatile: 's', rolname: 'ediflow_access_writer',
+      anon_execute: false, authenticated_execute: false, app_execute: true,
+    });
+    expect(permissions.rows[0].proconfig).toContain('search_path=""');
+    await appSql.query('BEGIN');
+    try {
+      await appSql.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify({
+        sub: ids.porterAuth, org_id: ids.org, app_roles: ['porter'], role: 'authenticated',
+      })]);
+      for (const buildingId of [ids.otherBuilding, ids.externalBuilding, ids.expiredBuilding]) {
+        const rows = await appSql.query('SELECT * FROM ediflow_private.list_open_access_entries($1)', [buildingId]);
+        expect(rows.rows).toEqual([]);
+      }
+    } finally { await appSql.query('ROLLBACK'); }
+  });
 });

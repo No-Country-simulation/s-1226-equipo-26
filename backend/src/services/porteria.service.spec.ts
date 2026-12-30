@@ -34,7 +34,6 @@ function makeVisitRow(overrides: Record<string, unknown> = {}) {
 
 describe('PorteriaService', () => {
   const queryRaw = vi.fn();
-  const findEntries = vi.fn();
 
   // Mock de RlsContextService: ejecuta la operación directamente con un tx mock.
   const rls = {
@@ -45,7 +44,6 @@ describe('PorteriaService', () => {
       ) => {
         const tx = {
           $queryRaw: queryRaw,
-          accessEvent: { findMany: findEntries },
         } as unknown as Prisma.TransactionClient;
         return operation(tx);
       },
@@ -110,7 +108,6 @@ describe('PorteriaService', () => {
       kind: 'forbidden',
     });
     expect(queryRaw).toHaveBeenCalledTimes(1);
-    expect(findEntries).not.toHaveBeenCalled();
   });
 
   it('separa esperadas e ingresos abiertos y conserva ingresos de días anteriores', async () => {
@@ -120,16 +117,16 @@ describe('PorteriaService', () => {
       makeVisitRow({ id: 'cancelled', status: 'cancelada' }),
       makeVisitRow({ id: 'started', status: 'en_curso' }),
     ]);
-    findEntries.mockResolvedValueOnce([
+    queryRaw.mockResolvedValueOnce([
       {
         id: 'entry-1',
-        orgId: 'org-A',
-        buildingId: BUILDING_ID,
-        unitId: 'unit-1',
-        passId: 'pass-1',
-        staffId: 'staff-1',
-        occurredAt: new Date('2026-12-20T01:00:00Z'),
-        pass: { visit: { visitorName: 'Visita de ayer' } },
+        org_id: 'org-A',
+        building_id: BUILDING_ID,
+        unit_id: 'unit-1',
+        pass_id: 'pass-1',
+        staff_id: 'staff-1',
+        occurred_at: new Date('2026-12-20T01:00:00Z'),
+        visitor_name: 'Visita de ayer',
       },
     ]);
     const result = await service.getBoard(porter, BUILDING_ID);
@@ -151,15 +148,6 @@ describe('PorteriaService', () => {
         occurredAt: '2026-12-20T01:00:00.000Z',
       },
     });
-    expect(findEntries).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          orgId: 'org-A',
-          buildingId: BUILDING_ID,
-          direction: 'IN',
-          closedAt: null,
-        },
-      }),
-    );
+    expect(queryRaw).toHaveBeenCalledTimes(3);
   });
 });
