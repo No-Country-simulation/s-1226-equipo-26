@@ -4,14 +4,15 @@ API de EdiFlow en **NestJS 12 + Prisma 7** sobre **PostgreSQL**. Expone los endp
 
 ## Levantar
 
-Desde la raíz del repo, con Docker Desktop abierto (ver [README de la raíz](../README.md)):
+Desde la raíz del repo, con Docker Desktop abierto, seguí la
+[guía de primera instalación](../README.md#primera-instalación).
+El setup se ejecuta con `npm run setup:local`; para procesos
+fuera de Docker, con
+`npm --prefix backend run setup:local -- --host`.
 
-```bash
-cp backend/.env.example backend/.env   # completar las claves con `npx supabase status`
-npm run up
-```
-
-Listo si `http://localhost:3001/health` responde `{"status":"ok","database":"up"}`.
+Después levantá el stack con `npm run up`. Listo si
+`http://localhost:3001/health` responde
+`{"status":"ok","database":"up"}`.
 
 Al arrancar, el contenedor `api` genera el cliente de Prisma, aplica las migraciones pendientes y levanta en modo watch: los cambios en `src/` se recargan solos.
 
@@ -22,11 +23,13 @@ Con el stack de Supabase corriendo (`npx supabase start`, desde la raíz):
 ```bash
 cd backend
 npm install
+npm run setup:local -- --host
 npm run db:generate
 npm run start:dev
 ```
 
-En `backend/.env`, `DATABASE_URL` tiene que apuntar a `localhost:54322`.
+En `backend/.env`, `DATABASE_URL` tiene que apuntar a `127.0.0.1:54322`.
+El setup lo genera y verifica antes de reemplazar el archivo.
 
 ## Estructura
 
@@ -57,10 +60,11 @@ backend/
 | --- | --- |
 | DATABASE_URL | Conexión restringida de la API mediante ediflow_app |
 | DIRECT_URL | Conexión administrativa para migraciones y seed |
-| EDIFLOW_APP_DB_PASSWORD | Contraseña local del rol restringido y pruebas |
+| EDIFLOW_APP_DB_PASSWORD | Contraseña local del rol restringido y pruebas; la genera `setup:local` si falta |
 | SUPABASE_URL | URL del servicio Supabase |
 | SUPABASE_JWT_ISSUER | Emisor esperado de los JWT |
 | SUPABASE_SERVICE_ROLE_KEY | Clave privada del cliente de servidor |
+| QR_SECRET | Secreto HMAC de pases, mínimo 32 caracteres; lo genera `setup:local` si falta |
 | PORT | Puerto de la API, por defecto 3001 |
 | SEED_AUTH_* | Identificadores Auth de los usuarios de prueba |
 
@@ -313,3 +317,61 @@ Ejecutar desde la raíz del repositorio:
 
 Las pruebas de Core utilizan la autenticación simulada
 y las políticas RLS reales de PostgreSQL.
+
+## ED-209 — Entregas
+
+### Documentación
+
+- Especificación: [Deliveries](../docs/04-specs/deliveries.md).
+- Contrato de integración: [Deliveries API](../docs/04-specs/deliveries-api.md).
+- Swagger: http://localhost:3001/docs.
+- OpenAPI: http://localhost:3001/docs-json.
+
+### Configuración
+
+- DELIVERY_CODE_SECRET: secreto HMAC de 32 bytes,
+  representado mediante 64 caracteres hexadecimales.
+- SUPABASE_URL: origen interno de Supabase.
+- SUPABASE_PUBLIC_URL: origen accesible desde el navegador.
+- SUPABASE_SERVICE_ROLE_KEY: utilizada únicamente por el backend.
+
+En Docker local:
+
+- SUPABASE_URL=http://host.docker.internal:54321
+- SUPABASE_PUBLIC_URL=http://127.0.0.1:54321
+
+En producción debe utilizarse un origen público HTTPS.
+
+No versionar secretos reales ni proporcionar la
+service role key al frontend.
+
+### Almacenamiento
+
+El módulo utiliza el bucket privado deliveries.
+
+Para provisionar o comprobar el bucket local:
+
+```bash
+docker compose exec api node scripts/provision-deliveries-storage.mjs
+```
+
+Formatos admitidos: JPEG, PNG y WEBP.
+Tamaño máximo: 5 MiB.
+
+Las URLs firmadas tienen una duración de 60 segundos.
+
+### Pruebas
+
+```bash
+docker compose exec api npm run test
+docker compose exec api npm run test:e2e -- test/deliveries-read.e2e-spec.ts
+docker compose exec api npm run test:e2e -- test/deliveries-write.e2e-spec.ts
+docker compose exec api npm run test:storage
+```
+
+La suite test:storage requiere Supabase local con
+el servicio de Storage disponible.
+
+La suite E2E de escritura utiliza un mock para Storage.
+La auditoría operativa es la real, salvo en los casos
+que simulan un fallo del emisor.

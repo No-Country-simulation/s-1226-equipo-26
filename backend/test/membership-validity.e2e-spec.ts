@@ -77,17 +77,33 @@ const ids = {
   expiryMembership: randomUUID(),
 };
 
-const DAY = 24 * 60 * 60 * 1000;
-
-const today =
-  Math.floor(Date.now() / DAY) * DAY;
-
-function relativeDate(days: number): Date {
-  return new Date(today + days * DAY);
-}
-
 function dateOnly(value: string): Date {
   return new Date(`${value}T00:00:00Z`);
+}
+
+async function relativeDate(
+  db: Prisma.TransactionClient,
+  days: number,
+): Promise<Date> {
+  const [row] = await db.$queryRaw<
+    { day: string }[]
+  >`
+    SELECT to_char(
+      (
+        now() AT TIME ZONE
+        'America/Argentina/Buenos_Aires'
+      )::date + ${days}::integer,
+      'YYYY-MM-DD'
+    ) AS day
+  `;
+
+  if (!row) {
+    throw new Error(
+      'No se pudo obtener la fecha local',
+    );
+  }
+
+  return dateOnly(row.day);
 }
 
 type Identity = Pick<
@@ -283,8 +299,8 @@ describe('ED-114 Vigencia de membresias (e2e)', () => {
             id: ids.expiryMembership,
             unitId: ids.expiryUnit,
             role: MembershipRole.TENANT,
-            validFrom: relativeDate(-3),
-            validTo: relativeDate(1),
+            validFrom: await relativeDate(tx, -3),
+            validTo: await relativeDate(tx, 2),
           },
         ].map((membership) => ({
           ...membership,
@@ -429,6 +445,56 @@ describe('ED-114 Vigencia de membresias (e2e)', () => {
     });
   });
 
+  it('permite corregir Desde sin modificar Hasta', async () => {
+    const response = await request(app.getHttpServer())
+      .patch(`/units/${ids.unit}/memberships/${ids.firstMembership}`)
+      .set('Authorization', 'Bearer admin')
+      .send({ validFrom: '2030-12-15' })
+      .expect(200);
+
+    expect(response.body).toMatchObject({
+      validFrom: '2030-12-15',
+      validTo: '2031-02-01',
+    });
+  });
+
+  it('rechaza Desde igual o posterior a Hasta', async () => {
+    await request(app.getHttpServer())
+      .patch(`/units/${ids.unit}/memberships/${ids.firstMembership}`)
+      .set('Authorization', 'Bearer admin')
+      .send({ validFrom: '2031-02-01' })
+      .expect(400);
+  });
+
+  it('rechaza Desde si invade otra membresia', async () => {
+    await request(app.getHttpServer())
+      .patch(`/units/${ids.unit}/memberships/${ids.secondMembership}`)
+      .set('Authorization', 'Bearer admin')
+      .send({ validFrom: '2031-01-15' })
+      .expect(409);
+  });
+
+  it('rechaza una edición sin fechas', async () => {
+    await request(app.getHttpServer())
+      .patch(`/units/${ids.unit}/memberships/${ids.firstMembership}`)
+      .set('Authorization', 'Bearer admin')
+      .send({})
+      .expect(400);
+  });
+
+  it('permite quitar Hasta cuando no hay otra vigencia posterior', async () => {
+    const response = await request(app.getHttpServer())
+      .patch(`/units/${ids.unit}/memberships/${ids.thirdMembership}`)
+      .set('Authorization', 'Bearer admin')
+      .send({ validTo: null })
+      .expect(200);
+
+    expect(response.body).toMatchObject({
+      validFrom: '2031-08-01',
+      validTo: null,
+    });
+  });
+
   it('no emite auditoria cuando validTo no cambia', async () => {
     const audit = vi.spyOn(
       app.get(AuditService),
@@ -506,7 +572,7 @@ describe('ED-114 Vigencia de membresias (e2e)', () => {
         id: ids.expiryMembership,
       },
       data: {
-        validTo: relativeDate(0),
+        validTo: await relativeDate(fixtureDb, 0),
       },
     });
 
@@ -519,7 +585,7 @@ describe('ED-114 Vigencia de membresias (e2e)', () => {
         id: ids.expiryMembership,
       },
       data: {
-        validTo: relativeDate(-1),
+        validTo: await relativeDate(fixtureDb, -1),
       },
     });
 

@@ -8,7 +8,7 @@ fecha: 2026-12-15
 
 Fuente de verdad: `backend/prisma/schema.prisma`. Actualizar ambos en el mismo PR.
 
-Borrador reconstruido a partir del último schema compartido y los cambios indicados posteriormente. Contrastar con el archivo local antes del PR. La aprobación del ERD, RN-02 y los detalles de S2 siguen pendientes.
+Borrador reconstruido a partir del último schema compartido y los cambios indicados posteriormente. Contrastar con el archivo local antes del PR. La aprobación del ERD y los detalles de S2 siguen pendientes. RN-02 está confirmada: el código de unidad es único dentro de cada edificio.
 
 ## Sprint 1 — core, accesos y auditoría
 
@@ -31,6 +31,7 @@ erDiagram
     people ||--o{ visits : authorizedBy
     visits ||--o{ qr_passes : visit
     units ||--o{ qr_passes : unit
+    staff |o--o{ qr_passes : validatedBy
     qr_passes ||--o{ access_events : pass
     staff ||--o{ access_events : staff
     units ||--o{ access_events : unit
@@ -145,6 +146,7 @@ erDiagram
         timestamptz valid_from
         timestamptz valid_to
         timestamptz used_at "nullable"
+        uuid used_by_staff_id FK "nullable"
         QrPassStatus status
     }
     access_events {
@@ -286,9 +288,9 @@ erDiagram
 - Tenancy: `org_id` explícito y FKs compuestas que validan organización, edificio y unidad cuando corresponda. `roles` es un catálogo global, no una tabla de recursos operativos. La autorización no se deduce solo de la existencia de una FK.
 - Identidad: `people` conserva datos personales; `accounts` enlaza con Supabase Auth mediante `auth_user_id` único; `account_roles` asigna los códigos de `roles`. Una cuenta por persona, una organización por cuenta en esta propuesta; sin contraseñas locales. Admin abarca todos los edificios de su organización. Los roles no se autoconceden.
 - Nombres: modelos PascalCase, propiedades camelCase, tablas y columnas snake_case. UUID en entidades, excepto catálogo `roles` (código) y asignaciones (PK compuesta).
-- Torres: `tower_id` nullable y FK compuesta a `towers`. Propuesta del TL: `UNIQUE NULLS NOT DISTINCT (building_id, tower_id, code)` mediante SQL en migración. Pendiente de confirmación del PM y actualización RN-02. No sustituir por un UNIQUE convencional.
+- Torres: `tower_id` nullable y FK compuesta a `towers`. RN-02 confirmada por el TL: el código de unidad es único en todo el edificio, incluso entre torres distintas o unidades sin torre. La migración de ED-217 aplica `UNIQUE (building_id, code)` y conserva los UUID al renombrar las unidades de prueba de Torre B (por ejemplo, `101` pasa a `B-101`). Si existen otros códigos duplicados dentro de un edificio, la migración se detiene para corregirlos explícitamente.
 - Personal: `staff` vincula persona y edificio; `shifts` vincula esa asignación y su franja. Los turnos vigentes determinan el ámbito de portería. Mantener ambas tablas separadas.
-- Pases: almacenar hash del token firmado, nonce único y hash protegido del código manual. Consumir mediante actualización condicional atómica en la misma transacción que acceso y evento. Recurrencia JSONB; un pase por fecha. Formato del JSON y manejo de colisiones de código pendientes de coordinación.
+- Pases: almacenar hash del token firmado, nonce único y hash protegido del código manual. Consumir mediante actualización condicional atómica en la misma transacción que acceso y evento. Recurrencia JSONB; un pase por fecha. En una visita simple `recurrence` es `NULL`; en una recurrente guarda por ocurrencia el objeto canónico camelCase `{validFrom, validTo, passWindow:{validFrom, validTo}}`, con `passWindow` efectivo siempre presente y fechas `Date.toISOString()` (UTC, milisegundos y `Z`). Es metadato de trazabilidad, no una serie con estado; las ventanas operativas siguen en `valid_from`/`valid_to`. Formato aprobado en `../04-specs/access/plan.md` §5.1; la emisión y las colisiones usan el mecanismo controlado de T-11/plan §5.2.
 - Auditoría: `events` append-only, trigger contra UPDATE/DELETE y TRUNCATE, revocación de permisos a roles de aplicación; los eventos se insertan dentro de la transacción del hecho. `actor_kind=system` identifica actor automático, `actor_person_id` nullable solo en ese caso. Si hay unidad debe haber edificio. Eventos organizacionales sin edificio permitidos según TL. Publicar `events` en `supabase_realtime` cuando se verifique la publicación y las políticas; limitar filas y payloads de portería.
 - Reservas: extensión `btree_gist`, exclusión por `space_id` y `tstzrange(starts_at, ends_at, '[)')` para estados no cancelados; verificar duración positiva. Reglas de capacidad y plazo en servicio.
 - Adjuntos: referencia a Storage privado; exactamente un padre (ticket o delivery), controlado por CHECK. No almacenar URLs públicas ni firmas o códigos en el payload de auditoría.
@@ -304,7 +306,7 @@ erDiagram
 
 | Tabla | Regla |
 | --- | --- |
-| units | Unicidad por edificio, torre y código, incluyendo NULL; pendiente PM |
+| units | Unicidad por edificio y código, incluso entre torres distintas |
 | unit_memberships | Fechas válidas y no solapamiento para persona/unidad/rol; acordar inclusividad de valid_to |
 | shifts, visits, qr_passes | Intervalos válidos; consumo de pase coherente |
 | access_events | Ingreso/egreso únicos por pase, salida solo tras entrada mediante transacción |
@@ -316,7 +318,6 @@ erDiagram
 
 ## Pendientes
 
-- PM: confirmar unicidad de unidades por torre, actualizar RN-02 y glosario.
 - TL: contrastar nombres/cardinalidades de `accounts`, `roles`, `account_roles` y `towers` con su ERD actualizado.
 - Equipo: revisar detalles de Sprint 2 y estrategia de acceso a Realtime.
 - ED-113: verificar hook, fuente de roles y claims en JWT, rol de aplicación, políticas RLS y entorno local/cloud.

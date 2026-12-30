@@ -11,6 +11,7 @@ describe('supabaseProvider', () => {
       DATABASE_URL: 'postgresql://postgres:postgres@localhost:5432/postgres',
       SUPABASE_URL: 'https://proyecto.supabase.co',
       SUPABASE_SERVICE_ROLE_KEY: 'service-role-key',
+      QR_SECRET: '12345678901234567890123456789012',
     };
   });
 

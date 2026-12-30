@@ -17,6 +17,7 @@ services:
       # Supabase CLI corre en el host: desde el contenedor se llega vía host.docker.internal.
       DIRECT_URL: postgresql://postgres:postgres@host.docker.internal:54322/postgres
       SUPABASE_URL: http://host.docker.internal:54321
+      SUPABASE_PUBLIC_URL: http://127.0.0.1:54321
       # Hot reload con bind mounts en Windows/macOS: los eventos de archivos no siempre llegan.
       TSC_WATCHFILE: DynamicPriorityPolling
       TSC_WATCHDIRECTORY: DynamicPriorityPolling

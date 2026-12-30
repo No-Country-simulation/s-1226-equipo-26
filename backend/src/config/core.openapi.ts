@@ -39,7 +39,7 @@ const CORE_SCHEMAS = [
   'Membership',
   'MembershipPage',
   'MembershipCreate',
-  'MembershipClose',
+  'MembershipUpdate',
   'Staff',
   'StaffPage',
   'StaffCreate',

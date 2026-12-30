@@ -27,23 +27,23 @@ BEGIN
   INSERT INTO public.buildings (id,org_id,name,address) VALUES (ba,oa,'Andes','test'),(bc,oc,'C','test');
   INSERT INTO public.towers (id,org_id,building_id,name) VALUES (ta,oa,ba,'A'),(tb,oa,ba,'B');
   INSERT INTO public.units (id,org_id,building_id,tower_id,code)
-    VALUES (ua,oa,ba,ta,'101'),(gen_random_uuid(),oa,ba,tb,'101'),(un,oa,ba,NULL,'101');
-  RAISE NOTICE 'OK: 101 se admite en torres distintas';
+    VALUES (ua,oa,ba,ta,'101'),(gen_random_uuid(),oa,ba,tb,'B-101'),(un,oa,ba,NULL,'SIN-TORRE');
+  RAISE NOTICE 'OK: códigos distintos por edificio';
   BEGIN
     INSERT INTO public.units (id,org_id,building_id,tower_id,code) VALUES (gen_random_uuid(),oa,ba,NULL,'101');
-    RAISE EXCEPTION 'FALLO: unidad sin torre duplicada aceptada';
+    RAISE EXCEPTION 'FALLO: código duplicado sin torre aceptado';
   EXCEPTION WHEN unique_violation THEN
     GET STACKED DIAGNOSTICS checked_constraint = CONSTRAINT_NAME;
-    IF checked_constraint <> 'units_building_tower_code_unique' THEN RAISE; END IF;
-    RAISE NOTICE 'OK: duplicado sin torre rechazado';
+    IF checked_constraint <> 'units_building_code_unique' THEN RAISE; END IF;
+    RAISE NOTICE 'OK: duplicado entre torre y sin torre rechazado';
   END;
   BEGIN
-    INSERT INTO public.units (id,org_id,building_id,tower_id,code) VALUES (gen_random_uuid(),oa,ba,ta,'101');
-    RAISE EXCEPTION 'FALLO: unidad duplicada en la misma torre';
+    INSERT INTO public.units (id,org_id,building_id,tower_id,code) VALUES (gen_random_uuid(),oa,ba,tb,'101');
+    RAISE EXCEPTION 'FALLO: código duplicado entre torres aceptado';
   EXCEPTION WHEN unique_violation THEN
     GET STACKED DIAGNOSTICS checked_constraint = CONSTRAINT_NAME;
-    IF checked_constraint <> 'units_building_tower_code_unique' THEN RAISE; END IF;
-    RAISE NOTICE 'OK: duplicado en la misma torre rechazado';
+    IF checked_constraint <> 'units_building_code_unique' THEN RAISE; END IF;
+    RAISE NOTICE 'OK: duplicado entre torres rechazado';
   END;
   BEGIN
     INSERT INTO public.units (id,org_id,building_id,code) VALUES (gen_random_uuid(),oa,bc,'999');

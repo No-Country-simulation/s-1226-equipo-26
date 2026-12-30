@@ -1,0 +1,20 @@
+ID,Historia,Caso,Resultado esperado,Prioridad,Estado,Fecha,Evidencia / Issue
+TC-ABM-01,ED-217,Buscar una unidad por el nombre completo de un residente (Residente Andes),Aparece la unidad 402,Alta,Aprobado,2026-12-29,#78
+TC-ABM-02,ED-217,Buscar una unidad por parte del nombre de una persona (familiar),Aparece la unidad 402,Media,Aprobado,2026-12-29,#78
+TC-ABM-03,ED-217,Buscar un texto sin coincidencias (zzzz),Mensaje "Sin resultados · Prueba otra búsqueda"; sin error,Media,Aprobado,2026-12-29,#78
+TC-ABM-04,ED-217,Buscar en Unidades por el nombre de un conserje (Conserje Andes),Sin resultados: la búsqueda solo considera personas vinculadas a unidades,Baja,Aprobado,2026-12-29,#78
+TC-ABM-05,ED-217,Admin A abre el listado de Personas,Solo ve las personas de su organización (6); ninguna de la organización C,Alta,Aprobado,2026-12-29,#78
+TC-ABM-06,ED-217,Ver la columna Torre en el listado de unidades,Cada unidad muestra su torre; las de Edificio B muestran "Sin torre",Media,Aprobado,2026-12-29,#78
+TC-ABM-07,ED-217,Buscar un número que existe en dos torres (101),Aparecen 101 (Torre A) y B-101 (Torre B) y se distinguen por la torre,Media,Aprobado,2026-12-29,#78
+TC-ABM-08,ED-217,Editar la fecha Desde de una membresía vigente,Se guarda y muestra "Vigencia actualizada.",Alta,Aprobado,2026-12-29,#78
+TC-ABM-09,ED-217,Poner una fecha Hasta en el pasado,La membresía pasa a estado Finalizada,Alta,Aprobado,2026-12-29,#78
+TC-ABM-10,ED-217,Poner una fecha Hasta anterior a Desde,Mensaje "La fecha final debe ser posterior a la fecha de inicio."; no se guarda,Media,Aprobado,2026-12-29,#78
+TC-ABM-11,ED-217,Dejar la fecha Hasta vacía,La membresía queda Vigente sin fecha de fin,Media,Aprobado,2026-12-29,#78
+TC-ABM-12,ED-217,Vincular a la misma persona en la misma unidad con una vigencia superpuesta,Mensaje "Existe una membresía superpuesta."; no se guarda,Alta,Aprobado,2026-12-30,#78 · re-test en 6c282ca (texto corregido)
+TC-ABM-13,ED-217,Editar el cargo de un integrante del personal,Mensaje "Personal guardado."; la fila mantiene su posición en la tabla,Media,Aprobado,2026-12-30,#78 · re-test en 6c282ca (orden por nombre)
+TC-ABM-14,ED-217,Guardar personal con el cargo vacío,Mensaje "Indica el cargo."; no se guarda,Media,Aprobado,2026-12-29,#78
+TC-ABM-15,ED-217,Registrar un turno válido para un conserje,Mensaje "Turno guardado." y el turno aparece en la lista,Alta,Aprobado,2026-12-29,#78
+TC-ABM-16,ED-217,Registrar o editar un turno con fin anterior al inicio,Mensaje "El fin debe ser posterior al inicio."; no se guarda,Media,Aprobado,2026-12-29,#78
+TC-ABM-17,ED-217,Editar la hora de fin de un turno existente,Se guarda y la lista muestra la nueva hora,Media,Aprobado,2026-12-29,#78
+TC-ABM-18,ED-217,Registrar un turno que se superpone con otro del mismo conserje,Por definir: hoy se permite (RF-07 y RN-16 no lo restringen),Baja,Pendiente,2026-12-29,#78 · decisión del TL
+TC-ABM-19,ED-217,Guardar la edición de un turno y mirar el formulario Nuevo turno,El formulario queda vacío,Baja,Fallido,2026-12-30,#78 · queda con los valores previos del turno editado (no bloqueante)

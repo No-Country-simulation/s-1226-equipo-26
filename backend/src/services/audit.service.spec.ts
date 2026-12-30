@@ -81,6 +81,83 @@ describe('AuditService', () => {
     });
   });
 
+  it('devuelve el ID operativo sin releer events', async () => {
+    const queryRaw = vi.fn().mockResolvedValue([
+      { id: 'event-operational-1' },
+    ]);
+    const findUniqueOrThrow = vi.fn();
+    const findUnique = vi.fn();
+    const create = vi.fn();
+
+    const tx = {
+      $queryRaw: queryRaw,
+      event: { create, findUnique, findUniqueOrThrow },
+    } as unknown as Prisma.TransactionClient;
+
+    const result = await service.emit(tx, {
+      orgId: 'org-1',
+      buildingId: 'building-1',
+      unitId: 'unit-1',
+      actorKind: ActorKind.USER,
+      actorPersonId: 'person-1',
+      entityType: 'visit',
+      entityId: 'visit-1',
+      action: 'created',
+      payload: { source: 'resident' },
+    });
+
+    expect(result).toEqual({ id: 'event-operational-1' });
+    expect(queryRaw.mock.calls[0][0].join(' ')).toContain(
+      'emit_operational_event',
+    );
+    expect(findUniqueOrThrow).not.toHaveBeenCalled();
+    expect(findUnique).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('pasa el ámbito declarado separado para qr_pass rejected', async () => {
+    const queryRaw = vi.fn().mockResolvedValue([
+      { id: 'event-rejected-1' },
+    ]);
+    const findUniqueOrThrow = vi.fn();
+    const findUnique = vi.fn();
+
+    const tx = {
+      $queryRaw: queryRaw,
+      event: { findUnique, findUniqueOrThrow },
+    } as unknown as Prisma.TransactionClient;
+
+    const result = await service.emit(tx, {
+      orgId: 'org-1',
+      buildingId: 'real-building',
+      unitId: 'real-unit',
+      actorKind: ActorKind.USER,
+      actorPersonId: 'person-1',
+      entityType: 'qr_pass',
+      entityId: 'pass-1',
+      action: 'rejected',
+      payload: { reason: 'building_mismatch' },
+      declaredBuildingId: 'declared-building',
+      declaredUnitId: 'declared-unit',
+    });
+
+    expect(result).toEqual({ id: 'event-rejected-1' });
+    expect(queryRaw.mock.calls[0].slice(1)).toEqual([
+      'org-1',
+      'real-building',
+      'real-unit',
+      'person-1',
+      'qr_pass',
+      'pass-1',
+      'rejected',
+      JSON.stringify({ reason: 'building_mismatch' }),
+      'declared-building',
+      'declared-unit',
+    ]);
+    expect(findUniqueOrThrow).not.toHaveBeenCalled();
+    expect(findUnique).not.toHaveBeenCalled();
+  });
+
   // ==========================================
   // PRUEBA 2: ERROR DEL EMISOR
   // ==========================================
@@ -128,6 +205,33 @@ describe('AuditService', () => {
 
     await expect(
       service.emit(tx, userEvent),
+    ).rejects.toThrow(
+      'El emisor de auditoría no devolvió un identificador',
+    );
+
+    expect(findUniqueOrThrow).not.toHaveBeenCalled();
+  });
+
+  it('rechaza una respuesta operativa sin identificador', async () => {
+    const queryRaw = vi.fn().mockResolvedValue([]);
+    const findUniqueOrThrow = vi.fn();
+    const tx = {
+      $queryRaw: queryRaw,
+      event: { findUniqueOrThrow },
+    } as unknown as Prisma.TransactionClient;
+
+    await expect(
+      service.emit(tx, {
+        orgId: 'org-1',
+        buildingId: 'building-1',
+        unitId: 'unit-1',
+        actorKind: ActorKind.USER,
+        actorPersonId: 'person-1',
+        entityType: 'visit',
+        entityId: 'visit-1',
+        action: 'created',
+        payload: {},
+      }),
     ).rejects.toThrow(
       'El emisor de auditoría no devolvió un identificador',
     );
