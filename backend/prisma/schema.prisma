@@ -292,7 +292,10 @@ model Space {
   description              String?
   capacity                 Int
   minAdvanceMinutes        Int     @map("min_advance_minutes")
+  maxAdvanceMinutes        Int     @default(43200) @map("max_advance_minutes")
   maxDurationMinutes       Int     @map("max_duration_minutes")
+  openingMinute            Int     @default(0) @map("opening_minute")
+  closingMinute            Int     @default(1440) @map("closing_minute")
   cancellationLimitMinutes Int     @map("cancellation_limit_minutes")
   isActive                 Boolean @default(true) @map("is_active")
 
