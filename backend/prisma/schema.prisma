@@ -97,6 +97,7 @@ model Person {
   assignedTickets     Ticket[]         @relation("TicketAssignedTo")
   ticketComments      TicketComment[]
   uploadedAttachments Attachment[]
+  pickedUpDeliveries  Delivery[]       @relation("DeliveryPickedUpByPerson")
   events              Event[]
 
   @@unique([orgId, id])
@@ -330,33 +331,43 @@ model Reservation {
 }
 
 model Delivery {
-  id                String         @id @default(uuid()) @db.Uuid
-  orgId             String         @map("org_id") @db.Uuid
-  buildingId        String         @map("building_id") @db.Uuid
-  unitId            String         @map("unit_id") @db.Uuid
-  receivedByStaffId String         @map("received_by_staff_id") @db.Uuid
-  pickedUpByStaffId String?        @map("picked_up_by_staff_id") @db.Uuid
-  description       String?
-  carrier           String?
-  trackingNumber    String?        @map("tracking_number")
-  status            DeliveryStatus @default(RECEIVED)
-  receivedAt        DateTime       @default(now()) @map("received_at") @db.Timestamptz(3)
-  notifiedAt        DateTime?      @map("notified_at") @db.Timestamptz(3)
-  pickedUpAt        DateTime?      @map("picked_up_at") @db.Timestamptz(3)
-  pickupCodeHash    String?        @map("pickup_code_hash")
-  pickupMethod      PickupMethod?  @map("pickup_method")
+  id                           String         @id @default(uuid()) @db.Uuid
+  orgId                        String         @map("org_id") @db.Uuid
+  buildingId                   String         @map("building_id") @db.Uuid
+  unitId                       String?        @map("unit_id") @db.Uuid
+  receivedByStaffId            String         @map("received_by_staff_id") @db.Uuid
+  pickedUpByStaffId            String?        @map("picked_up_by_staff_id") @db.Uuid
+  pickedUpByPersonId           String?        @map("picked_up_by_person_id") @db.Uuid
+  pickedUpByPersonName         String?        @map("picked_up_by_person_name")
+  description                  String?
+  carrier                      String?
+  type                         String?
+  trackingNumber               String?        @map("tracking_number")
+  status                       DeliveryStatus @default(RECEIVED)
+  receivedAt                   DateTime       @default(now()) @map("received_at") @db.Timestamptz(3)
+  notifiedAt                   DateTime?      @map("notified_at") @db.Timestamptz(3)
+  pickedUpAt                   DateTime?      @map("picked_up_at") @db.Timestamptz(3)
+  pickupCodeHash               String?        @map("pickup_code_hash")
+  pickupMethod                 PickupMethod?  @map("pickup_method")
+  pickupFailedAttempts         Int            @default(0) @map("pickup_failed_attempts")
+  pickupAttemptWindowStartedAt DateTime?      @map("pickup_attempt_window_started_at") @db.Timestamptz(3)
 
-  unit       Unit   @relation(fields: [orgId, buildingId, unitId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
-  receivedBy Staff  @relation("DeliveryReceivedBy", fields: [orgId, buildingId, receivedByStaffId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
+  unit Unit? @relation(fields: [orgId, buildingId, unitId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  receivedBy Staff @relation("DeliveryReceivedBy", fields: [orgId, buildingId, receivedByStaffId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
+
   pickedUpBy Staff? @relation("DeliveryPickedUpBy", fields: [orgId, buildingId, pickedUpByStaffId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  pickedUpByPerson Person? @relation("DeliveryPickedUpByPerson", fields: [orgId, pickedUpByPersonId], references: [orgId, id], onDelete: Restrict, onUpdate: Restrict)
 
   attachments Attachment[]
 
-  @@unique([orgId, buildingId, unitId, id])
+  @@unique([orgId, buildingId, id])
   @@index([orgId, buildingId, status])
   @@index([unitId, receivedAt])
   @@index([receivedByStaffId])
   @@index([pickedUpByStaffId])
+  @@index([orgId, pickedUpByPersonId])
   @@map("deliveries")
 }
 
@@ -451,7 +462,7 @@ model Attachment {
   id                 String         @id @default(uuid()) @db.Uuid
   orgId              String         @map("org_id") @db.Uuid
   buildingId         String         @map("building_id") @db.Uuid
-  unitId             String         @map("unit_id") @db.Uuid
+  unitId             String?        @map("unit_id") @db.Uuid
   ticketId           String?        @map("ticket_id") @db.Uuid
   deliveryId         String?        @map("delivery_id") @db.Uuid
   uploadedByPersonId String         @map("uploaded_by_person_id") @db.Uuid
@@ -463,9 +474,11 @@ model Attachment {
   sizeBytes          Int            @map("size_bytes")
   createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  ticket     Ticket?   @relation(fields: [orgId, buildingId, unitId, ticketId], references: [orgId, buildingId, unitId, id], onDelete: Restrict, onUpdate: Restrict)
-  delivery   Delivery? @relation(fields: [orgId, buildingId, unitId, deliveryId], references: [orgId, buildingId, unitId, id], onDelete: Restrict, onUpdate: Restrict)
-  uploadedBy Person    @relation(fields: [orgId, uploadedByPersonId], references: [orgId, id], onDelete: Restrict, onUpdate: Restrict)
+  ticket Ticket? @relation(fields: [orgId, buildingId, unitId, ticketId], references: [orgId, buildingId, unitId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  delivery Delivery? @relation(fields: [orgId, buildingId, deliveryId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  uploadedBy Person @relation(fields: [orgId, uploadedByPersonId], references: [orgId, id], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([bucket, storagePath])
   @@index([orgId, buildingId, unitId])
