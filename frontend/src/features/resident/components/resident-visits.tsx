@@ -4,13 +4,18 @@ import Link from 'next/link';
 import { useState } from 'react';
 import {
   Check,
-  ChevronDown,
   Clock3,
   QrCode,
   Share2,
   UserRound,
   X,
 } from 'lucide-react';
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from '@/shared/components/ui/accordion';
 import { Badge } from '@/shared/components/ui/badge';
 import { useResidentDemo } from '../context/resident-demo-context';
 import type { ResidentVisitData, ResidentVisitPass } from '../types/resident-pass';
@@ -68,6 +73,8 @@ export function ResidentVisits() {
   const { visits: createdVisits } = useResidentDemo();
   const [tab, setTab] = useState<VisitTab>('active');
   const [cancelledIds, setCancelledIds] = useState<string[]>([]);
+  const [cancelledPassCodes, setCancelledPassCodes] = useState<string[]>([]);
+  const [selectedPassCode, setSelectedPassCode] = useState<string | null>(null);
   const [feedback, setFeedback] = useState('');
   const currentActiveVisits = [...createdVisits, ...activeVisits].filter(
     (visit) => !cancelledIds.includes(visit.id),
@@ -117,6 +124,14 @@ export function ResidentVisits() {
   function cancelVisit(id: string) {
     setCancelledIds((current) => [...current, id]);
     setFeedback('La visita se canceló en esta vista de demostración.');
+  }
+
+  function cancelPass(code: string) {
+    setCancelledPassCodes((current) =>
+      current.includes(code) ? current : [...current, code],
+    );
+    setSelectedPassCode(null);
+    setFeedback('La fecha del pase se canceló en esta vista de demostración.');
   }
 
   return (
@@ -249,40 +264,86 @@ export function ResidentVisits() {
                 </div>
 
                 {visit.recurring ? (
-                  <details className="group mt-3 rounded-xl bg-[#FBFBF9]">
-                    <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-sm font-medium [&::-webkit-details-marker]:hidden">
-                      Ver los {visitPasses.length} pases
-                      <ChevronDown
-                        aria-hidden="true"
-                        size={17}
-                        className="transition-transform group-open:rotate-180"
-                      />
-                    </summary>
-                    <ul className="space-y-2 px-3 pb-3">
-                      {visitPasses.map((pass) => (
-                        <li
-                          key={pass.code}
-                          className="flex items-center justify-between gap-2 border-t border-[#E8E8E3] pt-2 text-xs"
-                        >
-                          <span>
-                            <span className="block font-medium">{pass.date}</span>
-                            <Link
-                              href={`/resident/passes/${pass.code}`}
-                              className="inline-block rounded-md bg-[#FFF1EB] px-2 py-1 font-mono font-semibold text-[#9F2D00]"
-                            >
-                              #{pass.code}
-                            </Link>
+                  <Accordion className="mt-3 overflow-hidden rounded-xl border-[#F4C8B8] bg-white">
+                    <AccordionItem value={`passes-${visit.id}`} className="border-0">
+                      <AccordionTrigger className="items-center border-0 bg-[#FFF1EB] px-3 py-2.5 text-sm font-semibold text-[#9F2D00] hover:no-underline">
+                        <span className="flex items-center gap-1.5">
+                          Ver los
+                          <span className="rounded-full bg-[#CA3500] px-2 py-0.5 text-xs font-bold text-white">
+                            {visitPasses.length}
                           </span>
-                          <Badge
-                            variant="outline"
-                            className={`h-6 px-2 ${passStateClasses[pass.state]}`}
-                          >
-                            {pass.state}
-                          </Badge>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
+                          pases
+                        </span>
+                      </AccordionTrigger>
+                      <AccordionContent className="px-0">
+                        <ul className="divide-y divide-[#E8E8E3] border-t border-[#E8E8E3]">
+                          {visitPasses.map((pass) => {
+                            const passState = cancelledPassCodes.includes(pass.code)
+                              ? 'Cancelado'
+                              : pass.state;
+                            const canAccessPass = passState === 'Vigente';
+                            const isSelected = selectedPassCode === pass.code;
+                            const detailsId = `pass-actions-${pass.code}`;
+
+                            return (
+                              <li key={pass.code}>
+                                <button
+                                  type="button"
+                                  aria-expanded={canAccessPass && isSelected}
+                                  aria-controls={canAccessPass ? detailsId : undefined}
+                                  disabled={!canAccessPass}
+                                  onClick={() =>
+                                    setSelectedPassCode((current) =>
+                                      current === pass.code ? null : pass.code,
+                                    )
+                                  }
+                                  className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left outline-none transition-colors enabled:hover:bg-[#FBFBF9] enabled:focus-visible:ring-2 enabled:focus-visible:ring-inset enabled:focus-visible:ring-[#CA3500] disabled:cursor-default"
+                                >
+                                  <span className="min-w-0">
+                                    <span className="block text-sm leading-5 text-[#0C0C09]">
+                                      {pass.date}
+                                    </span>
+                                    <span className="block font-mono text-xs font-semibold text-[#5C5C4C]">
+                                      #{pass.code}
+                                    </span>
+                                  </span>
+                                  <Badge
+                                    variant="outline"
+                                    className={`h-6 shrink-0 px-2 text-xs font-medium ${passStateClasses[passState]}`}
+                                  >
+                                    {passState === 'Vigente' && (
+                                      <span className="mr-1.5 size-2 rounded-full bg-[#15803D]" />
+                                    )}
+                                    {passState}
+                                  </Badge>
+                                </button>
+                                {canAccessPass && isSelected && (
+                                  <div
+                                    id={detailsId}
+                                    className="flex items-center gap-4 px-3 pb-2.5 text-xs font-medium"
+                                  >
+                                    <Link
+                                      href={`/resident/passes/${pass.code}`}
+                                      className="text-[#CA3500] underline underline-offset-2"
+                                    >
+                                      Ver QR
+                                    </Link>
+                                    <button
+                                      type="button"
+                                      onClick={() => cancelPass(pass.code)}
+                                      className="text-[#CA3500] underline underline-offset-2"
+                                    >
+                                      Cancelar fecha
+                                    </button>
+                                  </div>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </AccordionContent>
+                    </AccordionItem>
+                  </Accordion>
                 ) : (
                   <p className="mt-3 flex items-center justify-between rounded-xl border border-[#F4C8B8] bg-[#FFF7F2] px-3 py-2.5">
                     <span className="text-xs font-medium text-[#5C5C4C]">Código manual</span>
@@ -292,34 +353,35 @@ export function ResidentVisits() {
                   </p>
                 )}
 
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  <Link
-                    href={`/resident/passes/${visit.code}`}
-                    className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[#E8E8E3] text-sm font-medium text-[#0C0C09]"
-                  >
-                    <QrCode aria-hidden="true" size={16} />
-                    {visit.recurring ? 'Ver QR' : 'Ver pase'}
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isCancelled) return;
-                      cancelVisit(visit.id);
-                    }}
-                    disabled={isCancelled || tab === 'history'}
-                    className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[#E8E8E3] text-sm font-medium text-[#5C5C4C] disabled:opacity-50"
-                  >
-                    {isCancelled ? <X aria-hidden="true" size={16} /> : <X aria-hidden="true" size={16} />}
-                    {isCancelled ? 'Cancelado' : 'Cancelar'}
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void shareVisit(visit)}
-                  className="mt-2 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl text-sm font-medium text-[#CA3500]"
-                >
-                  <Share2 aria-hidden="true" size={16} /> Compartir QR
-                </button>
+                {!visit.recurring && (
+                  <>
+                    <div className="mt-3 grid grid-cols-2 gap-2">
+                      <Link
+                        href={`/resident/passes/${visit.code}`}
+                        className="flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[#CA3500] text-sm font-semibold text-white transition-colors hover:bg-[#9F2D00]"
+                      >
+                        <QrCode aria-hidden="true" size={16} />
+                        Ver pase
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => cancelVisit(visit.id)}
+                        disabled={isCancelled || tab === 'history'}
+                        className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[#E8E8E3] text-sm font-medium text-[#5C5C4C] disabled:opacity-50"
+                      >
+                        <X aria-hidden="true" size={16} />
+                        {isCancelled ? 'Cancelado' : 'Cancelar'}
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void shareVisit(visit)}
+                      className="mt-2 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl text-sm font-medium text-[#CA3500]"
+                    >
+                      <Share2 aria-hidden="true" size={16} /> Compartir QR
+                    </button>
+                  </>
+                )}
               </article>
             );
           })
