@@ -33,6 +33,11 @@ import {
   RlsContextService,
 } from './rls-context.service.js';
 
+import {
+  validateReservationLimits,
+  validateReservationWindow,
+} from '../models/space-rules.model.js';
+
 const statusNames = {
   [ReservationStatus.CONFIRMED]: 'confirmada',
   [ReservationStatus.CANCELLED]: 'cancelada',
@@ -276,7 +281,10 @@ export class ReservationsService {
           }
 
           const access = await tx.$queryRaw<
-            { allowed: boolean }[]
+            {
+              allowed: boolean;
+              timeZone: string;
+            }[]
           >`
             SELECT
               ediflow_private.can_access_unit(
@@ -284,20 +292,47 @@ export class ReservationsService {
                 ${space.buildingId}::uuid,
                 ${input.unitId}::uuid,
                 'resident'
-              ) AS allowed
+              ) AS allowed,
+
+              ediflow_private.local_timezone()
+                AS "timeZone"
           `;
 
-          if (access[0]?.allowed !== true) {
+          const accessInfo = access[0];
+
+          if (accessInfo?.allowed !== true) {
             throw new ForbiddenException(
               'Unidad no autorizada para reservar este espacio',
             );
           }
 
+          const now = new Date();
+
           if (
-            input.startsAt.getTime() <= Date.now()
+            input.startsAt.getTime() <= now.getTime()
           ) {
             throw new BadRequestException(
               'La reserva debe comenzar en el futuro',
+            );
+          }
+
+          // ED-211: validar las reglas vigentes del espacio.
+
+          const violation =
+            validateReservationLimits(
+              space,
+              input,
+              now,
+            ) ??
+            validateReservationWindow(
+              space,
+              input,
+              accessInfo.timeZone,
+            );
+
+          if (violation) {
+            throw new BadRequestException(
+              violation,
             );
           }
 

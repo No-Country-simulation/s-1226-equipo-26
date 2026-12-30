@@ -420,6 +420,23 @@ describe('ED-210 Reservas (e2e)', () => {
         orgId: ids.org,
       },
     });
+
+    // ED-211: restaurar las reglas del espacio
+    // de prueba antes de cada escenario.
+
+    await fixtureDb.space.update({
+      where: {
+        id: ids.space,
+      },
+      data: {
+        capacity: 20,
+        minAdvanceMinutes: 0,
+        maxAdvanceMinutes: 43200,
+        maxDurationMinutes: 240,
+        openingMinute: 0,
+        closingMinute: 1440,
+      },
+    });
   });
 
   // ==========================================
@@ -676,6 +693,168 @@ describe('ED-210 Reservas (e2e)', () => {
   // ==========================================
   // 6. CONSTRAINT DE EXCLUSION
   // ==========================================
+
+  describe('ED-211 Validacion de reglas de espacios', () => {
+    const localDay = new Date(baseTime)
+      .toISOString()
+      .slice(0, 10);
+
+    const nextDay = new Date(baseTime + 24 * HOUR)
+      .toISOString()
+      .slice(0, 10);
+
+    it.each([
+      {
+        label: 'capacidad excedida',
+        rules: {
+          capacity: 2,
+        },
+        changes: {
+          guestCount: 3,
+        },
+        code: 'SPACE_CAPACITY_EXCEEDED',
+      },
+      {
+        label: 'duracion maxima excedida',
+        rules: {
+          maxDurationMinutes: 60,
+        },
+        changes: {},
+        code: 'SPACE_MAX_DURATION_EXCEEDED',
+      },
+      {
+        label: 'anticipacion minima insuficiente',
+        rules: {
+          minAdvanceMinutes: 8 * 24 * 60,
+        },
+        changes: {},
+        code: 'SPACE_MIN_ADVANCE_NOT_MET',
+      },
+      {
+        label: 'anticipacion maxima excedida',
+        rules: {
+          maxAdvanceMinutes: 6 * 24 * 60,
+        },
+        changes: {},
+        code: 'SPACE_MAX_ADVANCE_EXCEEDED',
+      },
+      {
+        label: 'reserva fuera del horario permitido',
+        rules: {
+          openingMinute: 480,
+          closingMinute: 1200,
+        },
+        changes: {
+          startsAt: `${localDay}T07:00:00-03:00`,
+          endsAt: `${localDay}T08:00:00-03:00`,
+        },
+        code: 'SPACE_OUTSIDE_ALLOWED_HOURS',
+      },
+    ])('rechaza $label', async ({
+      rules,
+      changes,
+      code,
+    }) => {
+      await fixtureDb.space.update({
+        where: {
+          id: ids.space,
+        },
+        data: rules,
+      });
+
+      const response = await create(
+        resident,
+        body(changes),
+      ).expect(400);
+
+      expect(response.body).toMatchObject({
+        code,
+        message: expect.any(String),
+      });
+
+      const count =
+        await fixtureDb.reservation.count({
+          where: {
+            spaceId: ids.space,
+          },
+        });
+
+      expect(count).toBe(0);
+    });
+
+    it('acepta capacidad, duracion y horarios exactos', async () => {
+      await fixtureDb.space.update({
+        where: {
+          id: ids.space,
+        },
+        data: {
+          capacity: 10,
+          maxDurationMinutes: 120,
+          openingMinute: 480,
+          closingMinute: 600,
+        },
+      });
+
+      await create(
+        resident,
+        body({
+          guestCount: 10,
+          startsAt: `${localDay}T08:00:00-03:00`,
+          endsAt: `${localDay}T10:00:00-03:00`,
+        }),
+      ).expect(201);
+
+      const count =
+        await fixtureDb.reservation.count({
+          where: {
+            spaceId: ids.space,
+          },
+        });
+
+      expect(count).toBe(1);
+    });
+
+    it('acepta una franja que cruza medianoche', async () => {
+      await fixtureDb.space.update({
+        where: {
+          id: ids.space,
+        },
+        data: {
+          openingMinute: 1320,
+          closingMinute: 120,
+          maxDurationMinutes: 240,
+        },
+      });
+
+      await create(
+        resident,
+        body({
+          startsAt: `${localDay}T22:00:00-03:00`,
+          endsAt: `${nextDay}T02:00:00-03:00`,
+        }),
+      ).expect(201);
+    });
+
+    it('interpreta correctamente horarios enviados en UTC', async () => {
+      await fixtureDb.space.update({
+        where: {
+          id: ids.space,
+        },
+        data: {
+          openingMinute: 480,
+          closingMinute: 600,
+        },
+      });
+
+      await create(
+        resident,
+        body({
+          startsAt: `${localDay}T11:00:00Z`,
+          endsAt: `${localDay}T13:00:00Z`,
+        }),
+      ).expect(201);
+    });
+  });
 
   it('el constraint de exclusion existe y esta validado', async () => {
     const rows = await fixtureDb.$queryRaw<
