@@ -92,7 +92,7 @@ test.describe('ED-109 · interacción de Portería (API simulada)', () => {
       await page.route('**/access-events/check-in', (route) => route.fulfill({ status: 409, json: { code, message: code } }));
       await page.getByLabel('Código de seis dígitos').fill('123456');
       await page.getByRole('button', { name: 'Registrar entrada', exact: true }).click();
-      await expect(page.getByRole('alert')).toContainText(text);
+      await expect(page.getByRole('main').getByRole('alert')).toContainText(text);
       await expect(page.getByText('Ingreso registrado')).not.toBeVisible();
     });
   }
@@ -101,7 +101,7 @@ test.describe('ED-109 · interacción de Portería (API simulada)', () => {
     await expect(page.getByText('Segunda visita', { exact: true })).toBeVisible();
     await page.route('**/porteria/board?*', (route) => route.fulfill({ status: 403, json: { message: 'Forbidden' } }));
     await page.getByRole('button', { name: 'Actualizar', exact: true }).click();
-    await expect(page.getByRole('alert')).toContainText('turno vigente');
+    await expect(page.getByRole('main').getByRole('alert')).toContainText('turno vigente');
     await expect(page.getByRole('button', { name: 'Registrar salida' })).toHaveCount(0);
   });
 
@@ -113,9 +113,9 @@ test.describe('ED-109 · interacción de Portería (API simulada)', () => {
       });
     });
     await page.getByRole('button', { name: 'Activar cámara' }).click();
-    await expect(page.getByRole('alert')).toContainText('Permiso de cámara denegado');
+    await expect(page.getByRole('main').getByRole('alert')).toContainText('Permiso de cámara denegado');
     await page.getByRole('button', { name: 'Código manual', exact: true }).click();
     await expect(page.getByLabel('Código de seis dígitos')).toBeFocused();
-    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0);
   });
 });
