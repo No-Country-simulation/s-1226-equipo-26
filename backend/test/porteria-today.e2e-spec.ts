@@ -692,4 +692,35 @@ describe('R-ACC-13 · GET /porteria/visits/today HTTP + DB', () => {
     const after = await writeSnapshot();
     expect(after).toEqual(before);
   });
+
+  it('ED-109: tablero entrega el contrato sin secretos y respeta edificio/turno', async () => {
+    const before = await writeSnapshot();
+    const response = await request(http.getHttpServer()).get('/porteria/board')
+      .set('Authorization', `Bearer ${PORTER_TOKEN}`)
+      .query({ buildingId: ids.building });
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      buildingId: ids.building, inside: [], insideCount: 0, expectedCount: 4,
+    });
+    expect(response.body.expected).toHaveLength(4);
+    const serialized = JSON.stringify(response.body);
+    for (const forbidden of ['qrToken', 'manualCode', 'nonce', 'tokenHash', ids.otherBuildingVisit, ids.externalVisit]) {
+      expect(serialized).not.toContain(forbidden);
+    }
+    for (const buildingId of [ids.otherBuilding, ids.expiredBuilding, ids.externalBuilding]) {
+      const denied = await request(http.getHttpServer()).get('/porteria/board')
+        .set('Authorization', `Bearer ${PORTER_TOKEN}`).query({ buildingId });
+      expect(denied.status).toBe(403);
+    }
+    expect(await writeSnapshot()).toEqual(before);
+  });
+
+  it('ED-109: tablero exige edificio, autenticación y rol de portería', async () => {
+    expect((await request(http.getHttpServer()).get('/porteria/board')
+      .set('Authorization', `Bearer ${PORTER_TOKEN}`)).status).toBe(400);
+    expect((await request(http.getHttpServer()).get('/porteria/board')
+      .query({ buildingId: ids.building })).status).toBe(401);
+    expect((await request(http.getHttpServer()).get('/porteria/board')
+      .set('Authorization', `Bearer ${RESIDENT_TOKEN}`).query({ buildingId: ids.building })).status).toBe(403);
+  });
 });

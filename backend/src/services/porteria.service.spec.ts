@@ -34,6 +34,7 @@ function makeVisitRow(overrides: Record<string, unknown> = {}) {
 
 describe('PorteriaService', () => {
   const queryRaw = vi.fn();
+  const findEntries = vi.fn();
 
   // Mock de RlsContextService: ejecuta la operación directamente con un tx mock.
   const rls = {
@@ -42,7 +43,10 @@ describe('PorteriaService', () => {
         _identity: unknown,
         operation: (tx: Prisma.TransactionClient) => Promise<unknown>,
       ) => {
-        const tx = { $queryRaw: queryRaw } as unknown as Prisma.TransactionClient;
+        const tx = {
+          $queryRaw: queryRaw,
+          accessEvent: { findMany: findEntries },
+        } as unknown as Prisma.TransactionClient;
         return operation(tx);
       },
     ),
@@ -100,4 +104,62 @@ describe('PorteriaService', () => {
     expect(result).toEqual({ kind: 'ok', visits: [] });
   });
 
+  it('no consulta datos del tablero sin turno autorizado', async () => {
+    queryRaw.mockResolvedValueOnce([{ allowed: false }]);
+    expect(await service.getBoard(porter, BUILDING_ID)).toEqual({
+      kind: 'forbidden',
+    });
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+    expect(findEntries).not.toHaveBeenCalled();
+  });
+
+  it('separa esperadas e ingresos abiertos y conserva ingresos de días anteriores', async () => {
+    queryRaw.mockResolvedValueOnce([{ allowed: true }]);
+    queryRaw.mockResolvedValueOnce([
+      makeVisitRow(),
+      makeVisitRow({ id: 'cancelled', status: 'cancelada' }),
+      makeVisitRow({ id: 'started', status: 'en_curso' }),
+    ]);
+    findEntries.mockResolvedValueOnce([
+      {
+        id: 'entry-1',
+        orgId: 'org-A',
+        buildingId: BUILDING_ID,
+        unitId: 'unit-1',
+        passId: 'pass-1',
+        staffId: 'staff-1',
+        occurredAt: new Date('2026-12-20T01:00:00Z'),
+        pass: { visit: { visitorName: 'Visita de ayer' } },
+      },
+    ]);
+    const result = await service.getBoard(porter, BUILDING_ID);
+    if (result.kind !== 'ok') throw new Error('Tablero no autorizado');
+    expect(result.board.expected.map((visit) => visit.id)).toEqual(['visit-1']);
+    expect(result.board.expectedCount).toBe(1);
+    expect(result.board.insideCount).toBe(1);
+    expect(result.board.inside[0]).toEqual({
+      visitorName: 'Visita de ayer',
+      entry: {
+        id: 'entry-1',
+        orgId: 'org-A',
+        buildingId: BUILDING_ID,
+        unitId: 'unit-1',
+        passId: 'pass-1',
+        staffId: 'staff-1',
+        direction: 'in',
+        closedAt: null,
+        occurredAt: '2026-12-20T01:00:00.000Z',
+      },
+    });
+    expect(findEntries).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          orgId: 'org-A',
+          buildingId: BUILDING_ID,
+          direction: 'IN',
+          closedAt: null,
+        },
+      }),
+    );
+  });
 });

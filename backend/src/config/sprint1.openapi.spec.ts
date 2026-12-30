@@ -325,14 +325,14 @@ describe('T-52 · R-ACC-13 · contrato OpenAPI de precache de portería', () => 
     }
   });
 
-  it('R-ACC-13: getPorteriaBoard NO marca buildingId como requerido (sin cambio)', () => {
+  it('ED-109: getPorteriaBoard exige buildingId para seleccionar ingresos abiertos', () => {
     const get = operation(boardPath);
     const buildingIdParam = get.parameters?.find(
       (p) => p.name === 'buildingId' && p.in === 'query',
     );
 
     expect(buildingIdParam).toBeDefined();
-    expect(buildingIdParam?.required).toBe(false);
+    expect(buildingIdParam?.required).toBe(true);
   });
 
   it('R-ACC-13: otros endpoints con query params conservan required: false', () => {
