@@ -101,7 +101,6 @@ export function ResidentPass({ code }: { code: string }) {
           <span className="size-2 rounded-full bg-[#15803D]" />
           Pase generado
         </span>
-        <span className="font-mono text-xs font-medium text-[#5C5C4C]">Ediflow Pass</span>
       </header>
 
       <main className="flex flex-1 flex-col justify-center py-3">

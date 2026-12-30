@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import {
-  CalendarDays,
   Check,
   ChevronDown,
   Clock3,
@@ -123,19 +122,9 @@ export function ResidentVisits() {
   return (
     <div className="space-y-5 px-4 pb-6 pt-5">
       <header className="flex items-center justify-between gap-3">
-        <div>
-          <h1 className="font-[family-name:var(--font-heading)] text-2xl font-semibold tracking-tight">
-            Visitas y Pases
-          </h1>
-          <p className="mt-1 text-sm text-[#5C5C4C]">Torre Andes · Unidad 402</p>
-        </div>
-        <Link
-          href="/resident/visits/new"
-          className="flex size-10 shrink-0 items-center justify-center rounded-full border border-[#E8E8E3] bg-white text-[#5C5C4C]"
-          aria-label="Nueva preautorización"
-        >
-          <CalendarDays aria-hidden="true" size={19} />
-        </Link>
+        <h1 className="font-[family-name:var(--font-heading)] text-2xl font-semibold tracking-tight">
+          Visitas y Pases
+        </h1>
       </header>
 
       <Link
@@ -253,7 +242,10 @@ export function ResidentVisits() {
                   <p className="flex items-center gap-2">
                     <Clock3 aria-hidden="true" size={15} /> {visit.date} · {visit.time}
                   </p>
-                  <p className="text-xs">Motivo: {visit.reason}</p>
+                  <p className="rounded-lg bg-[#F4F4F0] px-3 py-2 text-sm font-medium text-[#29291F]">
+                    <span className="text-[#5C5C4C]">Motivo: </span>
+                    {visit.reason}
+                  </p>
                 </div>
 
                 {visit.recurring ? (
@@ -276,7 +268,7 @@ export function ResidentVisits() {
                             <span className="block font-medium">{pass.date}</span>
                             <Link
                               href={`/resident/passes/${pass.code}`}
-                              className="font-mono text-[#CA3500]"
+                              className="inline-block rounded-md bg-[#FFF1EB] px-2 py-1 font-mono font-semibold text-[#9F2D00]"
                             >
                               #{pass.code}
                             </Link>
@@ -292,8 +284,11 @@ export function ResidentVisits() {
                     </ul>
                   </details>
                 ) : (
-                  <p className="mt-3 rounded-xl bg-[#FBFBF9] px-3 py-2 text-xs text-[#5C5C4C]">
-                    Código manual <span className="ml-1 font-mono font-semibold text-[#CA3500]">{formatCode(visit.code)}</span>
+                  <p className="mt-3 flex items-center justify-between rounded-xl border border-[#F4C8B8] bg-[#FFF7F2] px-3 py-2.5">
+                    <span className="text-xs font-medium text-[#5C5C4C]">Código manual</span>
+                    <span className="font-mono text-base font-bold tracking-wider text-[#9F2D00]">
+                      {formatCode(visit.code)}
+                    </span>
                   </p>
                 )}
 

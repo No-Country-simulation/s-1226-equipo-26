@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { useState } from 'react';
 import {
   ArrowRight,
-  Bell,
   Building2,
   CalendarDays,
   Check,
@@ -25,23 +24,6 @@ export function ResidentHome() {
 
   return (
     <div className="space-y-5 px-4 pb-6 pt-5">
-      <section className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-sm text-[#5C5C4C]">Torre Andes · Unidad 402</p>
-          <h1 className="mt-1 font-[family-name:var(--font-heading)] text-2xl font-semibold tracking-tight">
-            Hola, Exequiel
-          </h1>
-        </div>
-        <button
-          type="button"
-          aria-label="Notificaciones"
-          className="relative flex size-10 shrink-0 items-center justify-center rounded-full border border-[#E8E8E3] bg-white text-[#5C5C4C]"
-        >
-          <Bell aria-hidden="true" size={19} />
-          <span className="absolute right-2 top-2 size-2 rounded-full bg-[#CA3500]" />
-        </button>
-      </section>
-
       <section className="rounded-2xl bg-[#CA3500] p-5 text-white shadow-sm">
         <div className="flex items-center gap-2 text-sm text-white/80">
           <Building2 aria-hidden="true" size={16} />
