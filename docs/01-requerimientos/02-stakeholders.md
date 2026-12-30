@@ -10,7 +10,7 @@ fecha: 2026-12-12
 | --- | --- | --- | --- |
 | Administración del edificio | Ver el estado completo de cada unidad y responder consultas con evidencia | Información en cinco lugares; sin historial de quién hizo qué | Alto: superficies `/admin` y Ficha 360 |
 | Portería / recepción | Validar un acceso en segundos y dejar registro sin escribir de más | Registros manuales incompletos, demoras, autorizaciones que no puede verificar | Alto: `/porteria`, tablet, check-in en ≤ 3 taps |
-| Residente (propietario o inquilino) | Autorizar visitas, saber si tiene paquetes, reservar, reportar | Depende de llamar o escribir por WhatsApp; no sabe el estado de su solicitud | Alto: `/resident` PWA |
+| Residente (propietario o inquilino) | Autorizar visitas, saber si tiene paquetes, reservar, reportar | Depende de llamar o escribir por WhatsApp; no sabe el estado de su solicitud | Alto: `/app` PWA |
 | Personal de turno y proveedores | Ser identificados al ingresar | Turnos y accesos no constan en ningún sistema | Medio: `staff`, `shifts` |
 | Equipo del proyecto (Design, FE, BE, QA) | Un alcance congelado y trazable para no inventar | Cada uno interpreta el backlog a su manera | Alto: estos documentos |
 | Docente / evaluador de la simulación | Evidencia de gates y artefactos firmados | — | Medio: estados y versiones de cada documento |

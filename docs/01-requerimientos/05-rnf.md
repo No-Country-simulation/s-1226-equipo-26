@@ -36,7 +36,7 @@ Cada RNF lleva una **métrica verificable**. Sin métrica no es un RNF, es un de
 | RNF-11 | Check-in en tres toques o menos | Un ingreso completo desde el escaneo: ≤ 3 interacciones | ED-109 |
 | RNF-12 | Operable en la tablet de portería | Objetivos táctiles ≥ 44×44 px, contraste ≥ 4,5:1, legible a 1 m | ED-101, ED-401 |
 | RNF-13 | Fallback sin cámara | Si el escaneo falla, el ingreso se completa por código manual en ≤ 3 toques más | ED-109, ED-120 |
-| RNF-14 | Residente instalable | La PWA de `/resident` se instala y abre sin barra de navegador en Android e iOS | ED-105 |
+| RNF-14 | Residente instalable | La PWA de `/app` se instala y abre sin barra de navegador en Android e iOS | ED-105 |
 | RNF-15 | Accesibilidad | Las tres superficies cumplen WCAG 2.1 AA en navegación por teclado, foco visible y contraste | ED-401 |
 | RNF-16 | Idioma de la interfaz | 100 % de los textos visibles en español, sin claves de traducción crudas ni placeholders | ED-401 |
 

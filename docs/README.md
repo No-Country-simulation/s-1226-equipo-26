@@ -54,7 +54,7 @@ Un principio nuevo se añade aquí y se cita desde el ADR o el `RN-xx` que lo or
 | --- | --- | --- | --- |
 | Administración | Desktop | `/admin` | Edificios, unidades, personas, membresías, personal, reglas, tickets |
 | Portería | Tablet | `/porteria` | Validar pases, registrar ingreso/egreso, recibir deliveries |
-| Residente (propietario o inquilino) | PWA mobile | `/resident/home` | Preautorizar visitas, ver pases, ver sus deliveries, reservar, crear tickets |
+| Residente (propietario o inquilino) | PWA mobile | `/app` | Preautorizar visitas, ver pases, ver sus deliveries, reservar, crear tickets |
 | Sistema | — | — | Emite eventos, notifica, ejecuta jobs de recordatorio |
 
 ## 4. Matriz de trazabilidad
