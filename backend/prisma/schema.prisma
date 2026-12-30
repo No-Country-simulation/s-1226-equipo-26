@@ -66,6 +66,7 @@ model Unit {
   events       Event[]
 
   @@unique([orgId, buildingId, id])
+  @@unique([buildingId, code], map: "units_building_code_unique")
   @@index([orgId, buildingId, towerId])
   @@map("units")
 }

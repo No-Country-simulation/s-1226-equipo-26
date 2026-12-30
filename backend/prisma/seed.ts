@@ -535,7 +535,8 @@ async function main() {
       for (const [towerIndex, tower] of [towerA, towerB].entries()) {
         for (let floor = 1; floor <= 10; floor++) {
           for (let apartment = 1; apartment <= 3; apartment++) {
-            const code = `${floor}${String(apartment).padStart(2, '0')}`;
+            const number = `${floor}${String(apartment).padStart(2, '0')}`;
+            const code = towerIndex === 0 ? number : `B-${number}`;
             const id = seedId(100 + towerIndex * 30 + (floor - 1) * 3 + apartment);
 
             await tx.unit.upsert({

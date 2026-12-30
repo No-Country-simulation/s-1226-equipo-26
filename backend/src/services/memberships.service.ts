@@ -28,7 +28,7 @@ import type {
 import {
   formatDateOnly,
   type MembershipCreateInput,
-  type MembershipCloseInput,
+  type MembershipUpdateInput,
 } from '../models/membership.model.js';
 
 import {
@@ -182,7 +182,7 @@ export class MembershipsService {
 
       if (overlap) {
         throw new ConflictException(
-          'Existe una membresia superpuesta',
+          'Existe una membresía superpuesta.',
         );
       }
 
@@ -265,11 +265,11 @@ export class MembershipsService {
     });
   }
 
-  async close(
+  async update(
     user: AuthenticatedUser,
     unitId: string,
     membershipId: string,
-    input: MembershipCloseInput,
+    input: MembershipUpdateInput,
   ) {
     return this.rls.run(user, async (tx) => {
       await this.lockUnit(
@@ -300,65 +300,42 @@ export class MembershipsService {
         );
       }
 
-      if (
-        input.validTo <= previous.validFrom
-      ) {
+      const validFrom = input.validFrom ?? previous.validFrom;
+      const validTo = input.validTo === undefined ? previous.validTo : input.validTo;
+
+      if (validTo !== null && validTo <= validFrom) {
         throw new BadRequestException(
           'validTo debe ser posterior a validFrom',
         );
       }
 
-      if (previous.validTo !== null) {
-        if (
-          input.validTo.getTime() ===
-          previous.validTo.getTime()
-        ) {
-          return this.toResponse(previous);
-        }
+      if (
+        validFrom.getTime() === previous.validFrom.getTime() &&
+        validTo?.getTime() === previous.validTo?.getTime()
+      ) {
+        return this.toResponse(previous);
+      }
 
-        if (input.validTo > previous.validTo) {
-          const overlap =
-            await tx.unitMembership.findFirst({
-              where: {
-                orgId: user.orgId,
-                unitId,
-                personId: previous.personId,
+      // Los intervalos son [inicio, fin); se excluye la fila editada.
+      const overlap = await tx.unitMembership.findFirst({
+        where: {
+          orgId: user.orgId,
+          unitId,
+          personId: previous.personId,
+          id: { not: membershipId },
+          ...(validTo ? { validFrom: { lt: validTo } } : {}),
+          OR: [
+            { validTo: null },
+            { validTo: { gt: validFrom } },
+          ],
+        },
+        select: { id: true },
+      });
 
-                // Excluir la membresia que se edita.
-
-                id: {
-                  not: membershipId,
-                },
-
-                // Intervalos [inicio, fin).
-
-                validFrom: {
-                  lt: input.validTo,
-                },
-
-                OR: [
-                  {
-                    validTo: null,
-                  },
-                  {
-                    validTo: {
-                      gt: previous.validFrom,
-                    },
-                  },
-                ],
-              },
-
-              select: {
-                id: true,
-              },
-            });
-
-          if (overlap) {
-            throw new ConflictException(
-              'La extension se superpone con otra membresia',
-            );
-          }
-        }
+      if (overlap) {
+        throw new ConflictException(
+          'La vigencia se superpone con otra membresia',
+        );
       }
 
       const membership =
@@ -369,7 +346,8 @@ export class MembershipsService {
             orgId: user.orgId,
           },
           data: {
-            validTo: input.validTo,
+            validFrom,
+            validTo,
           },
           include: {
             person: {
@@ -390,11 +368,13 @@ export class MembershipsService {
         entityId: membership.id,
         action: 'updated',
         payload: {
+          previousValidFrom: formatDateOnly(previous.validFrom),
+          validFrom: formatDateOnly(validFrom),
           previousValidTo: previous.validTo
             ? formatDateOnly(previous.validTo)
             : null,
 
-          validTo: formatDateOnly(input.validTo),
+          validTo: validTo ? formatDateOnly(validTo) : null,
         },
       });
 
