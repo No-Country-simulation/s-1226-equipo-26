@@ -182,7 +182,7 @@ export class MembershipsService {
 
       if (overlap) {
         throw new ConflictException(
-          'Existe una membresia superpuesta',
+          'Existe una membresía superpuesta.',
         );
       }
 

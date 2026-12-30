@@ -108,6 +108,8 @@ fecha: 2026-12-23
   - Las modificaciones de vigencia conservan el identificador,
     la persona, la unidad y el rol de la membresía.
   - Una membresía vencida no concede acceso.
+  - El listado de membresías de una unidad incluye vigentes,
+    programadas y finalizadas; conserva el historial.
   - Las respuestas incluyen personId y personName.
 - Estado: vigente.
 
@@ -136,6 +138,9 @@ fecha: 2026-12-23
   - La búsqueda respeta el ámbito autorizado.
   - Los filtros inválidos devuelven 400.
   - El orden de resultados es estable.
+  - Personal se ordena por nombre de persona y luego por ID de
+    asignación; editar el cargo no cambia su posición, salvo que
+    deje de coincidir con el filtro de búsqueda.
 - Estado: vigente.
 
 ### R-CORE-07 — Seguridad administrativa
