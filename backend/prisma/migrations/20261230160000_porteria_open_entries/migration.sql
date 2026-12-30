@@ -4,6 +4,7 @@ BEGIN;
 -- ED-116 para resolver también la visita en_curso de un ingreso de ayer.
 -- No amplía las policies ni entrega presentación, hashes o datos de contacto.
 GRANT CREATE ON SCHEMA ediflow_private TO ediflow_access_writer;
+GRANT SELECT (visitor_name) ON public.visits TO ediflow_access_writer;
 SET LOCAL ROLE ediflow_access_writer;
 
 CREATE FUNCTION ediflow_private.list_open_access_entries(p_building_id uuid)
@@ -51,11 +52,11 @@ BEGIN
 END;
 $$;
 
-RESET ROLE;
 REVOKE ALL ON FUNCTION ediflow_private.list_open_access_entries(uuid)
-FROM PUBLIC, anon, authenticated;
+FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION ediflow_private.list_open_access_entries(uuid)
 TO ediflow_app;
+RESET ROLE;
 REVOKE CREATE ON SCHEMA ediflow_private FROM ediflow_access_writer;
 
 COMMIT;
