@@ -118,6 +118,22 @@ import {
 } from './services/reservations.service.js';
 
 import {
+  DeliveriesController,
+} from './controllers/deliveries.controller.js';
+
+import {
+  DeliveriesService,
+} from './services/deliveries.service.js';
+
+import {
+  DeliveryOperationalAuditService,
+} from './services/delivery-operational-audit.service.js';
+
+import {
+  DeliveryStorageService,
+} from './services/delivery-storage.service.js';
+
+import {
   AccessEventsService,
 } from './services/access-events.service.js';
 
@@ -137,6 +153,7 @@ import {
     StaffController,
     SpacesController,
     ReservationsController,
+    DeliveriesController,
     AccessEventsController,
     PorteriaController,
   ],
@@ -157,6 +174,9 @@ import {
     MembershipsService,
     StaffService,
     ReservationsService,
+    DeliveriesService,
+    DeliveryOperationalAuditService,
+    DeliveryStorageService,
     AccessEventsService,
     PorteriaService,
 
