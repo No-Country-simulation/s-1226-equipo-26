@@ -13,9 +13,17 @@ export interface AccessEntry {
 }
 
 export interface InsideVisitor { entry: AccessEntry; visitorName: string }
+export interface ExpectedVisit {
+  id: string;
+  visitorName: string;
+  unitId: string;
+  reason: string;
+  validFrom: string;
+  validTo: string;
+}
 export interface AccessBoard {
   buildingId: string;
-  expected: { id: string; visitorName: string; unitId: string }[];
+  expected: ExpectedVisit[];
   inside: InsideVisitor[];
   expectedCount: number;
   insideCount: number;
