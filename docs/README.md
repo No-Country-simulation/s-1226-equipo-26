@@ -72,7 +72,7 @@ Columnas: el `ED` del backlog, el requerimiento, el caso de uso, la entidad prin
 | ED-107, ED-114 | RF-05 | UC-04 | `people` | `/people` |
 | ED-114 | RF-06 | UC-05 | `unit_memberships` | `/units/:id/memberships` |
 | ED-114 | RF-07 | UC-06 | `staff`, `shifts` | `/staff` |
-| ED-108 | RF-08 | UC-07 | `visits` | `/visits` |
+| ED-108 | RF-08 | UC-07 | `visits`, `unit_memberships` | `/visits`, `GET /me/units` |
 | ED-104, ED-115 | RF-09 | UC-08 | `qr_passes` | `/visits/:id/passes` |
 | ED-109, ED-116 | RF-10 | UC-09 | `access_events` | `POST /access-events/check-in` |
 | ED-116 | RF-11 | UC-10 | `access_events` | `POST /access-events/:id/check-out` |
