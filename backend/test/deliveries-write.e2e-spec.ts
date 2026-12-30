@@ -30,6 +30,7 @@ import {
 } from '../src/generated/prisma/client.js';
 
 import {
+  ActorKind,
   DeliveryStatus,
   AttachmentKind,
   PickupMethod,
@@ -44,8 +45,10 @@ import {
 } from '../src/config/supabase.provider.js';
 
 import {
-  assertLocalDatabase,
-} from '../src/config/local-database.js';
+  createDisposableDatabase,
+  dropDisposableDatabase,
+  type DisposableDatabase,
+} from './helpers/e2e-database.js';
 
 import {
   DeliveryOperationalAuditService,
@@ -108,8 +111,12 @@ interface Profile {
 
 describe('ED-209 Escrituras de entregas (e2e)', () => {
   let app: INestApplication<App>;
+  let db: DisposableDatabase | undefined;
   let fixtureDb: PrismaClient;
   let f: Fixtures;
+
+  const realAudit =
+    new DeliveryOperationalAuditService();
 
   const auditEmit = vi.fn<
     DeliveryOperationalAuditService['emit']
@@ -155,41 +162,33 @@ describe('ED-209 Escrituras de entregas (e2e)', () => {
   }));
 
   beforeAll(async () => {
-    const directUrl = process.env.DIRECT_URL;
-    const databaseUrl = process.env.DATABASE_URL;
+    // Los eventos son inmutables: la suite usa una base
+    // desechable para no dejar rastros en la compartida.
 
-    assertLocalDatabase(directUrl);
-    assertLocalDatabase(databaseUrl);
+    db = await createDisposableDatabase({
+      prefix: 'ediflow_ed209_write',
+    });
 
-    if (!directUrl || !databaseUrl) {
-      throw new Error(
-        'Faltan conexiones de PostgreSQL',
-      );
-    }
-
-    const direct = new URL(directUrl);
-    const runtime = new URL(databaseUrl);
-
-    if (
-      direct.username !== 'postgres' ||
-      runtime.username !== 'ediflow_app' ||
-      direct.port !== '54322' ||
-      runtime.port !== '54322' ||
-      direct.hostname !== runtime.hostname ||
-      direct.pathname !== runtime.pathname
-    ) {
-      throw new Error(
-        'Se requiere Supabase local',
-      );
-    }
+    vi.stubEnv(
+      'DATABASE_URL',
+      db.appConnectionString,
+    );
 
     fixtureDb = new PrismaClient({
       adapter: new PrismaPg({
-        connectionString: directUrl,
+        connectionString: db.disposableUrl,
       }),
     });
 
     await fixtureDb.$connect();
+
+    await fixtureDb.role.createMany({
+      data: [
+        { code: 'admin', name: 'Admin' },
+        { code: 'porter', name: 'Porter' },
+        { code: 'resident', name: 'Resident' },
+      ],
+    });
 
     const source = await readFile(
       new URL(
@@ -329,8 +328,8 @@ describe('ED-209 Escrituras de entregas (e2e)', () => {
           },
         })
 
-        // Sustitucion temporal exclusiva de esta suite.
-        // La auditoria real depende de ED-115 y ED-116.
+        // El espia delega en el emisor real; solo se reemplaza
+        // en los casos que simulan un fallo de auditoria.
 
         .overrideProvider(
           DeliveryOperationalAuditService,
@@ -345,11 +344,14 @@ describe('ED-209 Escrituras de entregas (e2e)', () => {
     setupSwagger(app);
 
     await app.init();
-  });
+  }, 180_000);
 
   beforeEach(() => {
     auditEmit.mockReset();
-    auditEmit.mockResolvedValue(undefined);
+
+    auditEmit.mockImplementation(
+      (...args) => realAudit.emit(...args),
+    );
 
     storageFrom.mockClear();
 
@@ -847,6 +849,68 @@ describe('ED-209 Escrituras de entregas (e2e)', () => {
   // ==========================================
   // ATOMICIDAD DE AUDITORIA
   // ==========================================
+
+  it('registra en la bitacora los cuatro eventos del ciclo completo', async () => {
+    const delivery = await createDelivery(null);
+
+    await post(`/deliveries/${delivery.id}/assign`)
+      .send({ unitId: f.unit })
+      .expect(200);
+
+    await post(`/deliveries/${delivery.id}/notify`)
+      .expect(200);
+
+    await pickup(
+      delivery.id,
+      await getCode(delivery.id),
+    ).expect(200);
+
+    const porter =
+      await fixtureDb.account.findFirstOrThrow({
+        where: {
+          authUserId: f.porterAuth,
+        },
+        select: {
+          personId: true,
+        },
+      });
+
+    const events = await fixtureDb.event.findMany({
+      where: {
+        entityType: 'delivery',
+        entityId: delivery.id,
+      },
+      select: {
+        action: true,
+        orgId: true,
+        buildingId: true,
+        unitId: true,
+        actorKind: true,
+        actorPersonId: true,
+        payload: true,
+      },
+    });
+
+    const expected = [
+      { action: 'created', unitId: null },
+      { action: 'assigned', unitId: f.unit },
+      { action: 'notified', unitId: f.unit },
+      { action: 'picked_up', unitId: f.unit },
+    ].map((event) => ({
+      ...event,
+      orgId: f.org,
+      buildingId: f.building,
+      actorKind: ActorKind.USER,
+      actorPersonId: porter.personId,
+      payload: {},
+    }));
+
+    expect(events).toHaveLength(expected.length);
+
+    expect(events).toEqual(
+      expect.arrayContaining(expected),
+    );
+  });
 
   it('revierte la creacion si falla la auditoria', async () => {
     const description = `rollback-${randomUUID()}`;
@@ -2354,45 +2418,9 @@ describe('ED-209 Escrituras de entregas (e2e)', () => {
   // ==========================================
 
   afterAll(async () => {
-    try {
-      if (app) {
-        await app.close();
-      }
-
-      if (fixtureDb && f) {
-        const where = {
-          orgId: {
-            in: [f.org, f.externalOrg],
-          },
-        };
-
-        await fixtureDb.$transaction(async (tx) => {
-          await tx.attachment.deleteMany({ where });
-          await tx.delivery.deleteMany({ where });
-          await tx.shift.deleteMany({ where });
-          await tx.staff.deleteMany({ where });
-          await tx.unitMembership.deleteMany({ where });
-          await tx.accountRole.deleteMany({ where });
-          await tx.account.deleteMany({ where });
-          await tx.person.deleteMany({ where });
-          await tx.unit.deleteMany({ where });
-          await tx.building.deleteMany({ where });
-
-          await tx.organization.deleteMany({
-            where: {
-              id: {
-                in: [f.org, f.externalOrg],
-              },
-            },
-          });
-        });
-      }
-    } finally {
-      if (fixtureDb) {
-        await fixtureDb.$disconnect();
-      }
-
-      vi.unstubAllEnvs();
-    }
+    await app?.close().catch(() => undefined);
+    await fixtureDb?.$disconnect().catch(() => undefined);
+    await dropDisposableDatabase(db);
+    vi.unstubAllEnvs();
   });
 });

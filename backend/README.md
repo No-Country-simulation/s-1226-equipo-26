@@ -372,8 +372,6 @@ docker compose exec api npm run test:storage
 La suite test:storage requiere Supabase local con
 el servicio de Storage disponible.
 
-La suite E2E de escritura utiliza mocks para Storage
-y para el emisor operativo de auditoría.
-
-La integración real de auditoría depende de los
-PR #66 y #69 y debe validarse antes del cierre de ED-209.
+La suite E2E de escritura utiliza un mock para Storage.
+La auditoría operativa es la real, salvo en los casos
+que simulan un fallo del emisor.

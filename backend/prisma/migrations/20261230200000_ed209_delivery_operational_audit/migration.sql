@@ -1,7 +1,13 @@
 BEGIN;
 
--- ED-209: BORRADOR NO DESPLEGABLE.
--- Requiere la integracion de ED-115 y ED-116.
+-- =============================================
+-- ED-209: auditoría operativa de entregas (delivery).
+--
+-- Extiende el emisor de ED-115/ED-116 con los eventos created, assigned,
+-- notified y picked_up. Conserva sin cambios los de visit, qr_pass y access.
+-- Solo portería con turno vigente emite, y el payload queda siempre vacío:
+-- no se registran códigos, hashes, firmas ni datos de quien retira.
+-- =============================================
 
 
 GRANT ediflow_operational_audit_writer TO CURRENT_USER
@@ -194,8 +200,8 @@ BEGIN
         USING ERRCODE = '22023';
     END IF;
 
-    -- Lista blanca de rol y acci├│n. Porter├¡a no emite creaci├│n ni
-    -- revocaci├│n; residentes y administraci├│n no consumen, rechazan ni
+    -- Lista blanca de rol y acción. Portería no emite creación ni
+    -- revocación; residentes y administración no consumen, rechazan ni
     -- registran accesos.
     IF NOT (
         (
@@ -349,8 +355,8 @@ BEGIN
 
     ELSE
         -- access (T-45): la entidad es la fila de access_events. El scope se
-        -- deriva de ella y el payload de sus relaciones; el payload que env├¡a
-        -- la app (vac├¡o) nunca es autoridad. checked_in toma la entrada
+        -- deriva de ella y el payload de sus relaciones; el payload que envía
+        -- la app (vacío) nunca es autoridad. checked_in toma la entrada
         -- ('in'); checked_out toma la salida ('out').
         SELECT ae.org_id, ae.building_id, ae.unit_id, ae.pass_id
         INTO v_resource_org, v_resource_building, v_resource_unit,
@@ -403,7 +409,7 @@ BEGIN
             );
         ELSE
             -- checked_out: entityId es la salida; entryId es la entrada 'in'
-            -- del mismo pase (├║nica por la restricci├│n (pass_id, direction)).
+            -- del mismo pase (única por la restricción (pass_id, direction)).
             SELECT ae.id
             INTO v_entry_id
             FROM public.access_events ae
@@ -426,7 +432,7 @@ BEGIN
         END IF;
     END IF;
 
-    -- Salvo rejected, el ├ímbito recibido debe ser exactamente el real.
+    -- Salvo rejected, el ámbito recibido debe ser exactamente el real.
     IF p_action <> 'rejected'
        AND (
            p_building_id IS DISTINCT FROM v_resource_building
@@ -448,7 +454,7 @@ BEGIN
                 USING ERRCODE = '42501';
             END IF;
         ELSE
-            -- Excepci├│n entre edificios: el turno se exige en el edificio
+            -- Excepción entre edificios: el turno se exige en el edificio
             -- declarado, nunca en el edificio real del pase.
             IF p_declared_building_id IS NULL
                OR NOT ediflow_private.can_access_building(
@@ -471,8 +477,8 @@ BEGIN
                 USING ERRCODE = '42501';
             END IF;
 
-            -- Los par├ímetros, no un payload editable, son la fuente del
-            -- ├ímbito declarado que queda en la bit├ícora.
+            -- Los parámetros, no un payload editable, son la fuente del
+            -- ámbito declarado que queda en la bitácora.
             v_payload := p_payload || jsonb_build_object(
                 'declaredBuildingId', p_declared_building_id,
                 'declaredUnitId', p_declared_unit_id

@@ -530,15 +530,12 @@ Las operaciones de creación, asignación, notificación
 y retiro invocan el emisor operativo compartido
 dentro de su transacción.
 
-La extensión real del emisor para delivery depende de
-la integración de ED-115 y ED-116 (PR #66 y PR #69).
+La migración 20261230200000_ed209_delivery_operational_audit
+extiende el emisor de ED-115 y ED-116 para delivery.
 
-Las pruebas funcionales de escritura sustituyen
-temporalmente este emisor por un mock.
+Las pruebas funcionales de escritura usan el emisor real
+y verifican los cuatro eventos en la bitácora. Solo lo
+reemplazan en los casos que simulan un fallo.
 
-Mientras la extensión real no esté instalada,
-las operaciones que necesitan auditoría fallan de
-forma segura y revierten la transacción.
-
-No se considera certificada la integración real de
-auditoría hasta completar esa dependencia.
+Si la auditoría falla, la operación responde 503
+y se revierte la transacción.
