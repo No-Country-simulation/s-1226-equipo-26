@@ -7,7 +7,12 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
+
+import type {
+  SpaceRulesConfig,
+} from '../models/space-rules-config.model.js';
 
 import {
   Prisma,
@@ -144,6 +149,124 @@ export class ReservationsService {
         pageSize: filters.pageSize,
       };
     });
+  }
+
+  // ==========================================
+  // CONSULTAR REGLAS DEL ESPACIO - ED-211
+  // ==========================================
+
+  async getSpaceRules(
+    user: AuthenticatedUser,
+    spaceId: string,
+  ): Promise<SpaceRulesConfig> {
+    if (!user.roles.includes('admin')) {
+      throw new ForbiddenException(
+        'Solo administracion puede consultar la configuracion',
+      );
+    }
+
+    return this.rls.run(user, async (tx) => {
+      const rules = await tx.space.findFirst({
+        where: {
+          id: spaceId,
+          orgId: user.orgId,
+        },
+        select: {
+          capacity: true,
+          openingMinute: true,
+          closingMinute: true,
+          maxDurationMinutes: true,
+          minAdvanceMinutes: true,
+          maxAdvanceMinutes: true,
+        },
+      });
+
+      if (!rules) {
+        throw new NotFoundException(
+          'Espacio no encontrado o no accesible',
+        );
+      }
+
+      return rules;
+    });
+  }
+
+  // ==========================================
+  // CONFIGURAR REGLAS DEL ESPACIO - ED-211
+  // ==========================================
+
+  async updateSpaceRules(
+    user: AuthenticatedUser,
+    spaceId: string,
+    rules: SpaceRulesConfig,
+  ): Promise<SpaceRulesConfig> {
+    if (!user.roles.includes('admin')) {
+      throw new ForbiddenException(
+        'Solo administracion puede configurar espacios',
+      );
+    }
+
+    try {
+      return await this.rls.run(
+        user,
+        async (tx) => {
+          const rows = await tx.$queryRaw<
+            { rules: SpaceRulesConfig }[]
+          >`
+            SELECT
+              ediflow_private.update_space_rules(
+                ${user.orgId}::uuid,
+                ${spaceId}::uuid,
+                ${rules.capacity}::integer,
+                ${rules.openingMinute}::integer,
+                ${rules.closingMinute}::integer,
+                ${rules.maxDurationMinutes}::integer,
+                ${rules.minAdvanceMinutes}::integer,
+                ${rules.maxAdvanceMinutes}::integer
+              ) AS rules
+          `;
+
+          const result = rows[0]?.rules;
+
+          if (!result) {
+            throw new ServiceUnavailableException(
+              'Configuracion de espacios no disponible',
+            );
+          }
+
+          return result;
+        },
+      );
+    } catch (error) {
+      if (hasSqlState(error, 'P2001')) {
+        throw new ServiceUnavailableException(
+          'Auditoria de reglas no disponible',
+        );
+      }
+
+      if (hasSqlState(error, '42501')) {
+        throw new ForbiddenException(
+          'Configuracion de espacio no autorizada',
+        );
+      }
+
+      if (hasSqlState(error, 'P0002')) {
+        throw new NotFoundException(
+          'Espacio no encontrado o no accesible',
+        );
+      }
+
+      if (
+        hasSqlState(error, '23514') ||
+        hasSqlState(error, '23502')
+      ) {
+        throw new BadRequestException(
+          'Configuracion de reglas invalida',
+        );
+      }
+
+      throw error;
+    }
   }
 
   // ==========================================

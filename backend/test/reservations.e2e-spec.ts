@@ -27,6 +27,7 @@ import {
 } from '../src/generated/prisma/client.js';
 
 import {
+  ActorKind,
   MembershipRole,
   ReservationStatus,
 } from '../src/generated/prisma/enums.js';
@@ -36,8 +37,10 @@ import {
 } from '../src/config/supabase.provider.js';
 
 import {
-  assertLocalDatabase,
-} from '../src/config/local-database.js';
+  createDisposableDatabase,
+  dropDisposableDatabase,
+  type DisposableDatabase,
+} from './helpers/e2e-database.js';
 
 import type {
   AppRole,
@@ -180,50 +183,39 @@ function body(
 describe('ED-210 Reservas (e2e)', () => {
   let app: INestApplication<App>;
   let fixtureDb: PrismaClient;
+  let db: DisposableDatabase | undefined;
 
   // ==========================================
   // 1. PREPARAR ENTORNO Y FIXTURES
   // ==========================================
 
   beforeAll(async () => {
-    const directUrl = process.env.DIRECT_URL;
-    const databaseUrl = process.env.DATABASE_URL;
 
-    assertLocalDatabase(directUrl);
-    assertLocalDatabase(databaseUrl);
+    db = await createDisposableDatabase({
+      prefix: 'ediflow_ed211_res',
+    });
 
-    if (!directUrl || !databaseUrl) {
-      throw new Error(
-        'Faltan conexiones de PostgreSQL',
-      );
-    }
-
-    const direct = new URL(directUrl);
-    const runtime = new URL(databaseUrl);
-
-    if (
-      direct.username !== 'postgres' ||
-      runtime.username !== 'ediflow_app' ||
-      direct.port !== '54322' ||
-      runtime.port !== '54322' ||
-      direct.hostname !== runtime.hostname ||
-      direct.pathname !== runtime.pathname
-    ) {
-      throw new Error(
-        'Se requiere Supabase local con conexiones separadas',
-      );
-    }
-
-    // Conexion privilegiada exclusivamente
-    // para preparar y limpiar los fixtures.
+    vi.stubEnv(
+      'DATABASE_URL',
+      db.appConnectionString,
+    );
 
     fixtureDb = new PrismaClient({
       adapter: new PrismaPg({
-        connectionString: directUrl,
+        connectionString: db.disposableUrl,
       }),
     });
 
     await fixtureDb.$connect();
+
+    await fixtureDb.role.createMany({
+      data: [
+        { code: 'admin', name: 'Admin' },
+        { code: 'porter', name: 'Porter' },
+        { code: 'resident', name: 'Resident' },
+      ],
+      skipDuplicates: true,
+    });
 
     await fixtureDb.$transaction(async (tx) => {
       await tx.organization.createMany({
@@ -1114,11 +1106,330 @@ describe('ED-210 Reservas (e2e)', () => {
       .expect(409);
   });
 
+  describe('ED-211 Configuracion administrativa', () => {
+    const initialRules = {
+      capacity: 20,
+      openingMinute: 0,
+      closingMinute: 1440,
+      maxDurationMinutes: 240,
+      minAdvanceMinutes: 0,
+      maxAdvanceMinutes: 43200,
+    };
+
+    const updatedRules = {
+      capacity: 5,
+      openingMinute: 480,
+      closingMinute: 1200,
+      maxDurationMinutes: 60,
+      minAdvanceMinutes: 1440,
+      maxAdvanceMinutes: 20160,
+    };
+
+    function getRules(
+      identity: Profile = admin,
+      spaceId: string = ids.space,
+    ) {
+      return request(app.getHttpServer())
+        .get(`/spaces/${spaceId}/rules`)
+        .set(
+          'Authorization',
+          `Bearer ${identity.token}`,
+        );
+    }
+
+    function updateRules(
+      identity: Profile = admin,
+      data: object = updatedRules,
+      spaceId: string = ids.space,
+    ) {
+      return request(app.getHttpServer())
+        .put(`/spaces/${spaceId}/rules`)
+        .set(
+          'Authorization',
+          `Bearer ${identity.token}`,
+        )
+        .send(data);
+    }
+
+    function auditCount() {
+      return fixtureDb.event.count({
+        where: {
+          entityType: 'space',
+          entityId: ids.space,
+          action: 'updated',
+        },
+      });
+    }
+
+    it('rechaza consultar y configurar sin token', async () => {
+      await request(app.getHttpServer())
+        .get(`/spaces/${ids.space}/rules`)
+        .expect(401);
+
+      await request(app.getHttpServer())
+        .put(`/spaces/${ids.space}/rules`)
+        .send(updatedRules)
+        .expect(401);
+    });
+
+    it.each([resident, porter])(
+      'deniega configurar reglas al rol $role',
+      async (identity) => {
+        await getRules(identity).expect(403);
+
+        await updateRules(identity).expect(403);
+      },
+    );
+
+    it('rechaza al administrador externo', async () => {
+      const before = await auditCount();
+
+      await getRules(externalAdmin).expect(404);
+
+      await updateRules(
+        externalAdmin,
+      ).expect(404);
+
+      expect(await auditCount()).toBe(before);
+    });
+
+    it('rechaza identificadores invalidos', async () => {
+      await getRules(
+        admin,
+        'invalid-id',
+      ).expect(400);
+
+      await updateRules(
+        admin,
+        updatedRules,
+        'invalid-id',
+      ).expect(400);
+    });
+
+    it('permite consultar las reglas al administrador', async () => {
+      const response = await getRules().expect(200);
+
+      expect(response.body).toEqual(initialRules);
+    });
+
+    it('rechaza configuraciones invalidas sin crear eventos', async () => {
+      const before = await auditCount();
+
+      const invalidConfigurations = [
+        {
+          ...updatedRules,
+          capacity: 0,
+        },
+        {
+          ...updatedRules,
+          maxAdvanceMinutes: 1,
+        },
+        {
+          ...updatedRules,
+          isActive: false,
+        },
+        {
+          capacity: 5,
+        },
+      ];
+
+      for (const configuration of invalidConfigurations) {
+        await updateRules(
+          admin,
+          configuration,
+        ).expect(400);
+      }
+
+      expect(await auditCount()).toBe(before);
+
+      const response = await getRules().expect(200);
+
+      expect(response.body).toEqual(initialRules);
+    });
+
+    it('actualiza las reglas y registra un evento real', async () => {
+      const previousEvents =
+        await fixtureDb.event.findMany({
+          where: {
+            entityType: 'space',
+            entityId: ids.space,
+            action: 'updated',
+          },
+          select: {
+            id: true,
+          },
+        });
+
+      const response = await updateRules().expect(200);
+
+      expect(response.body).toEqual(updatedRules);
+
+      const stored = await getRules().expect(200);
+
+      expect(stored.body).toEqual(updatedRules);
+
+      const events = await fixtureDb.event.findMany({
+        where: {
+          entityType: 'space',
+          entityId: ids.space,
+          action: 'updated',
+          id: {
+            notIn: previousEvents.map(
+              (event) => event.id,
+            ),
+          },
+        },
+      });
+
+      expect(events).toHaveLength(1);
+
+      expect(events[0]).toMatchObject({
+        orgId: ids.org,
+        buildingId: ids.building,
+        unitId: null,
+        actorPersonId: admin.personId,
+        actorKind: ActorKind.USER,
+        entityType: 'space',
+        entityId: ids.space,
+        action: 'updated',
+        payload: {
+          before: initialRules,
+          after: updatedRules,
+        },
+      });
+    });
+
+    it('no duplica eventos al guardar reglas identicas', async () => {
+      const before = await auditCount();
+
+      await updateRules().expect(200);
+
+      await updateRules().expect(200);
+
+      expect(await auditCount()).toBe(before + 1);
+    });
+
+    it('conserva reservas existentes y aplica las reglas a las nuevas', async () => {
+      const created = await create(
+        resident,
+        body({
+          guestCount: 12,
+        }),
+      ).expect(201);
+
+      const reservationId = (
+        created.body as ReservationResponse
+      ).id;
+
+      const previousReservation =
+        await fixtureDb.reservation.findUniqueOrThrow({
+          where: {
+            id: reservationId,
+          },
+        });
+
+      await updateRules(admin, {
+        ...initialRules,
+        capacity: 5,
+        maxDurationMinutes: 60,
+      }).expect(200);
+
+      const currentReservation =
+        await fixtureDb.reservation.findUniqueOrThrow({
+          where: {
+            id: reservationId,
+          },
+        });
+
+      expect(currentReservation).toEqual(
+        previousReservation,
+      );
+
+      const rejected = await create(
+        resident,
+        body({
+          guestCount: 6,
+          startsAt: time(4),
+          endsAt: time(5),
+        }),
+      ).expect(400);
+
+      expect(rejected.body).toMatchObject({
+        code: 'SPACE_CAPACITY_EXCEEDED',
+      });
+
+      await create(
+        resident,
+        body({
+          guestCount: 5,
+          startsAt: time(4),
+          endsAt: time(5),
+        }),
+      ).expect(201);
+    });
+
+    it('revierte el cambio cuando falla la auditoria', async () => {
+      if (!db) {
+        throw new Error(
+          'Base desechable no disponible',
+        );
+      }
+
+      const policy = await db.admin.query<{
+        with_check: string;
+      }>(`
+        SELECT with_check
+        FROM pg_policies
+        WHERE schemaname = 'public'
+          AND tablename = 'events'
+          AND policyname =
+            'audit_writer_space_rules_events_insert'
+      `);
+
+      const originalCheck =
+        policy.rows[0]?.with_check;
+
+      if (!originalCheck) {
+        throw new Error(
+          'Politica de auditoria no encontrada',
+        );
+      }
+
+      const before = await auditCount();
+
+      await db.admin.query(`
+        ALTER POLICY
+          audit_writer_space_rules_events_insert
+        ON public.events
+        WITH CHECK (false)
+      `);
+
+      try {
+        await updateRules().expect(503);
+
+        const response =
+          await getRules().expect(200);
+
+        expect(response.body).toEqual(initialRules);
+
+        expect(await auditCount()).toBe(before);
+      } finally {
+        await db.admin.query(`
+          ALTER POLICY
+            audit_writer_space_rules_events_insert
+          ON public.events
+          WITH CHECK (${originalCheck})
+        `);
+      }
+    });
+  });
+
+
   // ==========================================
   // 9. LIMPIEZA DE FIXTURES
   // ==========================================
 
-  it('publica las cinco operaciones de reservas en OpenAPI', () => {
+  it('publica las siete operaciones de reservas y espacios en OpenAPI', () => {
     const config = new DocumentBuilder()
       .setTitle('ED-210 Test')
       .setVersion('1.0')
@@ -1180,6 +1491,145 @@ describe('ED-210 Reservas (e2e)', () => {
         },
       },
     });
+
+    const ruleFields = [
+      'capacity',
+      'openingMinute',
+      'closingMinute',
+      'maxDurationMinutes',
+      'minAdvanceMinutes',
+      'maxAdvanceMinutes',
+    ];
+
+    const rulesContract = {
+      type: 'object',
+      additionalProperties: false,
+      required: expect.arrayContaining(ruleFields),
+      properties: {
+        openingMinute: {
+          type: 'integer',
+          minimum: 0,
+          maximum: 1439,
+        },
+        closingMinute: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 1440,
+        },
+        maxAdvanceMinutes: {
+          type: 'integer',
+          minimum: 1,
+        },
+      },
+    };
+
+    const rulesPath =
+      document.paths['/spaces/{id}/rules'];
+
+    expect(rulesPath?.get).toBeDefined();
+
+    expect(rulesPath?.put).toBeDefined();
+
+    expect(
+      rulesPath?.put?.requestBody,
+    ).toMatchObject({
+      required: true,
+      content: {
+        'application/json': {
+          schema: rulesContract,
+        },
+      },
+    });
+
+    expect(
+      rulesPath?.get?.responses['200'],
+    ).toMatchObject({
+      content: {
+        'application/json': {
+          schema: rulesContract,
+        },
+      },
+    });
+
+    expect(
+      rulesPath?.put?.responses['200'],
+    ).toMatchObject({
+      content: {
+        'application/json': {
+          schema: rulesContract,
+        },
+      },
+    });
+
+    for (const status of [
+      '400',
+      '401',
+      '403',
+      '404',
+      '503',
+    ]) {
+      expect(
+        rulesPath?.put?.responses[status],
+      ).toBeDefined();
+    }
+
+    expect(
+      document.paths['/reservations']?.post
+        ?.responses['400'],
+    ).toMatchObject({
+      content: {
+        'application/json': {
+          schema: {
+            oneOf: [
+              {
+                required: [
+                  'statusCode',
+                  'message',
+                ],
+              },
+              {
+                required: [
+                  'code',
+                  'message',
+                ],
+                properties: {
+                  code: {
+                    enum: [
+                      'SPACE_CAPACITY_EXCEEDED',
+                      'SPACE_MAX_DURATION_EXCEEDED',
+                      'SPACE_MIN_ADVANCE_NOT_MET',
+                      'SPACE_MAX_ADVANCE_EXCEEDED',
+                      'SPACE_OUTSIDE_ALLOWED_HOURS',
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        },
+      },
+    });
+
+    expect(
+      document.paths['/spaces']?.get
+        ?.responses['200'],
+    ).toMatchObject({
+      content: {
+        'application/json': {
+          schema: {
+            properties: {
+              items: {
+                items: {
+                  required: expect.arrayContaining(
+                    ruleFields,
+                  ),
+                },
+              },
+            },
+          },
+        },
+      },
+    });
   });
 
   afterAll(async () => {
@@ -1187,53 +1637,9 @@ describe('ED-210 Reservas (e2e)', () => {
       await app?.close();
     } finally {
       try {
-        if (fixtureDb) {
-          await fixtureDb.$transaction(
-            async (tx) => {
-              const orgFilter = {
-                in: [ids.org, ids.otherOrg],
-              };
-
-              await tx.reservation.deleteMany({
-                where: { orgId: orgFilter },
-              });
-
-              await tx.space.deleteMany({
-                where: { orgId: orgFilter },
-              });
-
-              await tx.unitMembership.deleteMany({
-                where: { orgId: orgFilter },
-              });
-
-              await tx.accountRole.deleteMany({
-                where: { orgId: orgFilter },
-              });
-
-              await tx.account.deleteMany({
-                where: { orgId: orgFilter },
-              });
-
-              await tx.person.deleteMany({
-                where: { orgId: orgFilter },
-              });
-
-              await tx.unit.deleteMany({
-                where: { orgId: orgFilter },
-              });
-
-              await tx.building.deleteMany({
-                where: { orgId: orgFilter },
-              });
-
-              await tx.organization.deleteMany({
-                where: { id: orgFilter },
-              });
-            },
-          );
-        }
-      } finally {
         await fixtureDb?.$disconnect();
+      } finally {
+        await dropDisposableDatabase(db);
         vi.unstubAllEnvs();
       }
     }
