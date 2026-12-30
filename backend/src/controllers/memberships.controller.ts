@@ -33,7 +33,7 @@ import {
 
 import {
   parseMembershipCreate,
-  parseMembershipClose,
+  parseMembershipUpdate,
   parseMembershipPagination,
 } from '../models/membership.model.js';
 
@@ -85,9 +85,9 @@ export class MembershipsController {
 
   @Patch(':membershipId')
   @ApiOperation({
-    summary: 'Modificar la fecha de fin de vigencia',
+    summary: 'Modificar las fechas de vigencia',
     description:
-      'Permite cerrar, reducir o extender la vigencia ' +
+      'Permite corregir el inicio, cerrar, reducir o extender la vigencia ' +
       'sin generar superposiciones entre membresias ' +
       'de la misma persona en la unidad.',
   })
@@ -97,11 +97,11 @@ export class MembershipsController {
     @Param('membershipId') membershipId: string,
     @Body() body: unknown,
   ) {
-    return this.memberships.close(
+    return this.memberships.update(
       user,
       readUuid(id, 'unitId'),
       readUuid(membershipId, 'membershipId'),
-      parseMembershipClose(body),
+      parseMembershipUpdate(body),
     );
   }
 }

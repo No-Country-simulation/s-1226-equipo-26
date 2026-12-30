@@ -192,12 +192,13 @@ const schemas: Schemas = {
     }
   },
 
-  MembershipClose: {
+  MembershipUpdate: {
     type: 'object',
     additionalProperties: false,
-    required: ["validTo"],
+    minProperties: 1,
     properties: {
-      validTo: {"type": "string", "format": "date"},
+      validFrom: {"type": "string", "format": "date"},
+      validTo: {"type": "string", "format": "date", "nullable": true},
     }
   },
   Staff: {
@@ -467,16 +468,16 @@ const paths: Paths = {
   "/units/{id}/memberships/{membershipId}": {
     patch: operation(
       "/units/{id}/memberships/{membershipId}",
-      "closeMembership",
+      "updateMembership",
       "Memberships",
-      "Modificar la fecha de fin de vigencia",
+      "Modificar las fechas de vigencia",
       {
         "code": 200,
         "response": "Membership",
         "roles": "admin",
-        "body": "MembershipClose",
+        "body": "MembershipUpdate",
         "extraErrors": [409],
-        "notes": "Permite cerrar, reducir o extender la vigencia sin superponer otras membresias de la misma persona en la misma unidad, independientemente del rol. Conserva el historial."
+        "notes": "Permite corregir el inicio, cerrar, reducir o extender la vigencia sin superponer otras membresias de la misma persona en la misma unidad, independientemente del rol. Conserva el historial."
       }
     ),
   },
