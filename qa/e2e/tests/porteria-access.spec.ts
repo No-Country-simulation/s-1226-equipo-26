@@ -15,9 +15,13 @@ async function prepare(page: Page) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? 'http://127.0.0.1:54321';
   const storageKey = `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token`;
   await page.addInitScript(({ storageKey }) => {
+    const expiresAt = Math.floor(Date.now() / 1000) + 3600;
+    const encode = (value: object) => btoa(JSON.stringify(value)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+    // Solo estructura de sesión para el cliente; la API está interceptada.
+    const token = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: 'ed109-ui-user', exp: expiresAt, app_roles: ['porter'] })}.dWktdGVzdC1vbmx5`;
     localStorage.setItem(storageKey, JSON.stringify({
-      access_token: 'ed109-ui-test-token', refresh_token: 'ed109-ui-test-refresh',
-      token_type: 'bearer', expires_at: Math.floor(Date.now() / 1000) + 3600,
+      access_token: token, refresh_token: 'ed109-ui-test-refresh',
+      token_type: 'bearer', expires_at: expiresAt,
       user: { id: 'ed109-ui-user', aud: 'authenticated', email: 'porter@ui-test.local',
         app_metadata: { app_roles: ['porter'] }, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' },
     }));
@@ -40,6 +44,7 @@ test.describe('ED-109 · interacción de Portería (API simulada)', () => {
   test.beforeEach(async ({ page }) => { await prepare(page); });
 
   test('código manual conserva ceros iniciales y bloquea envíos duplicados', async ({ page }) => {
+    await test.info().attach('porteria-accesos', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
     let calls = 0;
     let release!: () => void;
     const pending = new Promise<void>((resolve) => { release = resolve; });
