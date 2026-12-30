@@ -7,7 +7,7 @@
 
 ## Resultado
 
-**9 de 11 ítems verificados con evidencia.** Se propone firmar con 1 excepción registrada (ítem 7), según las notas técnicas de ED-121.
+\*10 de 11 ítems verificados con evidencia.\*\* Se propone firmar con 1 excepción registrada (ítem 7), según las notas técnicas de ED-121.
 
 ## Checklist
 
@@ -27,17 +27,16 @@
 
 ## Excepciones
 
-| Ítem | Qué falta                                                                                          | Motivo                                                                   | Dueño                    | Fecha compromiso                           |
-| ---- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------ | ------------------------------------------ |
-| 7    | TC-ACC-03/04 y flujo completo desde la UI (residente crea el pase, portería escanea, check-in/out) | Las pantallas ED-108 y ED-109 no estaban terminadas al cierre del sprint | Por confirmar (Frontend) | Por confirmar (antes de la demo del 05/01) |
+| Ítem | Qué falta                                                                                          | Motivo                                                                   | Dueño                                       | Fecha compromiso   |
+| ---- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------- | ------------------ |
+| 7    | TC-ACC-03/04 y flujo completo desde la UI (residente crea el pase, portería escanea, check-in/out) | Las pantallas ED-108 y ED-109 no estaban terminadas al cierre del sprint | Mario (Frontend) y Exequiel (UX/UI), con PM | Por definir con PM |
 
 ## Observaciones abiertas (no bloquean)
 
-1. **REG-4:** `POST /visits` no pide el documento del visitante, y la decisión de PM lo define como obligatorio (#28, #31).
-2. **TC-QR-04:** el rechazo por otro edificio es un 403 genérico, sin motivo legible para portería (#31).
-3. **Unidades duplicadas:** Torre Andes tiene 2 unidades con código "301", una por torre. Pendiente de definir RN-02.
-4. **Setup local:** `QR_SECRET` y `SEED_DEMO_PASSWORD` no están en `backend/.env.example` (#27).
-5. **Re-seed:** borra filas de `access_events` de los pases de demo, pero sus eventos quedan en `events` (#26). Solo afecta la base local.
+1. **TC-QR-04:** el rechazo por otro edificio es un 403 genérico, sin motivo legible para portería (#31).
+2. **Setup local:** después de actualizar `dev`, correr `npm run setup:local` (genera `QR_SECRET` y `SEED_DEMO_PASSWORD`).
+3. **Matriz de roles:** las 3 celdas pendientes se completaron con PER-2, PER-3 y PER-4 en el plan de pruebas (PR #72).
+4. **Re-seed:** borra filas de `access_events` de los pases de demo, pero sus eventos quedan en `events` (#26). Solo afecta la base local.
 
 ## Firmas
 
