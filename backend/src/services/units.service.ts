@@ -66,10 +66,28 @@ export class UnitsService {
 
         ...(filters.q
           ? {
-              code: {
-                contains: filters.q,
-                mode: 'insensitive',
-              },
+              OR: [
+                {
+                  code: {
+                    contains: filters.q,
+                    mode: 'insensitive',
+                  },
+                },
+                {
+                  memberships: {
+                    some: {
+                      orgId: user.orgId,
+                      person: {
+                        orgId: user.orgId,
+                        fullName: {
+                          contains: filters.q,
+                          mode: 'insensitive',
+                        },
+                      },
+                    },
+                  },
+                },
+              ],
             }
           : {}),
       };
@@ -153,8 +171,7 @@ export class UnitsService {
 
       const id = randomUUID();
 
-      // Conserva el indice unico de ED-112,
-      // incluyendo unidades sin torre.
+      // El codigo es unico dentro del edificio, con o sin torre.
 
       const rows = await tx.$queryRaw<
         UnitResponse[]
@@ -187,7 +204,7 @@ export class UnitsService {
 
       if (!unit) {
         throw new ConflictException(
-          'Ya existe una unidad con ese codigo',
+          'Ya existe una unidad con ese codigo en el edificio',
         );
       }
 
@@ -276,7 +293,7 @@ export class UnitsService {
       ) {
         if (error.code === 'P2002') {
           throw new ConflictException(
-            'Ya existe una unidad con ese codigo',
+            'Ya existe una unidad con ese codigo en el edificio',
           );
         }
 

@@ -237,7 +237,7 @@ export class StaffService {
         },
 
         orderBy: [
-          { position: 'asc' },
+          { person: { fullName: 'asc' } },
           { id: 'asc' },
         ],
 

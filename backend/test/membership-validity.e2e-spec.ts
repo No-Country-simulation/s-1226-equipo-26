@@ -445,6 +445,56 @@ describe('ED-114 Vigencia de membresias (e2e)', () => {
     });
   });
 
+  it('permite corregir Desde sin modificar Hasta', async () => {
+    const response = await request(app.getHttpServer())
+      .patch(`/units/${ids.unit}/memberships/${ids.firstMembership}`)
+      .set('Authorization', 'Bearer admin')
+      .send({ validFrom: '2030-12-15' })
+      .expect(200);
+
+    expect(response.body).toMatchObject({
+      validFrom: '2030-12-15',
+      validTo: '2031-02-01',
+    });
+  });
+
+  it('rechaza Desde igual o posterior a Hasta', async () => {
+    await request(app.getHttpServer())
+      .patch(`/units/${ids.unit}/memberships/${ids.firstMembership}`)
+      .set('Authorization', 'Bearer admin')
+      .send({ validFrom: '2031-02-01' })
+      .expect(400);
+  });
+
+  it('rechaza Desde si invade otra membresia', async () => {
+    await request(app.getHttpServer())
+      .patch(`/units/${ids.unit}/memberships/${ids.secondMembership}`)
+      .set('Authorization', 'Bearer admin')
+      .send({ validFrom: '2031-01-15' })
+      .expect(409);
+  });
+
+  it('rechaza una edición sin fechas', async () => {
+    await request(app.getHttpServer())
+      .patch(`/units/${ids.unit}/memberships/${ids.firstMembership}`)
+      .set('Authorization', 'Bearer admin')
+      .send({})
+      .expect(400);
+  });
+
+  it('permite quitar Hasta cuando no hay otra vigencia posterior', async () => {
+    const response = await request(app.getHttpServer())
+      .patch(`/units/${ids.unit}/memberships/${ids.thirdMembership}`)
+      .set('Authorization', 'Bearer admin')
+      .send({ validTo: null })
+      .expect(200);
+
+    expect(response.body).toMatchObject({
+      validFrom: '2031-08-01',
+      validTo: null,
+    });
+  });
+
   it('no emite auditoria cuando validTo no cambia', async () => {
     const audit = vi.spyOn(
       app.get(AuditService),
