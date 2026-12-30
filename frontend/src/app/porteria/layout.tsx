@@ -9,7 +9,7 @@ import { UserSessionBar } from '@/features/auth/components/user-session-bar';
 export default function PorteriaLayout({ children }: { children: React.ReactNode }) {
   return (
     <RoleGuard allowedRoles={['porter']}>
-      <div className="min-h-screen flex flex-col bg-zinc-50/50">
+      <div className="min-h-screen flex flex-col bg-zinc-50/50 [font-family:var(--font-geist-sans),Arial,sans-serif]">
         <header className="bg-white border-b border-zinc-200 px-4 py-3 flex flex-wrap gap-3 items-center justify-between shrink-0 sm:px-6">
           <div className="flex items-center gap-3">
             <Link href="/porteria" className="flex items-center gap-2 text-zinc-950 font-semibold text-base">

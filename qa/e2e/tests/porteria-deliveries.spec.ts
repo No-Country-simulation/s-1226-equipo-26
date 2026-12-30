@@ -237,13 +237,14 @@ test.describe('ED-204 · entregas en portería', () => {
       urls++;
       return route.fulfill({ json: { url: '/photo-test.png', expiresIn: 1 } });
     });
-    await page.route('**/photo-test.png', (route) => route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD1sAAAAASUVORK5CYII=', 'base64') }));
+    // Same valid PNG fixture as the backend Storage integration suite.
+    await page.route('**/photo-test.png', (route) => route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==', 'base64') }));
     await page.getByRole('article').filter({ hasText: 'second' }).getByRole('button', { name: 'Ver adjuntos' }).click();
     const dialog = page.getByRole('dialog');
-    await dialog.getByRole('button', { name: 'Abrir foto / renovar URL' }).click();
+    await dialog.getByRole('button', { name: 'Abrir foto', exact: true }).click();
     await expect(dialog.getByAltText('Foto del paquete')).toBeVisible();
     await expect(dialog.getByAltText('Foto del paquete')).toHaveCount(0);
-    await dialog.getByRole('button', { name: 'Abrir foto / renovar URL' }).click();
+    await dialog.getByRole('button', { name: 'Abrir foto', exact: true }).click();
     await expect(dialog.getByAltText('Foto del paquete')).toBeVisible();
     expect(urls).toBe(2);
   });
