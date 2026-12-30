@@ -105,7 +105,10 @@ export function ResidentHome() {
         </div>
       </section>
 
-      <section className={cardClass}>
+      <Link
+        href="/resident/deliveries#delivery-8492"
+        className={`${cardClass} block transition-shadow hover:shadow-md focus-visible:outline-2 focus-visible:outline-[#CA3500]`}
+      >
         <div className="flex items-start gap-3">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#F4F4F0] text-[#5C5C4C]">
             <PackageCheck aria-hidden="true" size={20} />
@@ -121,7 +124,7 @@ export function ResidentHome() {
             <p className="mt-1 text-xs text-[#77776D]">En portería</p>
           </div>
         </div>
-      </section>
+      </Link>
 
       <section className={cardClass}>
         <div className="flex items-center justify-between gap-2">

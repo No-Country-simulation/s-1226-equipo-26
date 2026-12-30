@@ -19,7 +19,7 @@ import { ResidentDemoProvider } from '../context/resident-demo-context';
 const navItems = [
   { label: 'Inicio', href: '/resident/home', icon: House, active: true },
   { label: 'Visitas', href: '/resident/visits', icon: QrCode, active: true },
-  { label: 'Entregas', icon: PackageCheck, active: false },
+  { label: 'Entregas', href: '/resident/deliveries', icon: PackageCheck, active: true },
   { label: 'Reservas', icon: CalendarDays, active: false },
   { label: 'Tickets', icon: ClipboardList, active: false },
 ];
@@ -27,6 +27,7 @@ const navItems = [
 function ResidentBottomNav() {
   const pathname = usePathname();
   const isVisitRoute = pathname.startsWith('/resident/visits');
+  const isDeliveryRoute = pathname.startsWith('/resident/deliveries');
 
   return (
     <nav
@@ -38,7 +39,9 @@ function ResidentBottomNav() {
           active &&
           (label === 'Inicio'
             ? pathname === '/resident/home'
-            : isVisitRoute || pathname.startsWith('/resident/passes'));
+            : label === 'Visitas'
+              ? isVisitRoute || pathname.startsWith('/resident/passes')
+              : label === 'Entregas' && isDeliveryRoute);
         const itemClass = `flex min-h-12 flex-col items-center justify-center gap-1 text-[10px] font-medium ${
           selected ? 'text-[#CA3500]' : 'text-[#77776D]'
         }`;
