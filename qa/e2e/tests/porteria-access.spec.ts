@@ -44,6 +44,7 @@ test.describe('ED-109 · interacción de Portería (API simulada)', () => {
   test.beforeEach(async ({ page }) => { await prepare(page); });
 
   test('código manual conserva ceros iniciales y bloquea envíos duplicados', async ({ page }) => {
+    await expect(page.getByRole('main')).toHaveCSS('font-family', /sans-serif/);
     await test.info().attach('porteria-accesos', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
     let calls = 0;
     let release!: () => void;
