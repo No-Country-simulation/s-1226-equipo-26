@@ -89,7 +89,10 @@ async function relativeDate(
     { day: string }[]
   >`
     SELECT to_char(
-      ediflow_private.local_today() + ${days}::integer,
+      (
+        now() AT TIME ZONE
+        'America/Argentina/Buenos_Aires'
+      )::date + ${days}::integer,
       'YYYY-MM-DD'
     ) AS day
   `;
