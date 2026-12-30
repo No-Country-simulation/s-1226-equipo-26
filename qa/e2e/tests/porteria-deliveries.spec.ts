@@ -39,6 +39,9 @@ async function openPickup(page: Page) {
 }
 
 test.describe('ED-204 · entregas en portería', () => {
+  // This suite intercepts requests. A PWA worker otherwise fetches the fake image
+  // outside page.route(), returning a real 404 instead of the mocked response.
+  test.use({ serviceWorkers: 'block' });
   test('retira el paquete buscado con personId y código que conserva ceros iniciales', async ({ page }) => {
     await prepare(page);
     await test.info().attach('ed204-bandeja', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });

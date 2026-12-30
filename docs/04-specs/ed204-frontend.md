@@ -81,6 +81,17 @@ los cuerpos HTTP, selección correcta, foto fallida/reintento, asignación,
 filtros, elegibilidad, errores y renovación de adjuntos. Las capturas quedan
 adjuntas al reporte Playwright. No certifica RLS, Storage real ni dispositivos físicos.
 
+Con Docker y Supabase locales activos se ejecutaron además:
+
+- `npm run test:e2e -- test/deliveries-write.e2e-spec.ts`: **76/76** correctas,
+  con una base desechable creada y eliminada por la suite. El Storage de estas
+  pruebas HTTP está simulado.
+- `npm run test:storage`: **1/1** correcta contra el servicio real, incluyendo
+  carga, protección, descarga y eliminación de la imagen de prueba.
+- Provisionamiento y comprobación del bucket privado `deliveries`.
+
+Estas verificaciones prueban escritura HTTP y Storage por separado.
+
 Con una web ya levantada, puede ejecutarse desde la raíz:
 
 ```powershell
@@ -93,4 +104,5 @@ Pendiente para cerrar ED-204: validar con QA el ciclo real en Compose (creación
 foto, asignación, aviso al residente, retiro por código y firma, consulta de
 adjuntos) y verificar captura/firma en tablet. El PR se mantiene en borrador
 hasta completar esa integración real. Docker Desktop no estaba disponible
-en el entorno de trabajo al implementar estos cambios.
+en la primera revisión; las pruebas locales indicadas se ejecutaron después
+de que se habilitara.
