@@ -10,7 +10,7 @@ export default function PorteriaLayout({ children }: { children: React.ReactNode
   return (
     <RoleGuard allowedRoles={['porter']}>
       <div className="min-h-screen flex flex-col bg-zinc-50/50">
-        <header className="bg-white border-b border-zinc-200 px-6 py-3 flex items-center justify-between shrink-0">
+        <header className="bg-white border-b border-zinc-200 px-4 py-3 flex flex-wrap gap-3 items-center justify-between shrink-0 sm:px-6">
           <div className="flex items-center gap-3">
             <Link href="/porteria" className="flex items-center gap-2 text-zinc-950 font-semibold text-base">
               <div className="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center">
@@ -25,6 +25,7 @@ export default function PorteriaLayout({ children }: { children: React.ReactNode
           </div>
 
           <div className="flex items-center gap-4">
+            <Link href="/porteria/deliveries" className="inline-flex min-h-11 items-center rounded-lg border border-zinc-200 px-3 text-sm font-medium">Entregas</Link>
             <UserSessionBar />
           </div>
         </header>

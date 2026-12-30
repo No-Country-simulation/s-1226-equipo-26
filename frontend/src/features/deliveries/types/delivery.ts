@@ -1,5 +1,5 @@
 export type DeliveryStatus = 'recibido' | 'notificado' | 'retirado';
-export type DeliveryView = 'pending' | 'picked-up-today';
+export type DeliveryView = 'pending' | 'picked_up_today';
 export type PickupMethod = 'code' | 'signature';
 
 export interface Page<T> {
@@ -12,9 +12,9 @@ export interface Page<T> {
 export interface Delivery {
   id: string;
   buildingId: string;
-  unitId: string;
-  unitCode: string;
-  type: string;
+  unitId: string | null;
+  unitCode: string | null;
+  type: string | null;
   carrier: string | null;
   trackingNumber: string | null;
   description?: string | null;
@@ -22,7 +22,7 @@ export interface Delivery {
   receivedAt: string;
   notifiedAt: string | null;
   pickedUpAt: string | null;
-  photoUrl: string | null;
+  pickedUpByPersonName: string | null;
 }
 
 export interface DeliveryUnit {
@@ -35,19 +35,22 @@ export interface DeliveryUnit {
 }
 
 export interface CreateDeliveryInput {
-  unitId: string;
-  type: string;
+  buildingId: string;
+  unitId?: string | null;
+  type?: string;
   carrier?: string;
   trackingNumber?: string;
   description?: string;
-  photoUploadId?: string | null;
 }
-
 export type PickupInput =
-  | { pickupMethod: 'code'; pickupCode: string; pickedUpByName: string }
-  | { pickupMethod: 'signature'; signatureUploadId: string; pickedUpByName: string };
-
-export interface UploadResult {
-  uploadId: string;
-  previewUrl: string;
+  | { method: 'code'; personId: string; code: string }
+  | { method: 'signature'; personId: string; signature: File };
+export interface PickupPerson { personId: string; fullName: string; }
+export interface DeliveryAttachment {
+  id: string;
+  kind: 'photo' | 'signature';
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt?: string;
 }
