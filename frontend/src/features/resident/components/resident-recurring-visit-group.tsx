@@ -127,7 +127,7 @@ function RecurringOccurrenceRow({
       {canManage && (
         <div className="flex items-center gap-4 pt-0.5 text-sm">
           <Link
-            href={`/resident/passes/${encodeURIComponent(pass.id)}?${query.toString()}`}
+            href={`/app/passes/${encodeURIComponent(pass.id)}?${query.toString()}`}
             className="font-medium text-[#CA3500] underline-offset-2 hover:underline"
           >
             Ver QR
@@ -304,7 +304,7 @@ export function ResidentRecurringVisitGroup({
           {featuredPass && featuredIsCurrent && featuredPresentation ? (
             <div className="mt-3 grid grid-cols-2 gap-2">
               <Link
-                href={`/resident/passes/${encodeURIComponent(featuredPass.id)}?${new URLSearchParams({ visitId: featuredVisit.id, passId: featuredPass.id }).toString()}`}
+                href={`/app/passes/${encodeURIComponent(featuredPass.id)}?${new URLSearchParams({ visitId: featuredVisit.id, passId: featuredPass.id }).toString()}`}
                 className="flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[#CA3500] text-sm font-semibold text-white hover:bg-[#9F2D00]"
               >
                 <QrCode aria-hidden="true" size={17} />

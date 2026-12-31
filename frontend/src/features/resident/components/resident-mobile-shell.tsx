@@ -12,13 +12,13 @@ import {
 } from './resident-unit-context';
 
 const navItems = [
-  { label: 'Inicio', href: '/resident/home', icon: House },
-  { label: 'Visitas', href: '/resident/visits', icon: QrCode },
+  { label: 'Inicio', href: '/app/home', icon: House },
+  { label: 'Visitas', href: '/app/visits', icon: QrCode },
 ];
 
 function ResidentBottomNav() {
   const pathname = usePathname();
-  const isVisitRoute = pathname.startsWith('/resident/visits');
+  const isVisitRoute = pathname.startsWith('/app/visits');
 
   return (
     <nav
@@ -28,8 +28,8 @@ function ResidentBottomNav() {
       {navItems.map(({ label, href, icon: Icon }) => {
         const selected =
           (label === 'Inicio'
-            ? pathname === '/resident/home'
-            : isVisitRoute || pathname.startsWith('/resident/passes'));
+            ? pathname === '/app/home'
+            : isVisitRoute || pathname.startsWith('/app/passes'));
         const itemClass = `flex min-h-12 flex-col items-center justify-center gap-1 text-[10px] font-medium ${
           selected ? 'text-[#CA3500]' : 'text-[#77776D]'
         }`;
@@ -51,7 +51,7 @@ function ResidentBottomNav() {
 
 function ResidentMobileShellContent({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const isPassPage = pathname.startsWith('/resident/passes/');
+  const isPassPage = pathname.startsWith('/app/passes/');
   const {
     units,
     selectedUnit,
@@ -67,7 +67,7 @@ function ResidentMobileShellContent({ children }: { children: ReactNode }) {
       {!isPassPage && (
         <header className="z-10 flex shrink-0 items-center justify-between border-b border-[#E8E8E3] bg-white px-5 py-3">
           <Link
-            href="/resident/home"
+            href="/app/home"
             className="flex items-center gap-2 font-semibold text-[#0C0C09]"
           >
             <span className="flex size-8 items-center justify-center rounded-lg bg-[#CA3500] text-white">

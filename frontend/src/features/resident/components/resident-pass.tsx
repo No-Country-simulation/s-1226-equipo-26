@@ -232,7 +232,7 @@ export function ResidentPass({
           </button>
         )}
         <Link
-          href="/resident/visits"
+          href="/app/visits"
           className="flex h-12 w-full items-center justify-center rounded-xl border border-[#E8E8E3] bg-white text-sm font-semibold text-[#0C0C09]"
         >
           Volver

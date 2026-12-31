@@ -127,7 +127,7 @@ export function ResidentPreauthorizationForm({ mode }: { mode: FormMode }) {
     isError: isUnitsError,
     error: unitsError,
   } = useResidentUnit();
-  const isPreauthorizationRoute = pathname.startsWith('/resident/visits/new');
+  const isPreauthorizationRoute = pathname.startsWith('/app/visits/new');
   const isRecurring = mode === 'recurring';
   const [visitorName, setVisitorName] = useState('');
   const [reason, setReason] = useState('');
@@ -273,7 +273,7 @@ export function ResidentPreauthorizationForm({ mode }: { mode: FormMode }) {
       await queryClient.invalidateQueries({
         queryKey: residentVisitQueryKeys.all,
       });
-      router.push('/resident/visits?created=1');
+      router.push('/app/visits?created=1');
     } catch (error) {
       setFeedback(
         error instanceof Error && error.message
@@ -287,7 +287,7 @@ export function ResidentPreauthorizationForm({ mode }: { mode: FormMode }) {
   }
 
   function handleOpenChange(nextOpen: boolean) {
-    if (!nextOpen) router.replace('/resident/visits');
+    if (!nextOpen) router.replace('/app/visits');
   }
 
   return (
@@ -302,7 +302,7 @@ export function ResidentPreauthorizationForm({ mode }: { mode: FormMode }) {
           <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[#E8E8E3] px-4 py-4">
             <div className="flex min-w-0 items-center gap-2">
               <Link
-                href="/resident/visits"
+                href="/app/visits"
                 aria-label="Volver a visitas"
                 className="flex size-10 shrink-0 items-center justify-center rounded-full text-[#5C5C4C] hover:bg-[#F4F4F0]"
               >
@@ -350,7 +350,7 @@ export function ResidentPreauthorizationForm({ mode }: { mode: FormMode }) {
           )}
           <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#F4F4F0] p-1">
             <Link
-              href="/resident/visits/new"
+              href="/app/visits/new"
               aria-current={!isRecurring ? 'page' : undefined}
               className={`flex h-10 items-center justify-center rounded-lg text-sm font-medium ${
                 !isRecurring ? 'bg-white text-[#0C0C09] shadow-sm' : 'text-[#5C5C4C]'
@@ -359,7 +359,7 @@ export function ResidentPreauthorizationForm({ mode }: { mode: FormMode }) {
               Puntual
             </Link>
             <Link
-              href="/resident/visits/new/recurring"
+              href="/app/visits/new/recurring"
               aria-current={isRecurring ? 'page' : undefined}
               className={`flex h-10 items-center justify-center rounded-lg text-sm font-medium ${
                 isRecurring ? 'bg-white text-[#0C0C09] shadow-sm' : 'text-[#5C5C4C]'

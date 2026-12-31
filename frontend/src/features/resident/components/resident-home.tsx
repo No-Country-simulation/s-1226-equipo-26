@@ -121,7 +121,7 @@ export function ResidentHome() {
         <div className="grid grid-cols-2 gap-2.5">
           {selectedUnit ? (
             <Link
-              href="/resident/visits/new"
+              href="/app/visits/new"
               className="flex min-h-32 flex-col items-center justify-center gap-2 rounded-2xl border border-[#F4C8B8] bg-[#FFF7F2] px-3 text-center text-sm font-semibold text-[#9F2D00]"
             >
               <span className="flex size-10 items-center justify-center rounded-xl bg-white">
@@ -228,7 +228,7 @@ export function ResidentHome() {
                   {formatDateTime(nextVisit.validTo)}
                 </p>
                 <Link
-                  href="/resident/visits"
+                  href="/app/visits"
                   className="mt-2 inline-block text-sm font-medium text-[#CA3500] underline underline-offset-2"
                 >
                   Ver visitas
