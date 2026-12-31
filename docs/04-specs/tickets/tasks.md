@@ -18,7 +18,7 @@ fecha: 2026-12-31
 | Spec de referencia | `docs/04-specs/tickets/spec.md` (v1.0, aprobado) |
 | Plan de referencia | `docs/04-specs/tickets/plan.md` (v1.0, aprobado) |
 | Excepción G2 | **Adjuntos fuera de esta entrega** (follow-up con dueño y fecha a registrar en issue #56) |
-| Estado | `aprobado` — 1 de 10 tareas cerrada (`T-00`) |
+| Estado | `en implementación` — 2 de 10 tareas cerradas (`T-00`, `T-01`) |
 
 ## 2. Fases
 
@@ -32,7 +32,7 @@ fecha: 2026-12-31
 
 | ID | Tarea | Requisito | Qué cambia | Cómo se comprueba | Depende de | Estado |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `T-01` | Migración 1 (parte A): esquema de tickets y comentarios | R-TIC-01, R-TIC-02 · P-02, P-03 | `backend/prisma/schema.prisma` + migración 1: precheck de tabla vacía + enum `ticket_status` (`abierto`, `en_curso`, `resuelto`, default `abierto`), drop `closed_at`, `unit_id` nullable en `tickets` y `ticket_comments`, **FK directa `tickets(org_id, building_id) → buildings(org_id, id)`**, nuevo `UNIQUE (org_id, building_id, id)` en `tickets` (**manteniendo** el `UNIQUE` de 4 columnas para no tocar `attachments`), FK de `ticket_comments` a 3 columnas + trigger de coherencia de `unit_id` con el padre | Crear una base temporal `ediflow_verify_tickets` en el Postgres de Supabase CLI (`127.0.0.1:54322`, mismo motor de `.github/workflows/ci.yml` — **sin tocar la base `postgres` principal**); correr `DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:54322/ediflow_verify_tickets npm run db:deploy` y `npm run db:drift` con esa misma `DIRECT_URL`, y al final `DROP DATABASE`. Probar ticket sin `unit_id` con edificio inválido (falla), comentario con `unit_id` distinto (falla) y `attachments` intacta | T-00 | pendiente |
+| `T-01` | Migración 1 (parte A): esquema de tickets y comentarios | R-TIC-01, R-TIC-02 · P-02, P-03 | `backend/prisma/schema.prisma` + migración 1: precheck de tabla vacía + enum `ticket_status` (`abierto`, `en_curso`, `resuelto`, default `abierto`), drop `closed_at`, `unit_id` nullable en `tickets` y `ticket_comments`, **FK directa `tickets(org_id, building_id) → buildings(org_id, id)`**, nuevo `UNIQUE (org_id, building_id, id)` en `tickets` (**manteniendo** el `UNIQUE` de 4 columnas para no tocar `attachments`), FK de `ticket_comments` a 3 columnas + trigger de coherencia de `unit_id` con el padre | Crear una base temporal `ediflow_verify_tickets` en el Postgres de Supabase CLI (`127.0.0.1:54322`, mismo motor de `.github/workflows/ci.yml` — **sin tocar la base `postgres` principal**); correr `DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:54322/ediflow_verify_tickets npm run db:deploy` y `npm run db:drift` con esa misma `DIRECT_URL`, y al final `DROP DATABASE`. Probar ticket y comentario de área común válidos; edificio/ticket inexistente o unidad distinta (fallan); y `attachments` intacta: attachment válido conserva su ruta y ticket inexistente sigue rechazado | T-00 | cerrada |
 | `T-02` | Migración 1 (parte B): grants, RLS y trigger de tickets/comentarios | R-TIC-02, R-TIC-03, R-TIC-04, R-TIC-05, R-TIC-06, R-TIC-08 · P-01, P-02 | En la misma migración 1: grants de `INSERT` (**incluyendo `created_at` y `updated_at`**) y `UPDATE` por columna a `ediflow_app`; `app_tickets_select`/`insert`/`update`; `app_ticket_comments_select`/`insert`; trigger `tickets_app_update_guard` (**default-deny** para roles `<> 'ediflow_app'`, transiciones válidas, `resolved_at` consistente siempre, **desasignación a `NULL` prohibida**, `staff.is_active` y `people.is_active` del mismo edificio solo cuando cambia `assigned_to_person_id`) | E2E SQL con `ediflow_app`: `porter` inserta en su edificio con turno pero no lee ni comenta; `resident` lee propios (incl. membresía vencida) + unidades vigentes y no otra unidad; `admin` asigna solo staff y persona activos; desasignar a `NULL` rechazado; cambio de estado en ticket cuyo staff se desactivó después sí pasa; transición inválida, cambio de `type` y `UPDATE`/`DELETE` de comentario rechazados | T-01 | pendiente |
 | `T-03` | Migración 2 + TypeScript: auditoría operativa de `ticket` | R-TIC-09 · P-01, P-02 | `backend/src/models/audit-event.model.ts` (agregar `'commented'` y mover `ticket` a `OperationalAuditEventKind`), `backend/src/services/audit.service.ts` (rutear `'ticket'` a `emit_operational_event`), y migración 2 extendiendo `ediflow_operational_audit_writer`, `audit_writer_operational_events_insert` y `emit_operational_event` según la matriz exacta rol × acción × `unit_id` (`plan.md` §4.3) | unit de `AuditService` + E2E en base desechable: las 4 acciones persisten y devuelven `{ id }` sin `findUniqueOrThrow` para `admin`, `resident` (`created` unidad/área común, `commented`) y `porter` (`created` unidad/área común con turno); `porter` rechazado en `commented`/`assigned`/`status_changed` y sin turno; `resident` rechazado en `assigned`/`status_changed`; comentario inexistente/ajeno rechazado; rollback forzado en cada una de las 4 acciones | T-02 | pendiente |
 
@@ -56,3 +56,57 @@ fecha: 2026-12-31
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `T-08` | Contrato OpenAPI de tickets | R-TIC-01 a R-TIC-10 · P-06 | `backend/src/config/tickets.openapi.ts` + anotaciones Swagger en `tickets.controller.ts` | Swagger servido en runtime coincide con DTOs, roles y códigos (`400`, `401`, `403`, `404`, `409`) | T-06, T-07 | pendiente |
 | `T-09` | Verificación de cierre, historial y hand-off QA | R-TIC-01 a R-TIC-10 | Actualizar `spec.md` (`Estado` e historial) con commits y evidencia; enlazar casos `TC-xx` en `ED-215` (sin adjuntos). Aplicar migraciones en la base local principal **solo con autorización explícita** | `npm run lint`, `npm run build`, `npm test`, E2E focused de tickets en base desechable y `db:drift` contra la base temporal `ediflow_verify_tickets` (o la principal si se autorizó) pasan; QA recibe commit y tabla de transiciones | T-08 | pendiente |
+
+## 3. Checkpoints
+
+Se revisa antes de seguir; si uno falla, se corrige y se vuelve a pasar. `T-00` es el prerrequisito documental, no un checkpoint de código.
+
+| Checkpoint | Al cerrar | Qué debe ser cierto | Estado |
+| :--- | :--- | :--- | :--- |
+| `C-1` | Fase 1 · `T-01` a `T-03` | Esquema de 3 estados y unidad opcional; FKs y `attachments` preservada; RLS/guards por rol; matriz de auditoría con payload derivado y scope NULL-safe; transiciones inválidas sin evento; rollback SQL de las 4 acciones; deploy/drift limpios | en curso |
+| `C-2` | Fase 2 · `T-04` a `T-06` | Matriz 3×3 y SLA unitarios; crear/leer por HTTP con ámbito y evento atómico; asignar/cambiar estado con `400`/`403`/`404`/`409`, responsable válido y rollback | pendiente |
+| `C-3` | Fase 3 · `T-07` | Admin/residente visible comenta con evento atómico; comentarios ordenados y solo `authorPersonId`; Porter, vacío o ticket invisible rechazan sin escrituras; rollback de auditoría | pendiente |
+| `C-4` | Fase 4 · `T-08`/`T-09` | OpenAPI coincide con DTOs/rutas; spec §6/§8 e historial al día; checks focused, build, lint, drift y secretos en verde; handoff `TC-xx` y límites explícitos | pendiente |
+
+## 4. Analyze y trazabilidad
+
+| Requisito | Tasks que lo cubren | Checkpoints |
+| :--- | :--- | :--- |
+| `R-TIC-01` | `T-01`, `T-04`, `T-05`, `T-08` | `C-1`, `C-2`, `C-4` |
+| `R-TIC-02` | `T-01`, `T-02`, `T-05`, `T-07` | `C-1`, `C-2`, `C-3` |
+| `R-TIC-03` | `T-02`, `T-05`, `T-07` | `C-1`, `C-2`, `C-3` |
+| `R-TIC-04` | `T-02`, `T-05` | `C-1`, `C-2` |
+| `R-TIC-05` | `T-02`, `T-06` | `C-1`, `C-2` |
+| `R-TIC-06` | `T-02`, `T-03`, `T-04`, `T-06` | `C-1`, `C-2` |
+| `R-TIC-07` | `T-04`, `T-05`, `T-06` | `C-2` |
+| `R-TIC-08` | `T-02`, `T-07` | `C-1`, `C-3` |
+| `R-TIC-09` | `T-03`, `T-05`, `T-06`, `T-07` | `C-1`, `C-2`, `C-3` |
+| `R-TIC-10` | `T-04`, `T-05`, `T-06`, `T-07`, `T-08` | `C-2`, `C-3`, `C-4` |
+
+Cada tarea cuelga de una historia y declara su prueba en §2. No hay requisitos huérfanos ni tareas sin historia. El cierre de toda la feature se concentra en `T-09`/`C-4`.
+
+## 5. Ejecución, verificación y límites
+
+- **Una tarea, un cambio.** Trabajo no previsto se agrega como task; no se cuela en el mismo diff.
+- **Test primero:** si cambia comportamiento, primero falla por la razón correcta y después entra el diff mínimo.
+- **Test congelado inimplementable:** no se reescribe en silencio; se documenta el bloqueo y se devuelve a quien aprobó la spec.
+- **Plan insuficiente:** se corrige `plan.md`; no se improvisa arquitectura en código.
+- Al cerrar una task se cambia su `Estado`; al cerrar la feature se actualiza `spec.md` §6/§8 en `T-09`.
+
+Comprobación acumulada de `C-1`, desde `backend/`:
+
+```bash
+DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres npm run test:e2e -- test/tickets-schema.e2e-spec.ts
+npm test
+npm run build
+npm run lint
+npx prisma validate
+```
+
+Resultado de `T-01`: **10/10** E2E de esquema y **296/296** unitarios; build, lint, Prisma y deploy/drift válidos. `C-1` sigue en curso hasta `T-03`. Logs en `output/ED-212-*`, no versionado.
+
+| Límite | Estado actual | Dónde se cierra |
+| :--- | :--- | :--- |
+| E2E global | No certificado: hay specs que exigen la base principal sembrada y variables `SEED_AUTH_*` ausentes; no se presenta como verde | `T-09`/entorno de QA |
+| Adjuntos G2 | Fuera de alcance; FK/visibilidad de adjuntos en área común requiere follow-up con dueño y fecha en issue #56 | Follow-up antes de cerrar G2 |
+| QA manual | Los `TC-xx` no se declaran aprobados por esta documentación | `ED-215` y `T-09` |

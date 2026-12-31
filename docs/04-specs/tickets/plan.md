@@ -144,3 +144,7 @@ Seguimos la convención actual `controllers/` · `services/` · `models/` (sin c
 | `audit_writer_operational_events_insert` desalineado con `emit_operational_event` | Rechaza eventos en runtime y revierte tickets | Probar en E2E las 4 acciones (`created`, `assigned`, `status_changed`, `commented`) para los 3 roles |
 | Desactivar un staff bloquea resolver/reabrir tickets ya asignados | Tickets atascados | El trigger valida `staff.is_active = true` **solo** cuando `assigned_to_person_id` cambia |
 | `docs/01-requerimientos/` y `02-dominio/` siguen describiendo 5 estados | Bugs falsos de QA en `ED-215` | Ya alineados en `T-00` antes de iniciar `T-01` (`RF-18`, `RF-22`, `RN-03`, `RN-16`, `RN-18`, `RN-27..29`, `UC-16` y `02-dominio/*`) |
+
+## 7. Salida comprobable
+
+La aceptación se agrupa en `C-1` a `C-4`, definidos en `tasks.md` §3. Los archivos de producción son los previstos en §3 y §4; cada checkpoint exige sus comprobaciones y las regresiones de los anteriores. Los comandos, el estado actual y los límites viven en `tasks.md` §5; las evidencias detalladas quedan en `output/`, no en este plan. Aquí no se declara QA, E2E global ni despliegue.
