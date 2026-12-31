@@ -63,7 +63,7 @@ fecha: 2026-12-23
   - Se crea una torre dentro de un edificio autorizado.
   - Se crea una unidad con torre opcional.
   - Se rechazan relaciones con otro edificio.
-  - Se respeta la unicidad de edificio, torre y código.
+  - El código de unidad es único dentro del edificio, aunque haya varias torres.
   - No se modifica buildingId ni towerId al editar una unidad.
   - La desactivación lógica de unidades conserva los registros históricos.
     - Portería puede listar y consultar unidades de los edificios
@@ -101,13 +101,15 @@ fecha: 2026-12-23
     y excluyen la fecha de fin.
   - Se rechazan membresías superpuestas de una misma
     persona en la misma unidad, independientemente del rol.
-  - Administración puede cerrar, reducir o extender
-    la fecha de fin de una membresía.
-  - Una extensión que provoca una superposición devuelve 409.
+  - Administración puede corregir la fecha de inicio y
+    cerrar, reducir, extender o quitar la fecha de fin.
+  - Una modificación que provoca una superposición devuelve 409.
   - Una fecha de fin anterior o igual al inicio devuelve 400.
   - Las modificaciones de vigencia conservan el identificador,
     la persona, la unidad y el rol de la membresía.
   - Una membresía vencida no concede acceso.
+  - El listado de membresías de una unidad incluye vigentes,
+    programadas y finalizadas; conserva el historial.
   - Las respuestas incluyen personId y personName.
 - Estado: vigente.
 
@@ -136,6 +138,9 @@ fecha: 2026-12-23
   - La búsqueda respeta el ámbito autorizado.
   - Los filtros inválidos devuelven 400.
   - El orden de resultados es estable.
+  - Personal se ordena por nombre de persona y luego por ID de
+    asignación; editar el cargo no cambia su posición, salvo que
+    deje de coincidir con el filtro de búsqueda.
 - Estado: vigente.
 
 ### R-CORE-07 — Seguridad administrativa
@@ -183,7 +188,7 @@ fecha: 2026-12-23
 - Pendiente de TL: alcance y procedimiento de vinculación
   de personas con cuentas de Supabase Auth.
 - Coordinar con ED-115 los cambios relativos al día local.
-- Preservar units_building_tower_code_unique y las restricciones de vigencia existentes.
+- Preservar la unicidad de código por edificio y las restricciones de vigencia existentes.
 - Confirmado por TL: no se permite desactivar edificios.
 - Confirmado por TL: el sistema opera para una única
   organización y no contempla gestión multi-organización.
@@ -193,6 +198,8 @@ fecha: 2026-12-23
   unidades de los edificios donde tiene un turno vigente.
 - Confirmado por TL: la fecha de fin de una membresía
   puede extenderse siempre que no genere superposiciones.
+- ED-217: el código de unidad es único por edificio y se permite
+  corregir la fecha de inicio sin superponer vigencias.
 
 ## 6. Historial de cambios
 

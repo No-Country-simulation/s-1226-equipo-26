@@ -112,8 +112,8 @@ export const coreApi = {
   createMembership: (unitId: string, input: { personId: string; role: 'owner' | 'tenant'; validFrom: string; validTo: string | null }) =>
     apiClient.post<Membership>(`/units/${unitId}/memberships`, input),
 
-  updateMembershipValidity: (unitId: string, membershipId: string, validTo: string) =>
-    apiClient.patch<Membership>(`/units/${unitId}/memberships/${membershipId}`, { validTo }),
+  updateMembershipValidity: (unitId: string, membershipId: string, input: { validFrom: string; validTo: string | null }) =>
+    apiClient.patch<Membership>(`/units/${unitId}/memberships/${membershipId}`, input),
 
   listStaff: (params: CoreListParams & { buildingId?: string } = {}) =>
     apiClient.get<CorePage<Staff>>('/staff', { params: { ...params } }),

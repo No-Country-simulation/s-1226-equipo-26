@@ -317,3 +317,61 @@ Ejecutar desde la raíz del repositorio:
 
 Las pruebas de Core utilizan la autenticación simulada
 y las políticas RLS reales de PostgreSQL.
+
+## ED-209 — Entregas
+
+### Documentación
+
+- Especificación: [Deliveries](../docs/04-specs/deliveries.md).
+- Contrato de integración: [Deliveries API](../docs/04-specs/deliveries-api.md).
+- Swagger: http://localhost:3001/docs.
+- OpenAPI: http://localhost:3001/docs-json.
+
+### Configuración
+
+- DELIVERY_CODE_SECRET: secreto HMAC de 32 bytes,
+  representado mediante 64 caracteres hexadecimales.
+- SUPABASE_URL: origen interno de Supabase.
+- SUPABASE_PUBLIC_URL: origen accesible desde el navegador.
+- SUPABASE_SERVICE_ROLE_KEY: utilizada únicamente por el backend.
+
+En Docker local:
+
+- SUPABASE_URL=http://host.docker.internal:54321
+- SUPABASE_PUBLIC_URL=http://127.0.0.1:54321
+
+En producción debe utilizarse un origen público HTTPS.
+
+No versionar secretos reales ni proporcionar la
+service role key al frontend.
+
+### Almacenamiento
+
+El módulo utiliza el bucket privado deliveries.
+
+Para provisionar o comprobar el bucket local:
+
+```bash
+docker compose exec api node scripts/provision-deliveries-storage.mjs
+```
+
+Formatos admitidos: JPEG, PNG y WEBP.
+Tamaño máximo: 5 MiB.
+
+Las URLs firmadas tienen una duración de 60 segundos.
+
+### Pruebas
+
+```bash
+docker compose exec api npm run test
+docker compose exec api npm run test:e2e -- test/deliveries-read.e2e-spec.ts
+docker compose exec api npm run test:e2e -- test/deliveries-write.e2e-spec.ts
+docker compose exec api npm run test:storage
+```
+
+La suite test:storage requiere Supabase local con
+el servicio de Storage disponible.
+
+La suite E2E de escritura utiliza un mock para Storage.
+La auditoría operativa es la real, salvo en los casos
+que simulan un fallo del emisor.

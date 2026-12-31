@@ -111,8 +111,9 @@ Cada bloque debe aprobar sus pruebas antes de integrarse.
 - Prisma migrate status
 - git diff --check
 
-Conservar las migraciones previamente aplicadas,
-especialmente units_building_tower_code_unique.
+Conservar las migraciones previamente aplicadas. ED-217
+reemplaza el índice units_building_tower_code_unique por
+units_building_code_unique mediante una migración nueva.
 
 No modificar las políticas de acceso relacionadas con
 el QR sin coordinar con ED-115.

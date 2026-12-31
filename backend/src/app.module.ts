@@ -118,12 +118,36 @@ import {
 } from './services/reservations.service.js';
 
 import {
+  DeliveriesController,
+} from './controllers/deliveries.controller.js';
+
+import {
+  DeliveriesService,
+} from './services/deliveries.service.js';
+
+import {
+  DeliveryOperationalAuditService,
+} from './services/delivery-operational-audit.service.js';
+
+import {
+  DeliveryStorageService,
+} from './services/delivery-storage.service.js';
+
+import {
   AccessEventsService,
 } from './services/access-events.service.js';
 
 import {
   PorteriaService,
 } from './services/porteria.service.js';
+
+import {
+  MeController,
+} from './controllers/me.controller.js';
+
+import {
+  MeService,
+} from './services/me.service.js';
 
 @Module({
   controllers: [
@@ -137,8 +161,10 @@ import {
     StaffController,
     SpacesController,
     ReservationsController,
+    DeliveriesController,
     AccessEventsController,
     PorteriaController,
+    MeController,
   ],
 
   providers: [
@@ -157,8 +183,12 @@ import {
     MembershipsService,
     StaffService,
     ReservationsService,
+    DeliveriesService,
+    DeliveryOperationalAuditService,
+    DeliveryStorageService,
     AccessEventsService,
     PorteriaService,
+    MeService,
 
     {
       provide: APP_GUARD,
