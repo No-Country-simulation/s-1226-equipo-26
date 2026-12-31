@@ -46,6 +46,13 @@ interface TicketRow {
   resolved_at: Date | string | null;
 }
 
+interface TicketCommentRow {
+  id: string;
+  author_person_id: string;
+  content: string;
+  created_at: Date | string;
+}
+
 function toDate(value: Date | string | null): Date | null {
   if (value === null) {
     return null;
@@ -57,6 +64,15 @@ function toDate(value: Date | string | null): Date | null {
 function iso(value: Date | string | null): string | null {
   const date = toDate(value);
   return date === null ? null : date.toISOString();
+}
+
+function serializeComment(row: TicketCommentRow) {
+  return {
+    id: row.id,
+    authorPersonId: row.author_person_id,
+    content: row.content,
+    createdAt: iso(row.created_at),
+  };
 }
 
 function serializeTicket(row: TicketRow, now: Date) {
@@ -342,8 +358,97 @@ export class TicketsService {
         return null;
       }
 
-      return serializeTicket(row, new Date());
+      // R-TIC-08: solo authorPersonId (sin authorName ni SECURITY DEFINER),
+      // en orden cronológico estable.
+      const comments = await tx.$queryRaw<TicketCommentRow[]>`
+        SELECT c.id, c.author_person_id, c.content, c.created_at
+        FROM public.ticket_comments c
+        WHERE c.org_id = ${row.org_id}::uuid
+          AND c.building_id = ${row.building_id}::uuid
+          AND c.ticket_id = ${row.id}::uuid
+        ORDER BY c.created_at ASC, c.id ASC
+      `;
+
+      return {
+        ...serializeTicket(row, new Date()),
+        comments: comments.map(serializeComment),
+      };
     });
+  }
+
+  // ==========================================
+  // AGREGAR COMENTARIO (admin o residente visible)
+  // ==========================================
+
+  async addComment(
+    user: AuthenticatedUser,
+    id: string,
+    input: { content: string },
+  ) {
+    try {
+      return await this.rls.run(user, async (tx) => {
+        const ticket = await this.findTicketRow(tx, user.orgId, id);
+
+        if (!ticket) {
+          throw new NotFoundException('Ticket no encontrado');
+        }
+
+        const now = new Date();
+        const commentId = randomUUID();
+
+        await tx.$executeRaw`
+          INSERT INTO public.ticket_comments (
+            id, org_id, building_id, unit_id, ticket_id,
+            author_person_id, content, created_at
+          ) VALUES (
+            ${commentId}::uuid,
+            ${ticket.org_id}::uuid,
+            ${ticket.building_id}::uuid,
+            ${ticket.unit_id}::uuid,
+            ${ticket.id}::uuid,
+            ${user.personId}::uuid,
+            ${input.content},
+            ${now}::timestamptz
+          )
+        `;
+
+        // R-TIC-09: evento en la misma transacción; entityId es el ticket.
+        // Fallo del emisor = 500 de infraestructura (rollback real).
+        try {
+          await this.audit.emit(tx, {
+            actorKind: ActorKind.USER,
+            actorPersonId: user.personId,
+            orgId: ticket.org_id,
+            buildingId: ticket.building_id,
+            unitId: ticket.unit_id,
+            entityType: 'ticket',
+            entityId: ticket.id,
+            action: 'commented',
+            payload: { commentId },
+          });
+        } catch {
+          throw new InternalServerErrorException(
+            'No se pudo registrar la auditoría del ticket',
+          );
+        }
+
+        return {
+          id: commentId,
+          ticketId: ticket.id,
+          authorPersonId: user.personId,
+          content: input.content,
+          createdAt: now.toISOString(),
+        };
+      });
+    } catch (error) {
+      if (hasSqlState(error, '42501')) {
+        throw new ForbiddenException(
+          'Comentario de ticket no autorizado',
+        );
+      }
+
+      throw error;
+    }
   }
 
   // ==========================================

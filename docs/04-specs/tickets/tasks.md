@@ -18,7 +18,7 @@ fecha: 2026-12-31
 | Spec de referencia | `docs/04-specs/tickets/spec.md` (v1.0, aprobado) |
 | Plan de referencia | `docs/04-specs/tickets/plan.md` (v1.1, aprobado) |
 | Excepción G2 | **Adjuntos fuera de esta entrega** (follow-up con dueño y fecha a registrar en issue #56) |
-| Estado | `en implementación` — 7 de 10 tareas cerradas (`T-00`, `T-01`, `T-02`, `T-03`, `T-04`, `T-05`, `T-06`) |
+| Estado | `en implementación` — 8 de 10 tareas cerradas (`T-00`, `T-01`, `T-02`, `T-03`, `T-04`, `T-05`, `T-06`, `T-07`) |
 
 ## 2. Fases
 
@@ -48,7 +48,7 @@ fecha: 2026-12-31
 
 | ID | Tarea | Requisito | Qué cambia | Cómo se comprueba | Depende de | Estado |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `T-07` | Comentarios (`POST /tickets/:id/comments`) y listado en detalle | R-TIC-08, R-TIC-09, R-TIC-10 · P-01, P-04 | Endpoint y método de servicio para `admin` y `resident` con visibilidad del ticket; `created_at` desde el servicio; contenido no vacío tras `trim`; emisión de `ticket: 'commented'` con `{ commentId }` en la misma tx; `GET /tickets/:id` devuelve `comments` con **solo `authorPersonId`** ordenados `created_at ASC, id ASC` (sin `authorName` ni `SECURITY DEFINER`) | E2E HTTP real: `admin` y `resident` con acceso crean comentario `201` y dejan evento `commented`; `resident` lee `GET /tickets/:id` en orden cronológico con solo `authorPersonId`; `resident` sin acceso recibe `404`; `porter` recibe `403`; contenido vacío → `400`; intento de editar/borrar → rechazado; fallo forzado de auditoría revierte el comentario; rechazo no emite evento | T-05 | pendiente |
+| `T-07` | Comentarios (`POST /tickets/:id/comments`) y listado en detalle | R-TIC-08, R-TIC-09, R-TIC-10 · P-01, P-04 | Endpoint y método de servicio para `admin` y `resident` con visibilidad del ticket; `created_at` desde el servicio; contenido no vacío tras `trim`; emisión de `ticket: 'commented'` con `{ commentId }` en la misma tx; `GET /tickets/:id` devuelve `comments` con **solo `authorPersonId`** ordenados `created_at ASC, id ASC` (sin `authorName` ni `SECURITY DEFINER`) | E2E HTTP real: `admin` y `resident` con acceso crean comentario `201` y dejan evento `commented`; `resident` lee `GET /tickets/:id` en orden cronológico con solo `authorPersonId`; `resident` sin acceso recibe `404`; `porter` recibe `403`; contenido vacío → `400`; intento de editar/borrar → rechazado; fallo forzado de auditoría revierte el comentario; rechazo no emite evento | T-05 | cerrada |
 
 ### Fase 4 · Cierre, OpenAPI y alineación documental
 
@@ -65,7 +65,7 @@ Se revisa antes de seguir; si uno falla, se corrige y se vuelve a pasar. `T-00` 
 | :--- | :--- | :--- | :--- |
 | `C-1` | Fase 1 · `T-01` a `T-03` | Esquema de 3 estados y unidad opcional; FKs y `attachments` preservada; RLS/guards por rol; matriz de auditoría con payload derivado y scope NULL-safe; transiciones inválidas sin evento; rollback SQL de las 4 acciones; deploy/drift limpios | cerrada |
 | `C-2` | Fase 2 · `T-04` a `T-06` | Matriz 3×3 y SLA unitarios; crear/leer por HTTP con ámbito y evento atómico; asignar/cambiar estado con `400`/`403`/`404`/`409`, responsable válido y rollback | cerrada |
-| `C-3` | Fase 3 · `T-07` | Admin/residente visible comenta con evento atómico; comentarios ordenados y solo `authorPersonId`; Porter, vacío o ticket invisible rechazan sin escrituras; rollback de auditoría | pendiente |
+| `C-3` | Fase 3 · `T-07` | Admin/residente visible comenta con evento atómico; comentarios ordenados y solo `authorPersonId`; Porter, vacío o ticket invisible rechazan sin escrituras; rollback de auditoría | cerrada |
 | `C-4` | Fase 4 · `T-08`/`T-09` | OpenAPI coincide con DTOs/rutas; spec §6/§8 e historial al día; checks focused, build, lint, drift y secretos en verde; handoff `TC-xx` y límites explícitos | pendiente |
 
 ## 4. Analyze y trazabilidad
@@ -125,6 +125,19 @@ Decisiones de implementación registradas en `C-2` (detalle en la cabecera de `t
 
 - **403 uniforme anti-oráculo en `POST /tickets`** para rechazos de ámbito (edificio/unidad inexistente, de otra org, sin membresía o sin turno), siguiendo el patrón ya certificado en `visits-create` y `porteria-today` vía `can_access_*`; bajo RLS esos casos son indistinguibles sin una función `SECURITY DEFINER` nueva (migración, fuera de `C-2`). `plan.md` §4.1 listaba `404` para «inexistente» en creación: desviación documentada, pendiente de alinear el plan (ver `output/issues.md`). El `404` vive en `GET`/`PATCH` por id, donde RLS oculta la fila.
 - **Fallo del emisor de auditoría = `500`** (`InternalServerErrorException`), distinto del rechazo de ámbito (`403`): los tests de rollback fijan código, mensaje y cero escrituras/eventos, con falla real inyectada por `REVOKE EXECUTE` (no mock).
+
+Comprobación de `C-3` (`T-07`), desde `backend/`:
+
+```bash
+DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres npm run test:e2e -- test/tickets-comments.e2e-spec.ts
+DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres npm run test:e2e -- test/tickets-rls.e2e-spec.ts test/tickets-schema.e2e-spec.ts test/tickets-audit.e2e-spec.ts test/tickets-audit-atomicity.e2e-spec.ts test/tickets-create-read.e2e-spec.ts test/tickets-assign-status.e2e-spec.ts
+npm test
+npm run build
+npm run lint
+npx tsc --noEmit --incremental false --pretty false
+```
+
+Resultado registrado en `C-3`: **10/10** nuevos en `tickets-comments.e2e-spec.ts` (**137/137** focused de tickets sumando los 127 de `C-1`/`C-2`), **359/359** unitarios, `build`, `tsc` y `lint` (0 errores; 1 warning pre-existente en `test/visits-read.e2e-spec.ts`) en verde. Rojo causal verificado antes de tocar producción: 9/10 tests fallan por comportamiento (`404` por ruta inexistente `POST /tickets/:id/comments` y `comments` ausente en `GET /tickets/:id`; solo pasa la comprobación de que `PATCH`/`DELETE` de comentarios no están expuestos). Auditoría independiente de `C-3`: **APROBADO**.
 
 | Límite | Estado actual | Dónde se cierra |
 | :--- | :--- | :--- |

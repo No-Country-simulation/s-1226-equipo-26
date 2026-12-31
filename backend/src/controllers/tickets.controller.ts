@@ -17,6 +17,7 @@ import type { AuthenticatedUser } from '../models/auth-user.model.js';
 import { readUuid } from '../models/core-validation.model.js';
 import {
   parseTicketAssign,
+  parseTicketComment,
   parseTicketCreate,
   parseTicketFilters,
   parseTicketStatus,
@@ -94,6 +95,20 @@ export class TicketsController {
       user,
       readUuid(id, 'id'),
       parseTicketStatus(body),
+    );
+  }
+
+  @Post(':id/comments')
+  @Roles('admin', 'resident')
+  addComment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.tickets.addComment(
+      user,
+      readUuid(id, 'id'),
+      parseTicketComment(body),
     );
   }
 }
