@@ -34,6 +34,10 @@ import {
 } from './controllers/porteria.controller.js';
 
 import {
+  TicketsController,
+} from './controllers/tickets.controller.js';
+
+import {
   HealthService,
 } from './services/health.service.js';
 
@@ -125,6 +129,10 @@ import {
   PorteriaService,
 } from './services/porteria.service.js';
 
+import {
+  TicketsService,
+} from './services/tickets.service.js';
+
 @Module({
   controllers: [
     HealthController,
@@ -139,6 +147,7 @@ import {
     ReservationsController,
     AccessEventsController,
     PorteriaController,
+    TicketsController,
   ],
 
   providers: [
@@ -159,6 +168,7 @@ import {
     ReservationsService,
     AccessEventsService,
     PorteriaService,
+    TicketsService,
 
     {
       provide: APP_GUARD,

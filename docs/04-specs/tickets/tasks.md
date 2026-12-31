@@ -18,7 +18,7 @@ fecha: 2026-12-31
 | Spec de referencia | `docs/04-specs/tickets/spec.md` (v1.0, aprobado) |
 | Plan de referencia | `docs/04-specs/tickets/plan.md` (v1.1, aprobado) |
 | Excepción G2 | **Adjuntos fuera de esta entrega** (follow-up con dueño y fecha a registrar en issue #56) |
-| Estado | `en implementación` — 4 de 10 tareas cerradas (`T-00`, `T-01`, `T-02`, `T-03`) |
+| Estado | `en implementación` — 7 de 10 tareas cerradas (`T-00`, `T-01`, `T-02`, `T-03`, `T-04`, `T-05`, `T-06`) |
 
 ## 2. Fases
 
@@ -40,9 +40,9 @@ fecha: 2026-12-31
 
 | ID | Tarea | Requisito | Qué cambia | Cómo se comprueba | Depende de | Estado |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `T-04` | Modelos, parsers y reglas puras (transiciones + SLA) | R-TIC-01, R-TIC-06, R-TIC-07, R-TIC-10 · RNF-21 · P-04, P-06 | `backend/src/models/ticket.model.ts`: parsers estrictos (creación, filtros, asignación, transición, comentario), `assertTicketTransition(from, to)` para la matriz completa (3×3), `computeSlaDueAt(priority, from)` (`24/72/120 h`) y `deriveSlaState(...)` (`now > slaDueAt` es `vencido`) | unit (Vitest) probando **todas** las 9 transiciones (4 válidas, 5 inválidas incl. mismo estado), los 3 SLA, `slaState` detenido al resolver/reiniciado al reabrir, borde exacto `now == slaDueAt` (`en_plazo`), y distinción `400` (campo/catálogo inválido) vs `409` (transición prohibida) | — | pendiente |
-| `T-05` | Servicio y controller: crear (`POST /tickets`) y consultar (`GET /tickets`, `GET /tickets/:id`) | R-TIC-01, R-TIC-02, R-TIC-03, R-TIC-04, R-TIC-07, R-TIC-09, R-TIC-10 · P-01, P-04 | `backend/src/services/tickets.service.ts`, `backend/src/controllers/tickets.controller.ts` y registro en `app.module.ts`. Creación con `created_at`/`updated_at`/`sla_due_at` desde el servicio vía `$executeRaw` **sin `RETURNING`** + evento `created` en la misma tx. Listado con `buildingId` opcional y filtros (`type`, `status`, `priority`, `unitId`, `assignedToPersonId`) | E2E HTTP real (solo `SUPABASE_CLIENT` simulado): 3 tipos y filtro `type`; área común por `admin`/`resident`/`porter` con evento `created` (`unit_id = NULL`); edificio inexistente/otra org → rechazado; `resident` sin membresía en unidad → `403`; `resident` con membresía vencida conserva lectura de sus tickets propios; `porter` crea `201` con turno y recibe `403` fuera de turno y en `GET /tickets` y `GET /tickets/:id`; `admin` ve org y filtra `buildingId`; rechazo no emite evento | T-03, T-04 | pendiente |
-| `T-06` | Asignación (`PATCH /tickets/:id/assign`) y transiciones (`PATCH /tickets/:id/status`) | R-TIC-05, R-TIC-06, R-TIC-07, R-TIC-09 · P-01, P-04 | Endpoints y métodos de servicio exclusivos de `admin` (`updated_at` explícito); validación previa de `staff.is_active` y `people.is_active` del mismo edificio (`400`, sin exigir turno vigente); sin desasignación (`400`); validación de estado mal formado (`400`) vs transición prohibida (`409`); actualización atómica de `resolvedAt`/`slaDueAt` + eventos `assigned` / `status_changed` en la misma tx | E2E HTTP: `resident` y `porter` reciben `403`; asignar persona no-staff, inactiva, de otro edificio o `null` → `400` sin evento; asignar staff válido no cambia estado y emite `assigned`; `status` fuera de catálogo → `400`; salto `abierto → resuelto` atómico; `resuelto → en_curso` limpia `resolvedAt`, recalcula SLA y registra actor; transición inválida → `409` sin evento; rollback si falla auditoría | T-05 | pendiente |
+| `T-04` | Modelos, parsers y reglas puras (transiciones + SLA) | R-TIC-01, R-TIC-06, R-TIC-07, R-TIC-10 · RNF-21 · P-04, P-06 | `backend/src/models/ticket.model.ts`: parsers estrictos (creación, filtros, asignación, transición, comentario), `assertTicketTransition(from, to)` para la matriz completa (3×3), `computeSlaDueAt(priority, from)` (`24/72/120 h`) y `deriveSlaState(...)` (`now > slaDueAt` es `vencido`) | unit (Vitest) probando **todas** las 9 transiciones (4 válidas, 5 inválidas incl. mismo estado), los 3 SLA, `slaState` detenido al resolver/reiniciado al reabrir, borde exacto `now == slaDueAt` (`en_plazo`), y distinción `400` (campo/catálogo inválido) vs `409` (transición prohibida) | — | cerrada |
+| `T-05` | Servicio y controller: crear (`POST /tickets`) y consultar (`GET /tickets`, `GET /tickets/:id`) | R-TIC-01, R-TIC-02, R-TIC-03, R-TIC-04, R-TIC-07, R-TIC-09, R-TIC-10 · P-01, P-04 | `backend/src/services/tickets.service.ts`, `backend/src/controllers/tickets.controller.ts` y registro en `app.module.ts`. Creación con `created_at`/`updated_at`/`sla_due_at` desde el servicio vía `$executeRaw` **sin `RETURNING`** + evento `created` en la misma tx. Listado con `buildingId` opcional y filtros (`type`, `status`, `priority`, `unitId`, `assignedToPersonId`) | E2E HTTP real (solo `SUPABASE_CLIENT` simulado): 3 tipos y filtro `type`; área común por `admin`/`resident`/`porter` con evento `created` (`unit_id = NULL`); edificio inexistente/otra org → rechazado; `resident` sin membresía en unidad → `403`; `resident` con membresía vencida conserva lectura de sus tickets propios; `porter` crea `201` con turno y recibe `403` fuera de turno y en `GET /tickets` y `GET /tickets/:id`; `admin` ve org y filtra `buildingId`; rechazo no emite evento | T-03, T-04 | cerrada |
+| `T-06` | Asignación (`PATCH /tickets/:id/assign`) y transiciones (`PATCH /tickets/:id/status`) | R-TIC-05, R-TIC-06, R-TIC-07, R-TIC-09 · P-01, P-04 | Endpoints y métodos de servicio exclusivos de `admin` (`updated_at` explícito); validación previa de `staff.is_active` y `people.is_active` del mismo edificio (`400`, sin exigir turno vigente); sin desasignación (`400`); validación de estado mal formado (`400`) vs transición prohibida (`409`); actualización atómica de `resolvedAt`/`slaDueAt` + eventos `assigned` / `status_changed` en la misma tx | E2E HTTP: `resident` y `porter` reciben `403`; asignar persona no-staff, inactiva, de otro edificio o `null` → `400` sin evento; asignar staff válido no cambia estado y emite `assigned`; `status` fuera de catálogo → `400`; salto `abierto → resuelto` atómico; `resuelto → en_curso` limpia `resolvedAt`, recalcula SLA y registra actor; transición inválida → `409` sin evento; rollback si falla auditoría | T-05 | cerrada |
 
 ### Fase 3 · P2 · Comentarios con evento (R-TIC-08, R-TIC-09)
 
@@ -64,7 +64,7 @@ Se revisa antes de seguir; si uno falla, se corrige y se vuelve a pasar. `T-00` 
 | Checkpoint | Al cerrar | Qué debe ser cierto | Estado |
 | :--- | :--- | :--- | :--- |
 | `C-1` | Fase 1 · `T-01` a `T-03` | Esquema de 3 estados y unidad opcional; FKs y `attachments` preservada; RLS/guards por rol; matriz de auditoría con payload derivado y scope NULL-safe; transiciones inválidas sin evento; rollback SQL de las 4 acciones; deploy/drift limpios | cerrada |
-| `C-2` | Fase 2 · `T-04` a `T-06` | Matriz 3×3 y SLA unitarios; crear/leer por HTTP con ámbito y evento atómico; asignar/cambiar estado con `400`/`403`/`404`/`409`, responsable válido y rollback | pendiente |
+| `C-2` | Fase 2 · `T-04` a `T-06` | Matriz 3×3 y SLA unitarios; crear/leer por HTTP con ámbito y evento atómico; asignar/cambiar estado con `400`/`403`/`404`/`409`, responsable válido y rollback | cerrada |
 | `C-3` | Fase 3 · `T-07` | Admin/residente visible comenta con evento atómico; comentarios ordenados y solo `authorPersonId`; Porter, vacío o ticket invisible rechazan sin escrituras; rollback de auditoría | pendiente |
 | `C-4` | Fase 4 · `T-08`/`T-09` | OpenAPI coincide con DTOs/rutas; spec §6/§8 e historial al día; checks focused, build, lint, drift y secretos en verde; handoff `TC-xx` y límites explícitos | pendiente |
 
@@ -106,6 +106,25 @@ npx prisma validate
 ```
 
 Resultado registrado: **74/74** focused, **28/28** de preservación y **299/299** unitarios, sin tests focused omitidos; build, `tsc`, lint y Prisma válidos, y drift sin diferencias. Los logs quedan en `output/ED-212-*`, no versionado.
+
+Comprobación de `C-2` (`T-04` a `T-06`), desde `backend/`:
+
+```bash
+npm test
+DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres npm run test:e2e -- test/tickets-rls.e2e-spec.ts test/tickets-schema.e2e-spec.ts test/tickets-audit.e2e-spec.ts test/tickets-audit-atomicity.e2e-spec.ts test/tickets-create-read.e2e-spec.ts test/tickets-assign-status.e2e-spec.ts
+DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres npm run test:e2e -- test/audit-operational.e2e-spec.ts test/access-audit.e2e-spec.ts test/qr-pass-rejection-audit.e2e-spec.ts
+npm run build
+npm run lint
+npx tsc --noEmit --incremental false --pretty false
+npx prisma validate
+```
+
+Resultado registrado en `C-2`: **127/127** focused de tickets (74 de `C-1` + 53 nuevos: 30 en `tickets-create-read.e2e-spec.ts` y 23 en `tickets-assign-status.e2e-spec.ts`), **28/28** de preservación y **359/359** unitarios (299 previos + 60 de `ticket.model.spec.ts`); build, `tsc`, lint (0 errores; 1 warning pre-existente en `test/visits-read.e2e-spec.ts`, archivo no tocado) y Prisma válidos. Rojo causal verificado contra `HEAD` (copia `git archive` fuera del repo): **53/53** y **23/23** fallan por `expected 404 to be …` (ruta inexistente), cero imports rotos; el rojo de `T-04` se ejecutó con stub de firmas (60/60 por aserción «T-04 pendiente»), evidencia transitoria del ciclo. Auditoría `ETAPA=D` (modo directo) del checkpoint: **CERTIFICADO**, sin hallazgos abiertos tras dos rondas de corrección (tests change-blind de rollback/404 fijados con código y origen exactos; cobertura añadida de filtros `status`/`priority`/`unitId`/`assignedToPersonId`, paginación y rollback de `assign`).
+
+Decisiones de implementación registradas en `C-2` (detalle en la cabecera de `test/tickets-create-read.e2e-spec.ts`):
+
+- **403 uniforme anti-oráculo en `POST /tickets`** para rechazos de ámbito (edificio/unidad inexistente, de otra org, sin membresía o sin turno), siguiendo el patrón ya certificado en `visits-create` y `porteria-today` vía `can_access_*`; bajo RLS esos casos son indistinguibles sin una función `SECURITY DEFINER` nueva (migración, fuera de `C-2`). `plan.md` §4.1 listaba `404` para «inexistente» en creación: desviación documentada, pendiente de alinear el plan (ver `output/issues.md`). El `404` vive en `GET`/`PATCH` por id, donde RLS oculta la fila.
+- **Fallo del emisor de auditoría = `500`** (`InternalServerErrorException`), distinto del rechazo de ámbito (`403`): los tests de rollback fijan código, mensaje y cero escrituras/eventos, con falla real inyectada por `REVOKE EXECUTE` (no mock).
 
 | Límite | Estado actual | Dónde se cierra |
 | :--- | :--- | :--- |
