@@ -7,7 +7,16 @@ import path from 'node:path';
 import { Client } from 'pg';
 import { describe, expect, it } from 'vitest';
 
-import { loadLocalDatabaseConfig } from './helpers/e2e-database.js';
+import {
+  listMigrationNames,
+  loadLocalDatabaseConfig,
+} from './helpers/e2e-database.js';
+
+// Las migraciones de esta feature llevan `_ed212_` en el nombre: el deploy
+// base del precheck las excluye todas y el total baseline se calcula con el
+// mismo predicado, para que el arnés sobreviva a la migración 2 de T-03.
+const isEd212Migration = (name: string): boolean =>
+  name.includes('_ed212_');
 
 function runNpmScript(
   script: 'db:deploy' | 'db:drift',
@@ -107,7 +116,7 @@ async function withDisposableDatabase(
 
   await root.connect();
   try {
-    await root.query(`CREATE DATABASE "${databaseName}"`);
+    await root.query(`CREATE DATABASE "${databaseName}" TEMPLATE template0`);
     created = true;
     console.log(`Base desechable: ${databaseName}`);
 
@@ -398,14 +407,16 @@ describe('T-01 · R-TIC-02 · esquema de tickets', () => {
         try {
           const prismaCopy = path.join(tempDir, 'prisma');
           cpSync(path.resolve('prisma'), prismaCopy, { recursive: true });
-          rmSync(
-            path.join(
-              prismaCopy,
-              'migrations',
-              '20261231003924_ed212_tickets_schema',
-            ),
-            { recursive: true, force: true },
-          );
+          const migrationNames = listMigrationNames();
+          const baselineMigrationCount = migrationNames.filter(
+            (name) => !isEd212Migration(name),
+          ).length;
+          for (const name of migrationNames.filter(isEd212Migration)) {
+            rmSync(path.join(prismaCopy, 'migrations', name), {
+              recursive: true,
+              force: true,
+            });
+          }
 
           const configPath = path.join(tempDir, 'prisma.config.ts');
           writeFileSync(
@@ -432,8 +443,10 @@ describe('T-01 · R-TIC-02 · esquema de tickets', () => {
           const migrations = await admin.query<{ n: number }>(
             'SELECT count(*)::int AS n FROM _prisma_migrations',
           );
-          expect(migrations.rows[0].n).toBe(33);
-          console.log(`Migraciones base registradas: ${migrations.rows[0].n}`);
+          expect(migrations.rows[0].n).toBe(baselineMigrationCount);
+          console.log(
+            `Migraciones base registradas: ${migrations.rows[0].n} (baseline dinámico: ${baselineMigrationCount})`,
+          );
 
           const orgId = randomUUID();
           const personId = randomUUID();

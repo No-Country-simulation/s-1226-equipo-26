@@ -18,7 +18,7 @@ fecha: 2026-12-31
 | Spec de referencia | `docs/04-specs/tickets/spec.md` (v1.0, aprobado) |
 | Plan de referencia | `docs/04-specs/tickets/plan.md` (v1.0, aprobado) |
 | Excepción G2 | **Adjuntos fuera de esta entrega** (follow-up con dueño y fecha a registrar en issue #56) |
-| Estado | `en implementación` — 3 de 10 tareas cerradas (`T-00`, `T-01`, `T-02`) |
+| Estado | `en implementación` — 4 de 10 tareas cerradas (`T-00`, `T-01`, `T-02`, `T-03`) |
 
 ## 2. Fases
 
@@ -34,7 +34,7 @@ fecha: 2026-12-31
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `T-01` | Migración 1 (parte A): esquema de tickets y comentarios | R-TIC-01, R-TIC-02 · P-02, P-03 | `backend/prisma/schema.prisma` + migración 1: precheck de tabla vacía + enum `ticket_status` (`abierto`, `en_curso`, `resuelto`, default `abierto`), drop `closed_at`, `unit_id` nullable en `tickets` y `ticket_comments`, **FK directa `tickets(org_id, building_id) → buildings(org_id, id)`**, nuevo `UNIQUE (org_id, building_id, id)` en `tickets` (**manteniendo** el `UNIQUE` de 4 columnas para no tocar `attachments`), FK de `ticket_comments` a 3 columnas + trigger de coherencia de `unit_id` con el padre | Crear una base temporal `ediflow_verify_tickets` en el Postgres de Supabase CLI (`127.0.0.1:54322`, mismo motor de `.github/workflows/ci.yml` — **sin tocar la base `postgres` principal**); correr `DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:54322/ediflow_verify_tickets npm run db:deploy` y `npm run db:drift` con esa misma `DIRECT_URL`, y al final `DROP DATABASE`. Probar ticket y comentario de área común válidos; edificio/ticket inexistente o unidad distinta (fallan); y `attachments` intacta: attachment válido conserva su ruta y ticket inexistente sigue rechazado | T-00 | cerrada |
 | `T-02` | Migración 1 (parte B): grants, RLS y trigger de tickets/comentarios | R-TIC-02, R-TIC-03, R-TIC-04, R-TIC-05, R-TIC-06, R-TIC-08 · P-01, P-02 | En la misma migración 1: grants de `INSERT` (**incluyendo `created_at` y `updated_at`**) y `UPDATE` por columna a `ediflow_app`; `app_tickets_select`/`insert`/`update`; `app_ticket_comments_select`/`insert`; trigger `tickets_app_update_guard` (**default-deny** para roles `<> 'ediflow_app'`, transiciones válidas, `resolved_at` consistente siempre, **desasignación a `NULL` prohibida**, `staff.is_active` y `people.is_active` del mismo edificio solo cuando cambia `assigned_to_person_id`) | E2E SQL con `ediflow_app`: `porter` inserta en su edificio con turno pero no lee ni comenta; `resident` lee propios (incl. membresía vencida) + unidades vigentes y no otra unidad; `admin` asigna/reasigna A→B solo con staff y persona activos; `resident`/`porter` no actualizan: `42501` o `rowCount=0`, siempre con la fila intacta; desasignar a `NULL` rechazado; cambio de estado en ticket cuyo staff se desactivó después sí pasa; transición inválida, cambio de `type` y `UPDATE`/`DELETE` de comentario rechazados | T-01 | cerrada |
-| `T-03` | Migración 2 + TypeScript: auditoría operativa de `ticket` | R-TIC-09 · P-01, P-02 | `backend/src/models/audit-event.model.ts` (agregar `'commented'` y mover `ticket` a `OperationalAuditEventKind`), `backend/src/services/audit.service.ts` (rutear `'ticket'` a `emit_operational_event`), y migración 2 extendiendo `ediflow_operational_audit_writer`, `audit_writer_operational_events_insert` y `emit_operational_event` según la matriz exacta rol × acción × `unit_id` (`plan.md` §4.3) | unit de `AuditService` + E2E en base desechable: las 4 acciones persisten y devuelven `{ id }` sin `findUniqueOrThrow` para `admin`, `resident` (`created` unidad/área común, `commented`) y `porter` (`created` unidad/área común con turno); `porter` rechazado en `commented`/`assigned`/`status_changed` y sin turno; `resident` rechazado en `assigned`/`status_changed`; comentario inexistente/ajeno rechazado; rollback forzado en cada una de las 4 acciones | T-02 | pendiente |
+| `T-03` | Migración 2 + TypeScript: auditoría operativa de `ticket` | R-TIC-09 · P-01, P-02 | `backend/src/models/audit-event.model.ts` (agregar `'commented'` y mover `ticket` a `OperationalAuditEventKind`), `backend/src/services/audit.service.ts` (rutear `'ticket'` a `emit_operational_event`), y migración 2 extendiendo `ediflow_operational_audit_writer`, `audit_writer_operational_events_insert` y `emit_operational_event` según la matriz exacta rol × acción × `unit_id` (`plan.md` §4.3) | unit de `AuditService` y de tipos (`ticket` operativo, fuera del administrativo) + E2E en base desechable: las 4 acciones persisten y devuelven `{ id }` sin `findUniqueOrThrow` para `admin`, `resident` (`created` unidad/área común, `commented`) y `porter` (`created` unidad/área común con turno); `porter` rechazado en `commented`/`assigned`/`status_changed` y sin turno; `resident` rechazado en `assigned`/`status_changed`; comentario inexistente/ajeno rechazado; UUID mal formado → `42501`, nunca `22P02`, y UUID válido en mayúsculas derivando su forma canónica; regresión de `visit`/`qr_pass`/`access`; rollback forzado en cada una de las 4 acciones | T-02 | cerrada |
 
 ### Fase 2 · P1 · Dominio puro, creación y lectura (R-TIC-01 a R-TIC-07, R-TIC-10)
 
@@ -63,7 +63,7 @@ Se revisa antes de seguir; si uno falla, se corrige y se vuelve a pasar. `T-00` 
 
 | Checkpoint | Al cerrar | Qué debe ser cierto | Estado |
 | :--- | :--- | :--- | :--- |
-| `C-1` | Fase 1 · `T-01` a `T-03` | Esquema de 3 estados y unidad opcional; FKs y `attachments` preservada; RLS/guards por rol; matriz de auditoría con payload derivado y scope NULL-safe; transiciones inválidas sin evento; rollback SQL de las 4 acciones; deploy/drift limpios | en curso |
+| `C-1` | Fase 1 · `T-01` a `T-03` | Esquema de 3 estados y unidad opcional; FKs y `attachments` preservada; RLS/guards por rol; matriz de auditoría con payload derivado y scope NULL-safe; transiciones inválidas sin evento; rollback SQL de las 4 acciones; deploy/drift limpios | cerrada |
 | `C-2` | Fase 2 · `T-04` a `T-06` | Matriz 3×3 y SLA unitarios; crear/leer por HTTP con ámbito y evento atómico; asignar/cambiar estado con `400`/`403`/`404`/`409`, responsable válido y rollback | pendiente |
 | `C-3` | Fase 3 · `T-07` | Admin/residente visible comenta con evento atómico; comentarios ordenados y solo `authorPersonId`; Porter, vacío o ticket invisible rechazan sin escrituras; rollback de auditoría | pendiente |
 | `C-4` | Fase 4 · `T-08`/`T-09` | OpenAPI coincide con DTOs/rutas; spec §6/§8 e historial al día; checks focused, build, lint, drift y secretos en verde; handoff `TC-xx` y límites explícitos | pendiente |
@@ -93,17 +93,19 @@ Cada tarea cuelga de una historia y declara su prueba en §2. No hay requisitos 
 - **Plan insuficiente:** se corrige `plan.md`; no se improvisa arquitectura en código.
 - Al cerrar una task se cambia su `Estado`; al cerrar la feature se actualiza `spec.md` §6/§8 en `T-09`.
 
-Comprobación acumulada de `C-1`, desde `backend/`:
+Comprobación de `C-1`, desde `backend/`:
 
 ```bash
-DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres npm run test:e2e -- test/tickets-rls.e2e-spec.ts test/tickets-schema.e2e-spec.ts
+DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres npm run test:e2e -- test/tickets-rls.e2e-spec.ts test/tickets-schema.e2e-spec.ts test/tickets-audit.e2e-spec.ts test/tickets-audit-atomicity.e2e-spec.ts
+DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres npm run test:e2e -- test/audit-operational.e2e-spec.ts test/access-audit.e2e-spec.ts test/qr-pass-rejection-audit.e2e-spec.ts
 npm test
 npm run build
 npm run lint
+npx tsc --noEmit --incremental false --pretty false
 npx prisma validate
 ```
 
-Resultado acumulado de `T-01`/`T-02`: **45/45** E2E de RLS, **10/10** de esquema y **296/296** unitarios; build, lint, Prisma y deploy/drift válidos. `C-1` sigue en curso hasta `T-03`. Logs en `output/ED-212-*`, no versionado.
+Resultado de `T-01` a `T-03`: **74/74** focused, **28/28** de preservación y **299/299** unitarios; build, `tsc`, lint, Prisma y drift válidos. Logs en `output/ED-212-*`, no versionado.
 
 | Límite | Estado actual | Dónde se cierra |
 | :--- | :--- | :--- |

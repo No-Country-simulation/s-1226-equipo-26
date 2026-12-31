@@ -168,7 +168,7 @@ export async function createTicketsRlsTemplate(): Promise<void> {
   const databaseName = `ediflow_verify_t02_rls_template_${randomUUID().replaceAll('-', '')}`;
   const url = databaseUrl(config, databaseName);
   await withMaintenanceClient(async (root) => {
-    await root.query(`CREATE DATABASE "${databaseName}"`);
+    await root.query(`CREATE DATABASE "${databaseName}" TEMPLATE template0`);
   });
   templateDatabaseName = databaseName;
 

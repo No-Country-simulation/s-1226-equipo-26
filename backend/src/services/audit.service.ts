@@ -26,7 +26,8 @@ export class AuditService {
       input.actorKind === ActorKind.USER &&
       (input.entityType === 'visit' ||
         input.entityType === 'qr_pass' ||
-        input.entityType === 'access')
+        input.entityType === 'access' ||
+        input.entityType === 'ticket')
     ) {
       const rows = await tx.$queryRaw<{ id: string }[]>`
         SELECT ediflow_private.emit_operational_event(

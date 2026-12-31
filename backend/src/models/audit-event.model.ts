@@ -17,7 +17,7 @@ export const AUDIT_ACTIONS = {
   access: ['checked_in', 'checked_out'],
   delivery: ['created', 'notified', 'picked_up'],
   reservation: ['created', 'cancelled'],
-  ticket: ['created', 'assigned', 'status_changed'],
+  ticket: ['created', 'assigned', 'status_changed', 'commented'],
 } as const;
 
 // Tipos de entidades admitidos.
@@ -32,11 +32,11 @@ type AuditEventKind = {
 }[AuditEntityType];
 
 type OperationalAuditEventKind = {
-  [E in 'visit' | 'qr_pass' | 'access']: {
+  [E in 'visit' | 'qr_pass' | 'access' | 'ticket']: {
     entityType: E;
     action: (typeof AUDIT_ACTIONS)[E][number];
   };
-}['visit' | 'qr_pass' | 'access'];
+}['visit' | 'qr_pass' | 'access' | 'ticket'];
 
 type AdministrativeAuditEventKind = Exclude<
   AuditEventKind,
