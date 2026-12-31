@@ -42,3 +42,5 @@ next-env.d.ts
 
 # Plantilla de variables (sí se commitea)
 !.env.example
+
+examples/*

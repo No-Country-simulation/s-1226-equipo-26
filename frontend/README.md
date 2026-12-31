@@ -6,7 +6,8 @@ Aplicación web de EdiFlow en **Next.js 16 (App Router) + TypeScript + Tailwind 
 | --- | --- | --- |
 | `/admin` | Administración | Desktop |
 | `/porteria` | Portería | Tablet |
-| `/app` | Residente | Mobile (PWA) |
+| `/app/home` | Residente | Mobile (PWA) |
+| `/app/visits` | Visitas del residente | Mobile (PWA) |
 
 ## Levantar
 
