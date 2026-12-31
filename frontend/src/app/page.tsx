@@ -23,7 +23,7 @@ const superficies = [
     icono: ShieldCheck,
   },
   {
-    href: "/app",
+    href: "/app/home",
     nombre: "Residente",
     dispositivo: "PWA Mobile",
     rolRequerido: "Residente",
