@@ -93,53 +93,7 @@ Cada tarea cuelga de una historia y declara su prueba en §2. No hay requisitos 
 - **Plan insuficiente:** se corrige `plan.md`; no se improvisa arquitectura en código.
 - Al cerrar una task se cambia su `Estado`; al cerrar la feature se actualiza `spec.md` §6/§8 en `T-09`.
 
-Comprobación actual de `C-1`, desde `backend/`:
-
-```bash
-DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres npm run test:e2e -- test/tickets-rls.e2e-spec.ts test/tickets-schema.e2e-spec.ts test/tickets-audit.e2e-spec.ts test/tickets-audit-atomicity.e2e-spec.ts
-DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres npm run test:e2e -- test/audit-operational.e2e-spec.ts test/access-audit.e2e-spec.ts test/qr-pass-rejection-audit.e2e-spec.ts
-npm test
-npm run build
-npm run lint
-npx tsc --noEmit --incremental false --pretty false
-npx prisma validate
-```
-
-Resultado registrado: **74/74** focused, **28/28** de preservación y **299/299** unitarios, sin tests focused omitidos; build, `tsc`, lint y Prisma válidos, y drift sin diferencias. Los logs quedan en `output/ED-212-*`, no versionado.
-
-Comprobación de `C-2` (`T-04` a `T-06`), desde `backend/`:
-
-```bash
-npm test
-DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres npm run test:e2e -- test/tickets-rls.e2e-spec.ts test/tickets-schema.e2e-spec.ts test/tickets-audit.e2e-spec.ts test/tickets-audit-atomicity.e2e-spec.ts test/tickets-create-read.e2e-spec.ts test/tickets-assign-status.e2e-spec.ts
-DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres npm run test:e2e -- test/audit-operational.e2e-spec.ts test/access-audit.e2e-spec.ts test/qr-pass-rejection-audit.e2e-spec.ts
-npm run build
-npm run lint
-npx tsc --noEmit --incremental false --pretty false
-npx prisma validate
-```
-
-Resultado registrado en `C-2`: **127/127** focused de tickets (74 de `C-1` + 53 nuevos: 30 en `tickets-create-read.e2e-spec.ts` y 23 en `tickets-assign-status.e2e-spec.ts`), **28/28** de preservación y **359/359** unitarios (299 previos + 60 de `ticket.model.spec.ts`), sin tests focused omitidos; build, `tsc`, lint (0 errores; 1 warning pre-existente en `test/visits-read.e2e-spec.ts`, archivo no tocado) y Prisma válidos. Rojo causal de los tests nuevos verificado contra `HEAD`: todos fallan por ruta inexistente (`expected 404 to be …`), cero imports rotos.
-
-Decisiones de implementación registradas en `C-2` (detalle en la cabecera de `test/tickets-create-read.e2e-spec.ts`):
-
-- **403 uniforme anti-oráculo en `POST /tickets`** para rechazos de ámbito (edificio/unidad inexistente, de otra org, sin membresía o sin turno), siguiendo el patrón ya certificado en `visits-create` y `porteria-today` vía `can_access_*`; bajo RLS esos casos son indistinguibles sin una función `SECURITY DEFINER` nueva (migración, fuera de `C-2`). `plan.md` §4.1 listaba `404` para «inexistente» en creación: desviación documentada, pendiente de alinear el plan (ver `output/issues.md`). El `404` vive en `GET`/`PATCH` por id, donde RLS oculta la fila.
-- **Fallo del emisor de auditoría = `500`** (`InternalServerErrorException`), distinto del rechazo de ámbito (`403`): los tests de rollback fijan código, mensaje y cero escrituras/eventos, con falla real inyectada por `REVOKE EXECUTE` (no mock).
-
-Comprobación de `C-3` (`T-07`), desde `backend/`:
-
-```bash
-DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres npm run test:e2e -- test/tickets-comments.e2e-spec.ts
-DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres npm run test:e2e -- test/tickets-rls.e2e-spec.ts test/tickets-schema.e2e-spec.ts test/tickets-audit.e2e-spec.ts test/tickets-audit-atomicity.e2e-spec.ts test/tickets-create-read.e2e-spec.ts test/tickets-assign-status.e2e-spec.ts
-npm test
-npm run build
-npm run lint
-npx tsc --noEmit --incremental false --pretty false
-```
-
-Resultado registrado en `C-3`: **10/10** nuevos en `tickets-comments.e2e-spec.ts` (**137/137** focused de tickets sumando los 127 de `C-1`/`C-2`), **359/359** unitarios, `build`, `tsc` y `lint` (0 errores; 1 warning pre-existente en `test/visits-read.e2e-spec.ts`) en verde. Rojo causal verificado antes de tocar producción: 9/10 tests fallan por comportamiento (`404` por ruta inexistente `POST /tickets/:id/comments` y `comments` ausente en `GET /tickets/:id`; solo pasa la comprobación de que `PATCH`/`DELETE` de comentarios no están expuestos). Auditoría independiente de `C-3`: **APROBADO**.
-
-Comprobación de `C-4` (`T-08` y `T-09`), desde `backend/`:
+Comprobación integral (`C-1` a `C-4`), desde `backend/`:
 
 ```bash
 npm test
@@ -152,18 +106,22 @@ npx prisma validate
 # + db:deploy y db:drift sobre base desechable ediflow_verify_tickets (DROP en finally)
 ```
 
-Resultado registrado en `C-4`: **364/364** unitarios (28 archivos, incl. 60 de `ticket.model.spec.ts` y 5 nuevos de `tickets.openapi.spec.ts` con rojo causal 5/5 previo), **137/137** focused de tickets (7 archivos), **28/28** de preservación (3 archivos), `build`, `tsc`, `lint` (0 errores; 1 warning pre-existente en `test/visits-read.e2e-spec.ts`), `prisma validate`, y `db:deploy` + `db:drift` sin diferencias en `ediflow_verify_tickets` (`DROP DATABASE` ejecutado al final). Escaneo de secretos (`P-05`): limpio (0 secretos reales; solo stub de prueba `t07-test-only-service-role`). Evidencia resumida en `output/ED-212-c3-c4/LEEME.md`.
+Resultado consolidado (`C-1` a `C-4`): **364/364** unitarios (28 archivos: 299 previos + 60 de `ticket.model.spec.ts` + 5 de `tickets.openapi.spec.ts`), **137/137** focused de tickets (7 archivos: 74 de `C-1`, 30 de `tickets-create-read`, 23 de `tickets-assign-status` y 10 de `tickets-comments`), **28/28** de preservación (3 archivos), `build`, `tsc`, `lint` (0 errores; 1 warning pre-existente en `test/visits-read.e2e-spec.ts`), `prisma validate`, y `db:deploy` + `db:drift` sin diferencias en `ediflow_verify_tickets` (`DROP DATABASE` ejecutado al final). Escaneo de secretos (`P-05`): limpio (0 secretos reales; solo stub de prueba `t07-test-only-service-role`). Evidencias en `output/ED-212-*`, no versionado.
+
+Decisiones de implementación vigentes:
+
+- **403 uniforme anti-oráculo en `POST /tickets`** para rechazos de ámbito (edificio/unidad inexistente, de otra org, sin membresía o sin turno), siguiendo el patrón ya certificado en `visits-create` y `porteria-today` vía `can_access_*`. `plan.md` §4.1 quedó alineado a este comportamiento; el `404` vive en `GET`/`PATCH`/`POST .../comments` por id, donde RLS oculta la fila.
+- **Fallo del emisor de auditoría = `500`** (`InternalServerErrorException`), distinto del rechazo de ámbito (`403`): los tests de rollback fijan código, mensaje y cero escrituras/eventos, con falla real inyectada por `REVOKE EXECUTE` (no mock).
 
 Hand-off QA (`ED-215`):
 
-- **Commits:** `C-1` (`f6b73f1`, `985f35c`, `3a4de44`, `6f28b15`), `C-2` (`96b9bd1`, `b041ded`), `C-3` (`77f4329`) y `C-4` (commit de cierre de `T-08`/`T-09`).
+- **Commits:** `C-1` (`f6b73f1`, `985f35c`, `3a4de44`, `6f28b15`), `C-2` (`96b9bd1`, `b041ded`), `C-3` (`77f4329`) y `C-4` (`02304b1`).
 - **Base local principal `postgres`:** **no se aplicaron migraciones** (se verificó solo sobre bases desechables); requiere autorización explícita para migrar `postgres`.
 - **Excepción G2:** adjuntos de tickets fuera de esta entrega (follow-up pendiente de firma con dueño y fecha en issue #56).
 - **Tabla de transiciones 3×3 (`RN-27`, `PATCH /tickets/:id/status`, solo `admin`):**
   - Permitidas (`200`): `abierto → en_curso`, `abierto → resuelto` (fija `resolvedAt`, detiene SLA), `en_curso → resuelto` (fija `resolvedAt`, detiene SLA), `resuelto → en_curso` (reapertura: limpia `resolvedAt`, reinicia plazo SLA completo y registra actor).
   - Prohibidas (`409`, sin evento): `abierto → abierto`, `en_curso → abierto`, `en_curso → en_curso`, `resuelto → abierto`, `resuelto → resuelto`.
   - Catálogo inválido (`400`, sin evento): cualquier valor fuera de `abierto | en_curso | resuelto`.
-- **Desviación conocida para QA:** `POST /tickets` responde `403` uniforme anti-oráculo ante edificio/unidad inexistente, de otra org, sin membresía o sin turno (triado en `output/issues.md` para alinear `plan.md` §4.1).
 
 | Límite | Estado actual | Dónde se cierra |
 | :--- | :--- | :--- |
