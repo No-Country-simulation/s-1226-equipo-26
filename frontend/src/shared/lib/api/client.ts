@@ -53,9 +53,10 @@ async function request<T>(
     });
   }
 
-  const defaultHeaders: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
+  const defaultHeaders: Record<string, string> =
+    typeof FormData !== 'undefined' && rest.body instanceof FormData
+      ? {}
+      : { 'Content-Type': 'application/json' };
 
   // Adjuntar access token de Supabase en cliente navegador
   if (accessToken) {
@@ -123,6 +124,9 @@ export const apiClient = {
       method: 'POST',
       body: body !== undefined ? JSON.stringify(body) : undefined,
     }),
+
+  postForm: <T>(endpoint: string, body: FormData, options?: RequestOptions) =>
+    request<T>(endpoint, { ...options, method: 'POST', body }),
 
   put: <T>(endpoint: string, body?: unknown, options?: RequestOptions) =>
     request<T>(endpoint, {

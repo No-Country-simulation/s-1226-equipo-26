@@ -65,6 +65,11 @@ America/Argentina/Buenos_Aires.
 - page: por defecto 1
 - pageSize: por defecto 20, máximo 100
 
+`buildingId` es opcional en el listado: omitirlo devuelve las entregas visibles
+por RLS para la cuenta y sus turnos/membresías. Un resultado vacío responde 200.
+Portería envía siempre el edificio seleccionado desde esta pantalla.
+En la creación (`POST /deliveries`) el edificio sí es obligatorio.
+
 No combinar status con pending o picked_up_today.
 
 Para recuperar todas las entregas autorizadas,
@@ -412,7 +417,7 @@ Hasta cuatro intentos incorrectos devuelven HTTP 400:
 ```json
 {
   "code": "INVALID_PICKUP_CODE",
-  "message": "Codigo de retiro incorrecto"
+  "message": "Código de retiro incorrecto"
 }
 ```
 
@@ -431,6 +436,18 @@ El retiro mediante código exige que la persona
 disponga de una cuenta.
 
 Para personas sin cuenta utilizar firma.
+
+Si la persona elegible no tiene una cuenta habilitada, el retiro por código
+responde HTTP 409 antes de comprobar el código:
+
+```json
+{
+  "code": "PICKUP_SIGNATURE_REQUIRED",
+  "message": "Esta persona no tiene una cuenta habilitada. Utiliza firma en pantalla."
+}
+```
+
+Este caso no consume intentos de código incorrecto.
 
 ## 13. Registrar retiro mediante firma
 
