@@ -2,14 +2,19 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
   Building2,
   CalendarDays,
   Clock3,
+  Package,
   QrCode,
   Wrench,
 } from 'lucide-react';
+import {
+  listResidentDeliveries,
+  residentDeliveryQueryKeys,
+} from '../services/resident-deliveries';
 import {
   listResidentVisits,
   RESIDENT_VISIT_PAGE_SIZE,
@@ -31,10 +36,13 @@ function formatDateTime(value: string) {
   }).format(date);
 }
 
-function getErrorMessage(error: unknown) {
+function getErrorMessage(
+  error: unknown,
+  fallback = 'No se pudo cargar la próxima visita.',
+) {
   return error instanceof Error && error.message
     ? error.message
-    : 'No se pudo cargar la próxima visita.';
+    : fallback;
 }
 
 export function ResidentHome() {
@@ -47,6 +55,20 @@ export function ResidentHome() {
     refetch: refetchUnits,
   } = useResidentUnit();
   const unitId = selectedUnit?.id;
+  const pendingDeliveriesQuery = useQuery({
+    queryKey: residentDeliveryQueryKeys.home(unitId ?? ''),
+    queryFn: () => {
+      if (!unitId) throw new Error('No hay una unidad seleccionada.');
+      return listResidentDeliveries({
+        page: 1,
+        pageSize: 1,
+        unitId,
+        view: 'pending',
+      });
+    },
+    retry: false,
+    enabled: Boolean(unitId),
+  });
   const visitsQuery = useInfiniteQuery({
     queryKey: residentVisitQueryKeys.home(unitId ?? ''),
     queryFn: ({ pageParam }) => {
@@ -168,6 +190,94 @@ export function ResidentHome() {
             <span className="text-center text-xs text-[#5C5C4C]">
               {selectedUnit ? getResidentUnitLabel(selectedUnit) : 'Unidad no disponible'}
             </span>
+          </div>
+        </div>
+      </section>
+
+      <section className={cardClass} aria-labelledby="pending-deliveries-title">
+        <div className="flex items-start gap-3">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#FEF3C7] text-[#92400E]">
+            <Package aria-hidden="true" size={20} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 id="pending-deliveries-title" className="font-semibold">
+              Entregas pendientes
+            </h2>
+            {isUnitsLoading ? (
+              <p className="mt-1 text-sm text-[#5C5C4C]">Cargando tus unidades...</p>
+            ) : isUnitsError ? (
+              <div className="mt-1">
+                <p role="alert" className="text-sm text-[#991B1B]">
+                  {getErrorMessage(
+                    unitsError,
+                    'No se pudieron cargar tus unidades.',
+                  )}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void refetchUnits()}
+                  className="mt-2 text-sm font-medium text-[#CA3500] underline"
+                >
+                  Reintentar
+                </button>
+              </div>
+            ) : !selectedUnit ? (
+              <p className="mt-1 text-sm text-[#5C5C4C]">
+                No hay una unidad asociada para consultar entregas.
+              </p>
+            ) : pendingDeliveriesQuery.isPending ? (
+              <p role="status" className="mt-1 text-sm text-[#5C5C4C]">
+                Buscando entregas...
+              </p>
+            ) : pendingDeliveriesQuery.isError ? (
+              <div className="mt-1">
+                <p role="alert" className="text-sm text-[#991B1B]">
+                  {getErrorMessage(
+                    pendingDeliveriesQuery.error,
+                    'No se pudieron cargar las entregas pendientes.',
+                  )}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void pendingDeliveriesQuery.refetch()}
+                  className="mt-2 text-sm font-medium text-[#CA3500] underline"
+                >
+                  Reintentar
+                </button>
+              </div>
+            ) : pendingDeliveriesQuery.data.total > 0 ? (
+              <>
+                <p className="mt-1 text-sm text-[#5C5C4C]">
+                  {pendingDeliveriesQuery.data.total}{' '}
+                  {pendingDeliveriesQuery.data.total === 1
+                    ? 'entrega pendiente'
+                    : 'entregas pendientes'}
+                </p>
+                {pendingDeliveriesQuery.data.items[0] && (
+                  <p className="mt-1 text-xs text-[#77776D]">
+                    {[
+                      pendingDeliveriesQuery.data.items[0].carrier,
+                      pendingDeliveriesQuery.data.items[0].description ??
+                        pendingDeliveriesQuery.data.items[0].type,
+                    ]
+                      .filter((value): value is string => Boolean(value))
+                      .join(' · ')}
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="mt-1 text-sm text-[#5C5C4C]">
+                No hay entregas pendientes.
+              </p>
+            )}
+            {!isUnitsLoading && !isUnitsError && selectedUnit && (
+              <Link
+                href="/resident/deliveries"
+                className="mt-2 inline-block text-sm font-medium text-[#CA3500] underline underline-offset-2"
+              >
+                Ver entregas
+              </Link>
+            )}
           </div>
         </div>
       </section>

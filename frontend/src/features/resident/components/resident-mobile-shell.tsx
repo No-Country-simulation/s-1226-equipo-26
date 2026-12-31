@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Building2, House, QrCode, UserRound } from 'lucide-react';
+import { Building2, House, Package, QrCode, UserRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { UserSessionBar } from '@/features/auth/components/user-session-bar';
 import {
@@ -14,6 +14,7 @@ import {
 const navItems = [
   { label: 'Inicio', href: '/resident/home', icon: House },
   { label: 'Visitas', href: '/resident/visits', icon: QrCode },
+  { label: 'Entregas', href: '/resident/deliveries', icon: Package },
 ];
 
 function ResidentBottomNav() {
@@ -24,7 +25,7 @@ function ResidentBottomNav() {
   return (
     <nav
       aria-label="Navegación principal"
-      className="grid grid-cols-2 border-t border-[#E8E8E3] bg-white px-1 pb-[max(env(safe-area-inset-bottom),8px)] pt-2"
+      className="grid grid-cols-3 border-t border-[#E8E8E3] bg-white px-1 pb-[max(env(safe-area-inset-bottom),8px)] pt-2"
     >
       {navItems.map(({ label, href, icon: Icon }) => {
         const selected =
@@ -32,7 +33,7 @@ function ResidentBottomNav() {
             ? pathname === '/resident/home'
             : label === 'Visitas'
               ? isVisitRoute || pathname.startsWith('/resident/passes')
-              : label === 'Entregas' && isDeliveryRoute);
+              : isDeliveryRoute);
         const itemClass = `flex min-h-12 flex-col items-center justify-center gap-1 text-[10px] font-medium ${
           selected ? 'text-[#CA3500]' : 'text-[#77776D]'
         }`;
