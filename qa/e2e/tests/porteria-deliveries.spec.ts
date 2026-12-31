@@ -42,6 +42,46 @@ test.describe('ED-204 · entregas en portería', () => {
   // This suite intercepts requests. A PWA worker otherwise fetches the fake image
   // outside page.route(), returning a real 404 instead of the mocked response.
   test.use({ serviceWorkers: 'block' });
+  test('actualiza ambos contadores al crear desde Retirados hoy', async ({ page }) => {
+    await prepare(page);
+    let pending = 2;
+    await page.route('**/deliveries?*', (route) => {
+      const isPending = new URL(route.request().url()).searchParams.get('view') === 'pending';
+      return route.fulfill({ json: {
+        items: isPending ? [delivery('first'), delivery('second')] : [],
+        total: isPending ? pending : 0, page: 1, pageSize: 20,
+      } });
+    });
+    await page.route('**/deliveries', (route) => {
+      pending++;
+      return route.fulfill({ status: 201, json: delivery('created') });
+    });
+    await page.getByRole('tab', { name: /^Retirados hoy/ }).click();
+    await expect(page.getByRole('tab', { name: 'Pendientes (2)', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '+ Nuevo delivery', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: /Guardar/ }).click();
+    await expect(page.getByRole('dialog')).not.toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Pendientes (3)', exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Retirados hoy (0)', exact: true })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('muestra la persona y la fecha y hora del retiro', async ({ page }) => {
+    await prepare(page);
+    const pickedUpAt = '2026-12-31T15:42:00Z';
+    await page.route('**/deliveries?*', (route) => route.fulfill({ json: {
+      items: [{ ...delivery('retired'), status: 'retirado', pickedUpAt, pickedUpByPersonName: 'Familiar Andes' }],
+      total: 1, page: 1, pageSize: 20,
+    } }));
+    await page.getByRole('tab', { name: /^Retirados hoy/ }).click();
+    const card = page.getByRole('article');
+    await expect(card).toContainText('Retirado por Familiar Andes');
+    const formatted = new Intl.DateTimeFormat('es-CO', {
+      day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).format(new Date(pickedUpAt));
+    await expect(card.getByText(/Retirado por Familiar Andes/)).toContainText(formatted);
+    await expect(card.getByRole('button', { name: 'Retirar', exact: true })).toHaveCount(0);
+  });
+
   test('retira el paquete buscado con personId y código que conserva ceros iniciales', async ({ page }) => {
     await prepare(page);
     await test.info().attach('ed204-bandeja', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
@@ -165,6 +205,11 @@ test.describe('ED-204 · entregas en portería', () => {
       await dialog.getByRole('button', { name: 'Sí, confirmar retiro' }).click();
       await expect(dialog.getByRole('alert', { exact: true })).toContainText(status === 429 ? 'Espera 15 minutos' : message);
       await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole('alertdialog')).toHaveCount(0);
+      await expect(dialog.getByLabel('Código de retiro', { exact: true })).toHaveValue('123456');
+      await expect(dialog.getByLabel('Código de retiro', { exact: true })).toBeEnabled();
+      await dialog.getByRole('tab', { name: 'Firma en pantalla' }).click();
+      await expect(dialog.getByRole('alert', { exact: true })).toHaveCount(0);
       await expect(page.getByText('El retiro quedó registrado.')).toHaveCount(0);
     });
   }

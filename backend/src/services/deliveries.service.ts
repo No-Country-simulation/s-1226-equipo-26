@@ -160,6 +160,18 @@ function hasSqlState(
   );
 }
 
+function hasSignatureRequiredMessage(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
+  const expected = 'La persona debe retirar mediante firma';
+  if (typeof error.meta?.message === 'string' && error.meta.message.includes(expected)) return true;
+  const adapter = error.meta?.driverAdapterError;
+  if (typeof adapter !== 'object' || adapter === null || !('cause' in adapter)) return false;
+  const cause = adapter.cause;
+  return typeof cause === 'object' && cause !== null &&
+    'originalMessage' in cause && typeof cause.originalMessage === 'string' &&
+    cause.originalMessage.includes(expected);
+}
+
 @Injectable()
 export class DeliveriesService {
   private readonly logger = new Logger(
@@ -389,7 +401,7 @@ export class DeliveriesService {
 
       if (rows[0]?.allowed !== true) {
         throw new NotFoundException(
-          'Codigo de retiro no disponible',
+          'Código de retiro no disponible',
         );
       }
 
@@ -406,7 +418,7 @@ export class DeliveriesService {
       );
     } catch {
       throw new ServiceUnavailableException(
-        'Servicio de codigo de retiro no disponible',
+        'Servicio de código de retiro no disponible',
       );
     }
   }
@@ -596,7 +608,7 @@ export class DeliveriesService {
     if (result.outcome === 'invalid_code') {
       throw new BadRequestException({
         code: 'INVALID_PICKUP_CODE',
-        message: 'Codigo de retiro incorrecto',
+        message: 'Código de retiro incorrecto',
       });
     }
 
@@ -1092,10 +1104,17 @@ export class DeliveriesService {
       }
 
       if (hasSqlState(error, '55000')) {
+        // Solo traducir este motivo conocido; nunca exponer mensajes SQL completos.
+        if (hasSignatureRequiredMessage(error)) {
+          throw new ConflictException({
+            code: 'PICKUP_SIGNATURE_REQUIRED',
+            message: 'Esta persona no tiene una cuenta habilitada. Utiliza firma en pantalla.',
+          });
+        }
         throw new ConflictException({
           code: 'INVALID_DELIVERY_STATE',
           message:
-            'La entrega no permite esta operacion',
+            'La entrega no permite esta operación',
         });
       }
 

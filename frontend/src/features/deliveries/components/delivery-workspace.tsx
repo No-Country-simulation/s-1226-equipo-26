@@ -365,12 +365,14 @@ function PickupDialog({
   error,
   onClose,
   onConfirm,
+  onClearError,
 }: {
   delivery: Delivery;
   submitting: boolean;
   error: string | null;
   onClose: () => void;
-  onConfirm: (method: PickupMethod, value: string, personId: string) => void;
+  onConfirm: (method: PickupMethod, value: string, personId: string) => Promise<boolean>;
+  onClearError: () => void;
 }) {
   const [method, setMethod] = useState<PickupMethod>('code');
   const [code, setCode] = useState('');
@@ -404,10 +406,10 @@ function PickupDialog({
         </div>
         <fieldset disabled={submitting || confirming} className="contents">
         <div role="tablist" aria-label="Método de validación" className="flex rounded-[10px] bg-[#F4F4F0] p-1">
-          <button type="button" role="tab" aria-selected={method === 'code'} onClick={() => setMethod('code')} className={`flex min-h-12 flex-1 items-center justify-center gap-2 rounded-[10px] px-3 text-sm ${method === 'code' ? 'border bg-white' : ''}`} style={method === 'code' ? { borderColor: colors.border } : { color: colors.muted }}>
+          <button type="button" role="tab" aria-selected={method === 'code'} onClick={() => { setMethod('code'); onClearError(); }} className={`flex min-h-12 flex-1 items-center justify-center gap-2 rounded-[10px] px-3 text-sm ${method === 'code' ? 'border bg-white' : ''}`} style={method === 'code' ? { borderColor: colors.border } : { color: colors.muted }}>
             <FigmaIcon name="code" /> Código de retiro
           </button>
-          <button type="button" role="tab" aria-selected={method === 'signature'} onClick={() => setMethod('signature')} className={`flex min-h-12 flex-1 items-center justify-center gap-2 rounded-[10px] px-3 text-sm ${method === 'signature' ? 'border bg-white' : ''}`} style={method === 'signature' ? { borderColor: colors.border } : { color: colors.muted }}>
+          <button type="button" role="tab" aria-selected={method === 'signature'} onClick={() => { setMethod('signature'); onClearError(); }} className={`flex min-h-12 flex-1 items-center justify-center gap-2 rounded-[10px] px-3 text-sm ${method === 'signature' ? 'border bg-white' : ''}`} style={method === 'signature' ? { borderColor: colors.border } : { color: colors.muted }}>
             <FigmaIcon name="signature" /> Firma en pantalla
           </button>
         </div>
@@ -420,7 +422,7 @@ function PickupDialog({
               maxLength={6}
               pattern="[0-9]{6}"
               value={code}
-              onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+              onChange={(event) => { setCode(event.target.value.replace(/\D/g, '').slice(0, 6)); onClearError(); }}
               className="min-h-[56px] rounded-[10px] border px-3 font-mono text-xl font-semibold tracking-[0.25em]"
               style={{ borderColor: colors.border }}
               aria-label="Código de retiro"
@@ -434,7 +436,7 @@ function PickupDialog({
         )}
         <label className="flex flex-col gap-1 text-xs font-medium">
           Persona que retira *
-          <select required value={personId} disabled={peopleLoading || !!peopleError} onChange={(event) => setPersonId(event.target.value)} className="min-h-12 rounded-[10px] border px-3 text-sm font-normal" style={{ borderColor: colors.border }}>
+          <select required value={personId} disabled={peopleLoading || !!peopleError} onChange={(event) => { setPersonId(event.target.value); onClearError(); }} className="min-h-12 rounded-[10px] border px-3 text-sm font-normal" style={{ borderColor: colors.border }}>
             <option value="">{peopleLoading ? 'Cargando personas…' : 'Seleccionar persona'}</option>
             {people.map((person) => <option key={person.personId} value={person.personId}>{person.fullName}</option>)}
           </select>
@@ -450,7 +452,7 @@ function PickupDialog({
             <p className="mt-1 text-sm" style={{ color: colors.muted }}>Unidad {delivery.unitCode ?? 'Sin asignar'} · {delivery.trackingNumber || delivery.id.slice(0, 8)} · {people.find((person) => person.personId === personId)?.fullName}. El retiro quedará registrado y no se podrá deshacer.</p>
             <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <button type="button" disabled={submitting} onClick={() => setConfirming(false)} className="min-h-10 rounded-[10px] border bg-white px-4 text-sm" style={{ borderColor: colors.border }}>Volver</button>
-              <button type="button" disabled={submitting} onClick={() => onConfirm(method, method === 'code' ? code : signature ?? '', personId)} className="min-h-10 rounded-[10px] px-4 text-sm font-medium text-white disabled:opacity-60" style={{ backgroundColor: colors.primary }}>{submitting ? 'Registrando…' : 'Sí, confirmar retiro'}</button>
+              <button type="button" disabled={submitting} onClick={async () => { if (!await onConfirm(method, method === 'code' ? code : signature ?? '', personId)) setConfirming(false); }} className="min-h-10 rounded-[10px] px-4 text-sm font-medium text-white disabled:opacity-60" style={{ backgroundColor: colors.primary }}>{submitting ? 'Registrando…' : 'Sí, confirmar retiro'}</button>
             </div>
           </div>
         ) : (
@@ -518,12 +520,16 @@ function BuildingDeliveries({ buildingId }: { buildingId: string | null }) {
     setLoading(true);
     setLoadError(null);
     try {
-      const result = await deliveriesApi.list(buildingId, view, page);
+      const otherView: DeliveryView = view === 'pending' ? 'picked_up_today' : 'pending';
+      const [result, other] = await Promise.all([
+        deliveriesApi.list(buildingId, view, page),
+        deliveriesApi.list(buildingId, otherView, 1),
+      ]);
       if (requestId !== loadRequest.current) return;
       setDeliveries(result);
       setCreateReviewReady(true);
-      if (view === 'pending') setPendingTotal(result.total);
-      else setPickedUpTodayTotal(result.total);
+      setPendingTotal(view === 'pending' ? result.total : other.total);
+      setPickedUpTodayTotal(view === 'picked_up_today' ? result.total : other.total);
     } catch (error) {
       if (requestId === loadRequest.current) setLoadError(error instanceof Error ? error.message : 'No pudimos cargar las entregas.');
     } finally {
@@ -627,7 +633,7 @@ function BuildingDeliveries({ buildingId }: { buildingId: string | null }) {
   };
 
   const pickUpDelivery = async (method: PickupMethod, value: string, personId: string) => {
-    if (!selectedDelivery || mutationLock.current) return;
+    if (!selectedDelivery || mutationLock.current) return false;
     mutationLock.current = true;
     setSubmitting(true);
     setActionError(null);
@@ -644,10 +650,12 @@ function BuildingDeliveries({ buildingId }: { buildingId: string | null }) {
       setSelectedDelivery(null);
       setNotice('El retiro quedó registrado.');
       await loadDeliveries();
+      return true;
     } catch (error) {
       setActionError(error instanceof ApiError && error.status === 429
         ? 'Se alcanzó el límite de intentos. Espera 15 minutos para volver a usar el código.'
         : error instanceof Error ? error.message : 'No se pudo confirmar el retiro.');
+      return false;
     } finally {
       mutationLock.current = false;
       setSubmitting(false);
@@ -693,7 +701,7 @@ function BuildingDeliveries({ buildingId }: { buildingId: string | null }) {
       {!authLoading && !buildingId && <p role="alert" className="rounded-[10px] border bg-white p-4 text-sm">Selecciona un edificio con turno activo para consultar entregas.</p>}
 
       <div className="flex flex-wrap gap-3">
-        <button type="button" disabled={!buildingId || switchingBuilding || uncertainCreate || submitting || !!failedPhoto} onClick={openCreate} className="inline-flex min-h-14 items-center justify-center gap-2 rounded-[14px] text-lg font-semibold text-[#FFF7ED] disabled:opacity-50" style={{ backgroundColor: colors.primary }}>
+        <button type="button" disabled={!buildingId || switchingBuilding || uncertainCreate || submitting || !!failedPhoto} onClick={openCreate} className="inline-flex min-h-14 items-center justify-center gap-2 rounded-[14px] px-5 text-lg font-semibold text-[#FFF7ED] disabled:opacity-50" style={{ backgroundColor: colors.primary }}>
           <FigmaIcon name="add" /> + Nuevo delivery
         </button>
 
@@ -765,7 +773,7 @@ function BuildingDeliveries({ buildingId }: { buildingId: string | null }) {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="rounded-lg border bg-white px-2 py-1 font-mono text-xs" style={{ borderColor: colors.border }}>Unidad {delivery.unitCode ?? 'Sin asignar'}</span>
-                      <span className="font-semibold">{delivery.type}</span>
+                      <span className="font-semibold">{delivery.type === 'paquete' ? 'Paquete' : delivery.type}</span>
                       {delivery.trackingNumber && <span className="rounded-lg border bg-white px-2 py-1 font-mono text-xs" style={{ borderColor: colors.border }}>{delivery.trackingNumber}</span>}
                       <span className={`rounded-full px-2 py-1 text-[11px] font-medium ${pickedUp ? 'bg-green-100 text-green-800' : delivery.status === 'notificado' ? 'bg-[#FFEDD5]' : 'bg-[#F4F4F0]'}`} style={!pickedUp && delivery.status === 'notificado' ? { color: colors.primary } : undefined}>
                         {pickedUp ? 'Retirado' : delivery.status === 'notificado' ? 'Notificado' : 'Recibido'}
@@ -775,6 +783,10 @@ function BuildingDeliveries({ buildingId }: { buildingId: string | null }) {
                       {delivery.carrier ? `${delivery.carrier} · ` : ''}Recibido {formatReceived(delivery.receivedAt)}
                       {age > 0 && !pickedUp ? ` · ${age} ${age === 1 ? 'día' : 'días'} sin retirar` : ''}
                     </p>
+                    {pickedUp && <p className="mt-1 text-sm" style={{ color: colors.muted }}>
+                      Retirado por {delivery.pickedUpByPersonName || 'persona no disponible'}
+                      {delivery.pickedUpAt ? ` · ${formatReceived(delivery.pickedUpAt)}` : ''}
+                    </p>}
                   </div>
                   <fieldset disabled={switchingBuilding} className="flex shrink-0 flex-wrap gap-2 sm:ml-auto">
                     <button type="button" disabled={submitting} onClick={() => { setSelectedDelivery(delivery); setActionError(null); setDialog('attachments'); }} className="min-h-12 rounded-[10px] border px-3 text-sm">Ver adjuntos</button>
@@ -843,7 +855,8 @@ function BuildingDeliveries({ buildingId }: { buildingId: string | null }) {
           submitting={submitting}
           error={actionError}
           onClose={() => { if (!submitting) { setDialog(null); setSelectedDelivery(null); setActionError(null); } }}
-          onConfirm={(method, value, personId) => void pickUpDelivery(method, value, personId)}
+          onClearError={() => setActionError(null)}
+          onConfirm={pickUpDelivery}
         />
       )}
     </main>

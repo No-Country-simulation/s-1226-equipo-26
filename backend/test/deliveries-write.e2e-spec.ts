@@ -816,7 +816,10 @@ describe('ED-209 Escrituras de entregas (e2e)', () => {
       delivery.id,
       code,
       f.tenantNoAccount,
-    ).expect(409);
+    ).expect(409).expect(({ body }) => {
+      expect(body.code).toBe('PICKUP_SIGNATURE_REQUIRED');
+      expect(body.message).toContain('Utiliza firma en pantalla');
+    });
   });
 
   it('solo permite un retiro entre solicitudes simultaneas', async () => {

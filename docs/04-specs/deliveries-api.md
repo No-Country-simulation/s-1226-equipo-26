@@ -65,6 +65,11 @@ America/Argentina/Buenos_Aires.
 - page: por defecto 1
 - pageSize: por defecto 20, máximo 100
 
+`buildingId` es opcional en el listado: omitirlo devuelve las entregas visibles
+por RLS para la cuenta y sus turnos/membresías. Un resultado vacío responde 200.
+Portería envía siempre el edificio seleccionado desde esta pantalla.
+En la creación (`POST /deliveries`) el edificio sí es obligatorio.
+
 No combinar status con pending o picked_up_today.
 
 Para recuperar todas las entregas autorizadas,
