@@ -18,7 +18,7 @@ fecha: 2026-12-31
 | Spec de referencia | `docs/04-specs/tickets/spec.md` (v1.0, aprobado) |
 | Plan de referencia | `docs/04-specs/tickets/plan.md` (v1.1, aprobado) |
 | Excepción G2 | **Adjuntos fuera de esta entrega** (follow-up con dueño y fecha a registrar en issue #56) |
-| Estado | `en implementación` — 8 de 10 tareas cerradas (`T-00`, `T-01`, `T-02`, `T-03`, `T-04`, `T-05`, `T-06`, `T-07`) |
+| Estado | `implementado (pendiente QA ED-215 y firma G2 adjuntos)` — 10 de 10 tareas cerradas (`T-00` a `T-09`) |
 
 ## 2. Fases
 
@@ -54,8 +54,8 @@ fecha: 2026-12-31
 
 | ID | Tarea | Requisito | Qué cambia | Cómo se comprueba | Depende de | Estado |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `T-08` | Contrato OpenAPI de tickets | R-TIC-01 a R-TIC-10 · P-06 | `backend/src/config/tickets.openapi.ts` + anotaciones Swagger en `tickets.controller.ts` | Swagger servido en runtime coincide con DTOs, roles y códigos (`400`, `401`, `403`, `404`, `409`) | T-06, T-07 | pendiente |
-| `T-09` | Verificación de cierre, historial y hand-off QA | R-TIC-01 a R-TIC-10 | Actualizar `spec.md` (`Estado` e historial) con commits y evidencia; enlazar casos `TC-xx` en `ED-215` (sin adjuntos). Aplicar migraciones en la base local principal **solo con autorización explícita** | `npm run lint`, `npm run build`, `npm test`, E2E focused de tickets en base desechable y `db:drift` contra la base temporal `ediflow_verify_tickets` (o la principal si se autorizó) pasan; QA recibe commit y tabla de transiciones | T-08 | pendiente |
+| `T-08` | Contrato OpenAPI de tickets | R-TIC-01 a R-TIC-10 · P-06 | `backend/src/config/tickets.openapi.ts` + anotaciones Swagger en `tickets.controller.ts` | Swagger servido en runtime coincide con DTOs, roles y códigos (`400`, `401`, `403`, `404`, `409`) | T-06, T-07 | cerrada |
+| `T-09` | Verificación de cierre, historial y hand-off QA | R-TIC-01 a R-TIC-10 | Actualizar `spec.md` (`Estado` e historial) con commits y evidencia; enlazar casos `TC-xx` en `ED-215` (sin adjuntos). Aplicar migraciones en la base local principal **solo con autorización explícita** | `npm run lint`, `npm run build`, `npm test`, E2E focused de tickets en base desechable y `db:drift` contra la base temporal `ediflow_verify_tickets` (o la principal si se autorizó) pasan; QA recibe commit y tabla de transiciones | T-08 | cerrada |
 
 ## 3. Checkpoints
 
@@ -66,7 +66,7 @@ Se revisa antes de seguir; si uno falla, se corrige y se vuelve a pasar. `T-00` 
 | `C-1` | Fase 1 · `T-01` a `T-03` | Esquema de 3 estados y unidad opcional; FKs y `attachments` preservada; RLS/guards por rol; matriz de auditoría con payload derivado y scope NULL-safe; transiciones inválidas sin evento; rollback SQL de las 4 acciones; deploy/drift limpios | cerrada |
 | `C-2` | Fase 2 · `T-04` a `T-06` | Matriz 3×3 y SLA unitarios; crear/leer por HTTP con ámbito y evento atómico; asignar/cambiar estado con `400`/`403`/`404`/`409`, responsable válido y rollback | cerrada |
 | `C-3` | Fase 3 · `T-07` | Admin/residente visible comenta con evento atómico; comentarios ordenados y solo `authorPersonId`; Porter, vacío o ticket invisible rechazan sin escrituras; rollback de auditoría | cerrada |
-| `C-4` | Fase 4 · `T-08`/`T-09` | OpenAPI coincide con DTOs/rutas; spec §6/§8 e historial al día; checks focused, build, lint, drift y secretos en verde; handoff `TC-xx` y límites explícitos | pendiente |
+| `C-4` | Fase 4 · `T-08`/`T-09` | OpenAPI coincide con DTOs/rutas; spec §6/§8 e historial al día; checks focused, build, lint, drift y secretos en verde; handoff `TC-xx` y límites explícitos | cerrada |
 
 ## 4. Analyze y trazabilidad
 
@@ -138,6 +138,32 @@ npx tsc --noEmit --incremental false --pretty false
 ```
 
 Resultado registrado en `C-3`: **10/10** nuevos en `tickets-comments.e2e-spec.ts` (**137/137** focused de tickets sumando los 127 de `C-1`/`C-2`), **359/359** unitarios, `build`, `tsc` y `lint` (0 errores; 1 warning pre-existente en `test/visits-read.e2e-spec.ts`) en verde. Rojo causal verificado antes de tocar producción: 9/10 tests fallan por comportamiento (`404` por ruta inexistente `POST /tickets/:id/comments` y `comments` ausente en `GET /tickets/:id`; solo pasa la comprobación de que `PATCH`/`DELETE` de comentarios no están expuestos). Auditoría independiente de `C-3`: **APROBADO**.
+
+Comprobación de `C-4` (`T-08` y `T-09`), desde `backend/`:
+
+```bash
+npm test
+DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres npm run test:e2e -- test/tickets-rls.e2e-spec.ts test/tickets-schema.e2e-spec.ts test/tickets-audit.e2e-spec.ts test/tickets-audit-atomicity.e2e-spec.ts test/tickets-create-read.e2e-spec.ts test/tickets-assign-status.e2e-spec.ts test/tickets-comments.e2e-spec.ts
+DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres npm run test:e2e -- test/audit-operational.e2e-spec.ts test/access-audit.e2e-spec.ts test/qr-pass-rejection-audit.e2e-spec.ts
+npm run build
+npm run lint
+npx tsc --noEmit --incremental false --pretty false
+npx prisma validate
+# + db:deploy y db:drift sobre base desechable ediflow_verify_tickets (DROP en finally)
+```
+
+Resultado registrado en `C-4`: **364/364** unitarios (28 archivos, incl. 60 de `ticket.model.spec.ts` y 5 nuevos de `tickets.openapi.spec.ts` con rojo causal 5/5 previo), **137/137** focused de tickets (7 archivos), **28/28** de preservación (3 archivos), `build`, `tsc`, `lint` (0 errores; 1 warning pre-existente en `test/visits-read.e2e-spec.ts`), `prisma validate`, y `db:deploy` + `db:drift` sin diferencias en `ediflow_verify_tickets` (`DROP DATABASE` ejecutado al final). Escaneo de secretos (`P-05`): limpio (0 secretos reales; solo stub de prueba `t07-test-only-service-role`). Evidencia resumida en `output/ED-212-c3-c4/LEEME.md`.
+
+Hand-off QA (`ED-215`):
+
+- **Commits:** `C-1` (`f6b73f1`, `985f35c`, `3a4de44`, `6f28b15`), `C-2` (`96b9bd1`, `b041ded`), `C-3` (`77f4329`) y `C-4` (commit de cierre de `T-08`/`T-09`).
+- **Base local principal `postgres`:** **no se aplicaron migraciones** (se verificó solo sobre bases desechables); requiere autorización explícita para migrar `postgres`.
+- **Excepción G2:** adjuntos de tickets fuera de esta entrega (follow-up pendiente de firma con dueño y fecha en issue #56).
+- **Tabla de transiciones 3×3 (`RN-27`, `PATCH /tickets/:id/status`, solo `admin`):**
+  - Permitidas (`200`): `abierto → en_curso`, `abierto → resuelto` (fija `resolvedAt`, detiene SLA), `en_curso → resuelto` (fija `resolvedAt`, detiene SLA), `resuelto → en_curso` (reapertura: limpia `resolvedAt`, reinicia plazo SLA completo y registra actor).
+  - Prohibidas (`409`, sin evento): `abierto → abierto`, `en_curso → abierto`, `en_curso → en_curso`, `resuelto → abierto`, `resuelto → resuelto`.
+  - Catálogo inválido (`400`, sin evento): cualquier valor fuera de `abierto | en_curso | resuelto`.
+- **Desviación conocida para QA:** `POST /tickets` responde `403` uniforme anti-oráculo ante edificio/unidad inexistente, de otra org, sin membresía o sin turno (triado en `output/issues.md` para alinear `plan.md` §4.1).
 
 | Límite | Estado actual | Dónde se cierra |
 | :--- | :--- | :--- |
