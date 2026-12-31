@@ -133,7 +133,7 @@ export function ResidentVisits({ created = false }: { created?: boolean }) {
 
       {selectedUnit ? (
         <Link
-          href="/resident/visits/new"
+          href="/app/visits/new"
           className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#CA3500] px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#9F2D00]"
         >
           <span className="text-lg leading-none">+</span>

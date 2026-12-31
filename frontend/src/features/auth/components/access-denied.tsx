@@ -21,7 +21,7 @@ export function AccessDenied({ requiredRole, message }: AccessDeniedProps) {
       case 'porter':
         return '/porteria';
       case 'resident':
-        return '/resident/home';
+        return '/app/home';
       default:
         return '/login';
     }

@@ -140,7 +140,7 @@ export function ResidentVisitCard({
         passId: activePass.id,
       });
       router.push(
-        `/resident/passes/${encodeURIComponent(activePass.id)}?${query.toString()}`,
+        `/app/passes/${encodeURIComponent(activePass.id)}?${query.toString()}`,
       );
       return;
     }
