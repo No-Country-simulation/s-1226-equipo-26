@@ -1282,6 +1282,10 @@ describe('T-47 · R-ACC-12 · POST /access-events/{id}/check-out · HTTP + DB', 
 
   it('R-ACC-12 · éxito 200 {entry,exit} con cierre+out+visita finalizada+checked_out', async () => {
     const fixture = await checkInOpenEntry();
+    const before = await request(http.getHttpServer()).get('/porteria/board')
+      .set('Authorization', `Bearer ${PORTER_TOKEN}`).query({ buildingId: ids.building });
+    expect(before.status).toBe(200);
+    expect(before.body.inside.some((visitor: { entry: { id: string } }) => visitor.entry.id === fixture.entryId)).toBe(true);
     const response = await checkOut(fixture.entryId);
 
     await expectCheckOutSuccess(
@@ -1290,6 +1294,10 @@ describe('T-47 · R-ACC-12 · POST /access-events/{id}/check-out · HTTP + DB', 
       ids.porterStaff,
       ids.porterPerson,
     );
+    const after = await request(http.getHttpServer()).get('/porteria/board')
+      .set('Authorization', `Bearer ${PORTER_TOKEN}`).query({ buildingId: ids.building });
+    expect(after.status).toBe(200);
+    expect(after.body.inside.some((visitor: { entry: { id: string } }) => visitor.entry.id === fixture.entryId)).toBe(false);
   });
 
   it('R-ACC-12 · IDs inexistente/ajenos/out/cerrado → mismo 409 genérico sin escrituras ni eventos', async () => {
@@ -1488,6 +1496,13 @@ describe('T-47 · R-ACC-12 · POST /access-events/{id}/check-out · HTTP + DB', 
     expect(precondition.membership_valid_to.getTime()).toBeLessThan(Date.now());
     expect(precondition.shift_ends_at.getTime()).toBeGreaterThan(Date.now());
 
+    const boardBefore = await request(http.getHttpServer()).get('/porteria/board')
+      .set('Authorization', `Bearer ${PORTER_TOKEN}`).query({ buildingId: ids.building });
+    expect(boardBefore.status).toBe(200);
+    expect(boardBefore.body.inside).toContainEqual({
+      visitorName: fixture.visitorName,
+      entry: expect.objectContaining({ id: fixture.entryId }),
+    });
     const response = await checkOut(fixture.entryId);
     await expectCheckOutSuccess(
       response,

@@ -295,6 +295,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setBackendSession(data);
     } catch (err) {
       console.error('Error selecting active building:', err);
+      throw err;
     }
   }, []);
 

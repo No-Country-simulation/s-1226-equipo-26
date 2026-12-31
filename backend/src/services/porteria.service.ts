@@ -1,4 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
+import type { Prisma } from '../generated/prisma/client.js';
+import type { AccessEventResponse } from '../models/access-event.dto.js';
 
 import type { AuthenticatedUser } from '../models/auth-user.model.js';
 import {
@@ -9,11 +11,29 @@ import {
 import { RlsContextService } from './rls-context.service.js';
 
 export type TodayVisitsResult =
-  | { kind: 'ok'; visits: VisitResponse[] }
-  | { kind: 'forbidden' };
+  { kind: 'ok'; visits: VisitResponse[] } | { kind: 'forbidden' };
+
+export interface PorteriaBoard {
+  buildingId: string;
+  expected: VisitResponse[];
+  inside: { entry: AccessEventResponse; visitorName: string }[];
+  expectedCount: number;
+  insideCount: number;
+}
 
 type CanAccessBuildingRow = {
   allowed: boolean;
+};
+
+type OpenEntryRow = {
+  id: string;
+  org_id: string;
+  building_id: string;
+  unit_id: string;
+  pass_id: string;
+  staff_id: string;
+  occurred_at: Date;
+  visitor_name: string;
 };
 
 type VisitRow = {
@@ -69,7 +89,61 @@ export class PorteriaService {
         return { kind: 'forbidden' };
       }
 
-      const visitRows = await tx.$queryRaw<VisitRow[]>`
+      const visits = await this.readTodayVisits(tx, buildingId);
+      return { kind: 'ok', visits };
+    });
+  }
+
+  async getBoard(
+    user: AuthenticatedUser,
+    buildingId: string,
+  ): Promise<{ kind: 'ok'; board: PorteriaBoard } | { kind: 'forbidden' }> {
+    return this.rls.run(user, async (tx) => {
+      const access = await tx.$queryRaw<CanAccessBuildingRow[]>`
+        SELECT ediflow_private.can_access_building(
+          ${user.orgId}::uuid, ${buildingId}::uuid, ${'porter'}::text
+        ) AS allowed
+      `;
+      if (access[0]?.allowed !== true) return { kind: 'forbidden' };
+
+      const visits = await this.readTodayVisits(tx, buildingId);
+      // No filtro de día ni de vigencia: un ingreso de ayer sigue abierto hoy.
+      const entries = await tx.$queryRaw<OpenEntryRow[]>`
+        SELECT * FROM ediflow_private.list_open_access_entries(${buildingId}::uuid)
+      `;
+      const inside = entries.map((entry) => ({
+        visitorName: entry.visitor_name,
+        entry: {
+          id: entry.id,
+          orgId: entry.org_id,
+          buildingId: entry.building_id,
+          unitId: entry.unit_id,
+          passId: entry.pass_id,
+          staffId: entry.staff_id,
+          direction: 'in' as const,
+          occurredAt: entry.occurred_at.toISOString(),
+          closedAt: null,
+        },
+      }));
+      const expected = visits.filter((visit) => visit.status === 'programada');
+      return {
+        kind: 'ok',
+        board: {
+          buildingId,
+          expected,
+          inside,
+          expectedCount: expected.length,
+          insideCount: inside.length,
+        },
+      };
+    });
+  }
+
+  private async readTodayVisits(
+    tx: Prisma.TransactionClient,
+    buildingId: string,
+  ) {
+    const visitRows = await tx.$queryRaw<VisitRow[]>`
         SELECT id, org_id, building_id, unit_id, authorized_by_person_id,
                visitor_name, reason, valid_from, valid_to, recurrence, status
         FROM public.visits
@@ -79,23 +153,22 @@ export class PorteriaService {
         ORDER BY valid_from ASC, id ASC
       `;
 
-      const visits = visitRows.map((row) =>
-        toVisitResponse({
-          id: row.id,
-          orgId: row.org_id,
-          buildingId: row.building_id,
-          unitId: row.unit_id,
-          authorizedByPersonId: row.authorized_by_person_id,
-          visitorName: row.visitor_name,
-          reason: row.reason,
-          validFrom: row.valid_from,
-          validTo: row.valid_to,
-          recurrence: row.recurrence as VisitResponse['recurrence'],
-          status: row.status as VisitStatusResponse,
-        }),
-      );
+    const visits = visitRows.map((row) =>
+      toVisitResponse({
+        id: row.id,
+        orgId: row.org_id,
+        buildingId: row.building_id,
+        unitId: row.unit_id,
+        authorizedByPersonId: row.authorized_by_person_id,
+        visitorName: row.visitor_name,
+        reason: row.reason,
+        validFrom: row.valid_from,
+        validTo: row.valid_to,
+        recurrence: row.recurrence as VisitResponse['recurrence'],
+        status: row.status as VisitStatusResponse,
+      }),
+    );
 
-      return { kind: 'ok', visits };
-    });
+    return visits;
   }
 }

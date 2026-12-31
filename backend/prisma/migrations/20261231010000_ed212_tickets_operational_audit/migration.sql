@@ -6,7 +6,8 @@ BEGIN;
 -- commented de admin y resident, en unidad y área común. Extiende
 -- ediflow_private.emit_operational_event y audit_writer_operational_events_insert
 -- conservando intactos los ramos visit/qr_pass/access de
--- 20261223020000_access_operational_audit.
+-- 20261223020000_access_operational_audit y el ramo delivery de
+-- 20261230200000_ed209_delivery_operational_audit.
 --
 -- Alcance deliberado: solo SELECT de las columnas necesarias de tickets y
 -- ticket_comments, policy SELECT por organización y ticket·created para admin,
@@ -486,7 +487,7 @@ BEGIN
     END IF;
 
     IF p_entity_type IS NULL
-       OR p_entity_type NOT IN ('visit', 'qr_pass', 'access', 'ticket')
+       OR p_entity_type NOT IN ('visit', 'qr_pass', 'access', 'delivery', 'ticket')
     THEN
         RAISE EXCEPTION 'Entidad de auditoria no autorizada'
         USING ERRCODE = '42501';
@@ -504,6 +505,15 @@ BEGIN
        OR (
            p_entity_type = 'access'
            AND p_action NOT IN ('checked_in', 'checked_out')
+       )
+       OR (
+           p_entity_type = 'delivery'
+           AND p_action NOT IN (
+               'created',
+               'assigned',
+               'notified',
+               'picked_up'
+           )
        )
        OR (
            p_entity_type = 'ticket'
@@ -552,6 +562,17 @@ BEGIN
         (
             p_entity_type = 'access'
             AND p_action IN ('checked_in', 'checked_out')
+            AND 'porter' = ANY(v_roles)
+        )
+        OR
+        (
+            p_entity_type = 'delivery'
+            AND p_action IN (
+                'created',
+                'assigned',
+                'notified',
+                'picked_up'
+            )
             AND 'porter' = ANY(v_roles)
         )
         OR
@@ -632,6 +653,68 @@ BEGIN
                 USING ERRCODE = '42501';
             END IF;
         END IF;
+    ELSIF p_entity_type = 'delivery' THEN
+
+        -- ED-209: los eventos no contienen codigo, hash,
+        -- firma, fotografia ni datos personales de retiro.
+
+        IF p_payload <> '{}'::jsonb
+           OR p_declared_building_id IS NOT NULL
+           OR p_declared_unit_id IS NOT NULL
+        THEN
+            RAISE EXCEPTION
+                'Payload de entrega no autorizado'
+                USING ERRCODE = '22023';
+        END IF;
+
+        SELECT
+            d.org_id,
+            d.building_id,
+            d.unit_id
+
+        INTO
+            v_resource_org,
+            v_resource_building,
+            v_resource_unit
+
+        FROM public.deliveries d
+
+        WHERE d.id = p_entity_id
+          AND d.org_id = v_actor_org
+
+          AND (
+              (
+                  p_action = 'created'
+                  AND d.status = 'recibido'
+              )
+              OR
+              (
+                  p_action = 'assigned'
+                  AND d.status = 'recibido'
+                  AND d.unit_id IS NOT NULL
+              )
+              OR
+              (
+                  p_action = 'notified'
+                  AND d.status = 'notificado'
+                  AND d.unit_id IS NOT NULL
+              )
+              OR
+              (
+                  p_action = 'picked_up'
+                  AND d.status = 'retirado'
+                  AND d.unit_id IS NOT NULL
+              )
+          );
+
+        IF NOT FOUND THEN
+            RAISE EXCEPTION
+                'Recurso o estado de entrega no autorizado'
+                USING ERRCODE = '42501';
+        END IF;
+
+        v_payload := '{}'::jsonb;
+
     ELSIF p_entity_type = 'access' THEN
         -- access (T-45): la entidad es la fila de access_events. El scope se
         -- deriva de ella y el payload de sus relaciones; el payload que envía
@@ -821,7 +904,7 @@ BEGIN
                 'declaredUnitId', p_declared_unit_id
             );
         END IF;
-    ELSIF p_entity_type = 'access' THEN
+    ELSIF p_entity_type IN ('access', 'delivery') THEN
         -- RN-16: turno vigente en el edificio del acceso, igual que en
         -- qr_pass: used; register/close ya lo exigieron en la misma tx.
         IF NOT ediflow_private.can_access_building(

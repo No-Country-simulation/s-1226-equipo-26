@@ -18,8 +18,9 @@ export interface MembershipCreateInput {
   validTo: Date | null;
 }
 
-export interface MembershipCloseInput {
-  validTo: Date;
+export interface MembershipUpdateInput {
+  validFrom?: Date;
+  validTo?: Date | null;
 }
 
 export function readDateOnly(
@@ -108,18 +109,21 @@ export function parseMembershipCreate(
   };
 }
 
-export function parseMembershipClose(
+export function parseMembershipUpdate(
   value: unknown,
-): MembershipCloseInput {
+): MembershipUpdateInput {
   const data = readObject(value, [
+    'validFrom',
     'validTo',
   ]);
 
+  if (data.validFrom === undefined && data.validTo === undefined) {
+    throw new BadRequestException('Indica validFrom o validTo');
+  }
+
   return {
-    validTo: readDateOnly(
-      data.validTo,
-      'validTo',
-    ),
+    ...(data.validFrom !== undefined ? { validFrom: readDateOnly(data.validFrom, 'validFrom') } : {}),
+    ...(data.validTo !== undefined ? { validTo: data.validTo === null ? null : readDateOnly(data.validTo, 'validTo') } : {}),
   };
 }
 

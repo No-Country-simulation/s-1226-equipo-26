@@ -112,6 +112,7 @@ Decisiones de implementación vigentes:
 
 - **403 uniforme anti-oráculo en `POST /tickets`** para rechazos de ámbito (edificio/unidad inexistente, de otra org, sin membresía o sin turno), siguiendo el patrón ya certificado en `visits-create` y `porteria-today` vía `can_access_*`. `plan.md` §4.1 quedó alineado a este comportamiento; el `404` vive en `GET`/`PATCH`/`POST .../comments` por id, donde RLS oculta la fila.
 - **Fallo del emisor de auditoría = `500`** (`InternalServerErrorException`), distinto del rechazo de ámbito (`403`): los tests de rollback fijan código, mensaje y cero escrituras/eventos, con falla real inyectada por `REVOKE EXECUTE` (no mock).
+- **Merge con `origin/dev` (ED-209/ED-108):** resuelto conflicto en `backend/src/app.module.ts` y preservada la rama `delivery` de `20261230200000_ed209_delivery_operational_audit` dentro de `20261231010000_ed212_tickets_operational_audit` para no pisar `emit_operational_event`.
 
 Hand-off QA (`ED-215`):
 

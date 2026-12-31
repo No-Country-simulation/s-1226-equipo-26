@@ -325,14 +325,14 @@ describe('T-52 · R-ACC-13 · contrato OpenAPI de precache de portería', () => 
     }
   });
 
-  it('R-ACC-13: getPorteriaBoard NO marca buildingId como requerido (sin cambio)', () => {
+  it('ED-109: getPorteriaBoard exige buildingId para seleccionar ingresos abiertos', () => {
     const get = operation(boardPath);
     const buildingIdParam = get.parameters?.find(
       (p) => p.name === 'buildingId' && p.in === 'query',
     );
 
     expect(buildingIdParam).toBeDefined();
-    expect(buildingIdParam?.required).toBe(false);
+    expect(buildingIdParam?.required).toBe(true);
   });
 
   it('R-ACC-13: otros endpoints con query params conservan required: false', () => {
@@ -351,5 +351,29 @@ describe('T-52 · R-ACC-13 · contrato OpenAPI de precache de portería', () => 
         expect(param.required).toBe(false);
       }
     }
+  });
+});
+
+describe('ED-108 · contrato OpenAPI de unidades del residente', () => {
+  it('GET /me/units documenta la lista, sin parámetros y solo para residentes', () => {
+    const get = operation('/me/units');
+    const body = resolve(
+      get.responses?.['200']?.content?.['application/json']?.schema,
+    );
+    const item = resolve(body.items);
+
+    expect(get.parameters).toEqual([]);
+    expect(get.description).toMatch(/^Implementado — Roles: resident\./);
+    expect(Object.keys(get.responses ?? {}).sort()).toEqual(['200', '401', '403']);
+    expect(body.type).toBe('array');
+    expect(item.required).toEqual([
+      'id',
+      'code',
+      'buildingId',
+      'buildingName',
+      'towerName',
+    ]);
+    expect(Object.keys(item.properties ?? {})).toEqual(item.required);
+    expect(item.properties?.towerName?.nullable).toBe(true);
   });
 });

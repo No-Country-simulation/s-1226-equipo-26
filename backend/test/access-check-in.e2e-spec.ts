@@ -861,6 +861,15 @@ describe('T-46 · R-ACC-11 · POST /access-events/check-in HTTP + DB', () => {
         ids.porterAStaff,
         ids.porterAPerson,
       );
+      const board = await request(http.getHttpServer()).get('/porteria/board')
+        .set('Authorization', `Bearer ${PORTER_A_TOKEN}`)
+        .query({ buildingId: pass.buildingId });
+      expect(board.status).toBe(200);
+      expect(board.body.inside).toContainEqual({
+        entry: response.body, visitorName: expect.any(String),
+      });
+      expect(JSON.stringify(board.body)).not.toContain('qrToken');
+      expect(JSON.stringify(board.body)).not.toContain('manualCode');
     },
   );
 
