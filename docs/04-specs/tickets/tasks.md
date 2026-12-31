@@ -1,6 +1,6 @@
 ---
 estado: aprobado
-version: 1.0
+version: 1.1
 fecha: 2026-12-31
 ---
 
@@ -16,7 +16,7 @@ fecha: 2026-12-31
 | :--- | :--- |
 | Feature | ED-212 · Tickets unificado (issue #56), ED-217 (#91), eventos ED-213 |
 | Spec de referencia | `docs/04-specs/tickets/spec.md` (v1.0, aprobado) |
-| Plan de referencia | `docs/04-specs/tickets/plan.md` (v1.0, aprobado) |
+| Plan de referencia | `docs/04-specs/tickets/plan.md` (v1.1, aprobado) |
 | Excepción G2 | **Adjuntos fuera de esta entrega** (follow-up con dueño y fecha a registrar en issue #56) |
 | Estado | `en implementación` — 4 de 10 tareas cerradas (`T-00`, `T-01`, `T-02`, `T-03`) |
 
@@ -34,7 +34,7 @@ fecha: 2026-12-31
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `T-01` | Migración 1 (parte A): esquema de tickets y comentarios | R-TIC-01, R-TIC-02 · P-02, P-03 | `backend/prisma/schema.prisma` + migración 1: precheck de tabla vacía + enum `ticket_status` (`abierto`, `en_curso`, `resuelto`, default `abierto`), drop `closed_at`, `unit_id` nullable en `tickets` y `ticket_comments`, **FK directa `tickets(org_id, building_id) → buildings(org_id, id)`**, nuevo `UNIQUE (org_id, building_id, id)` en `tickets` (**manteniendo** el `UNIQUE` de 4 columnas para no tocar `attachments`), FK de `ticket_comments` a 3 columnas + trigger de coherencia de `unit_id` con el padre | Crear una base temporal `ediflow_verify_tickets` en el Postgres de Supabase CLI (`127.0.0.1:54322`, mismo motor de `.github/workflows/ci.yml` — **sin tocar la base `postgres` principal**); correr `DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:54322/ediflow_verify_tickets npm run db:deploy` y `npm run db:drift` con esa misma `DIRECT_URL`, y al final `DROP DATABASE`. Probar ticket y comentario de área común válidos; edificio/ticket inexistente o unidad distinta (fallan); y `attachments` intacta: attachment válido conserva su ruta y ticket inexistente sigue rechazado | T-00 | cerrada |
 | `T-02` | Migración 1 (parte B): grants, RLS y trigger de tickets/comentarios | R-TIC-02, R-TIC-03, R-TIC-04, R-TIC-05, R-TIC-06, R-TIC-08 · P-01, P-02 | En la misma migración 1: grants de `INSERT` (**incluyendo `created_at` y `updated_at`**) y `UPDATE` por columna a `ediflow_app`; `app_tickets_select`/`insert`/`update`; `app_ticket_comments_select`/`insert`; trigger `tickets_app_update_guard` (**default-deny** para roles `<> 'ediflow_app'`, transiciones válidas, `resolved_at` consistente siempre, **desasignación a `NULL` prohibida**, `staff.is_active` y `people.is_active` del mismo edificio solo cuando cambia `assigned_to_person_id`) | E2E SQL con `ediflow_app`: `porter` inserta en su edificio con turno pero no lee ni comenta; `resident` lee propios (incl. membresía vencida) + unidades vigentes y no otra unidad; `admin` asigna/reasigna A→B solo con staff y persona activos; `resident`/`porter` no actualizan: `42501` o `rowCount=0`, siempre con la fila intacta; desasignar a `NULL` rechazado; cambio de estado en ticket cuyo staff se desactivó después sí pasa; transición inválida, cambio de `type` y `UPDATE`/`DELETE` de comentario rechazados | T-01 | cerrada |
-| `T-03` | Migración 2 + TypeScript: auditoría operativa de `ticket` | R-TIC-09 · P-01, P-02 | `backend/src/models/audit-event.model.ts` (agregar `'commented'` y mover `ticket` a `OperationalAuditEventKind`), `backend/src/services/audit.service.ts` (rutear `'ticket'` a `emit_operational_event`), y migración 2 extendiendo `ediflow_operational_audit_writer`, `audit_writer_operational_events_insert` y `emit_operational_event` según la matriz exacta rol × acción × `unit_id` (`plan.md` §4.3) | unit de `AuditService` y de tipos (`ticket` operativo, fuera del administrativo) + E2E en base desechable: las 4 acciones persisten y devuelven `{ id }` sin `findUniqueOrThrow` para `admin`, `resident` (`created` unidad/área común, `commented`) y `porter` (`created` unidad/área común con turno); `porter` rechazado en `commented`/`assigned`/`status_changed` y sin turno; `resident` rechazado en `assigned`/`status_changed`; comentario inexistente/ajeno rechazado; UUID mal formado → `42501`, nunca `22P02`, y UUID válido en mayúsculas derivando su forma canónica; regresión de `visit`/`qr_pass`/`access`; rollback forzado en cada una de las 4 acciones | T-02 | cerrada |
+| `T-03` | Migración 2 + TypeScript: auditoría operativa de `ticket` | R-TIC-09 · P-01, P-02 | `backend/src/models/audit-event.model.ts` (agregar `'commented'` y mover `ticket` a `OperationalAuditEventKind`), `backend/src/services/audit.service.ts` (rutear `'ticket'` a `emit_operational_event`), y migración 2 extendiendo `ediflow_operational_audit_writer`, `audit_writer_operational_events_insert` y `emit_operational_event` según la matriz exacta rol × acción × `unit_id` (`plan.md` §4.3) | unit de `AuditService` y de tipos (`ticket` operativo, fuera del administrativo) + E2E en base desechable: las 4 acciones persisten y devuelven `{ id }` sin `findUniqueOrThrow` para `admin`, `resident` (`created` unidad/área común, `commented`) y `porter` (`created` unidad/área común con turno); `porter` rechazado en `commented`/`assigned`/`status_changed` y sin turno; `resident` rechazado en `assigned`/`status_changed`; comentario inexistente/ajeno rechazado; UUID mal formado → `42501`, nunca `22P02`, y UUID válido en mayúsculas derivando su forma canónica; `en_curso→abierto` y `resuelto→abierto` sin evento; regresión de `visit`/`qr_pass`/`access`; rollback forzado en cada una de las 4 acciones | T-02 | cerrada |
 
 ### Fase 2 · P1 · Dominio puro, creación y lectura (R-TIC-01 a R-TIC-07, R-TIC-10)
 
@@ -93,7 +93,7 @@ Cada tarea cuelga de una historia y declara su prueba en §2. No hay requisitos 
 - **Plan insuficiente:** se corrige `plan.md`; no se improvisa arquitectura en código.
 - Al cerrar una task se cambia su `Estado`; al cerrar la feature se actualiza `spec.md` §6/§8 en `T-09`.
 
-Comprobación de `C-1`, desde `backend/`:
+Comprobación actual de `C-1`, desde `backend/`:
 
 ```bash
 DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres npm run test:e2e -- test/tickets-rls.e2e-spec.ts test/tickets-schema.e2e-spec.ts test/tickets-audit.e2e-spec.ts test/tickets-audit-atomicity.e2e-spec.ts
@@ -105,10 +105,11 @@ npx tsc --noEmit --incremental false --pretty false
 npx prisma validate
 ```
 
-Resultado de `T-01` a `T-03`: **74/74** focused, **28/28** de preservación y **299/299** unitarios; build, `tsc`, lint, Prisma y drift válidos. Logs en `output/ED-212-*`, no versionado.
+Resultado registrado: **74/74** focused, **28/28** de preservación y **299/299** unitarios, sin tests focused omitidos; build, `tsc`, lint y Prisma válidos, y drift sin diferencias. Los logs quedan en `output/ED-212-*`, no versionado.
 
 | Límite | Estado actual | Dónde se cierra |
 | :--- | :--- | :--- |
 | E2E global | No certificado: hay specs que exigen la base principal sembrada y variables `SEED_AUTH_*` ausentes; no se presenta como verde | `T-09`/entorno de QA |
+| Idempotencia ante replay | Abierta: llamadas repetidas pueden duplicar eventos. No se añaden unicidades sin una clave de operación; reasignaciones A→B→A y reaperturas pueden ser legítimas | Diseño en `T-05`/`T-06`/`T-07` antes de prometer exactamente un evento ante reintentos |
 | Adjuntos G2 | Fuera de alcance; FK/visibilidad de adjuntos en área común requiere follow-up con dueño y fecha en issue #56 | Follow-up antes de cerrar G2 |
 | QA manual | Los `TC-xx` no se declaran aprobados por esta documentación | `ED-215` y `T-09` |

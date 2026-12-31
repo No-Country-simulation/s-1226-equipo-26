@@ -336,6 +336,21 @@ WITH CHECK (
                   )
                   AND events.payload->>'fromStatus' <> t.status::text
                   AND t.status::text = events.payload->>'toStatus'
+                  -- RN-27: solo las cuatro transiciones aprobadas.
+                  AND (
+                      (
+                          events.payload->>'fromStatus' = 'abierto'
+                          AND t.status::text IN ('en_curso', 'resuelto')
+                      )
+                      OR (
+                          events.payload->>'fromStatus' = 'en_curso'
+                          AND t.status::text = 'resuelto'
+                      )
+                      OR (
+                          events.payload->>'fromStatus' = 'resuelto'
+                          AND t.status::text = 'en_curso'
+                      )
+                  )
                   AND events.payload = jsonb_build_object(
                       'fromStatus', events.payload->>'fromStatus',
                       'toStatus', t.status::text
@@ -891,6 +906,21 @@ BEGIN
            OR v_to_status IS NULL
            OR v_to_status IS DISTINCT FROM v_resource_status
            OR v_from_status IS NOT DISTINCT FROM v_resource_status
+           -- RN-27: el par completo debe ser una transicion aprobada.
+           OR NOT (
+               (
+                   v_from_status = 'abierto'
+                   AND v_to_status IN ('en_curso', 'resuelto')
+               )
+               OR (
+                   v_from_status = 'en_curso'
+                   AND v_to_status = 'resuelto'
+               )
+               OR (
+                   v_from_status = 'resuelto'
+                   AND v_to_status = 'en_curso'
+               )
+           )
         THEN
             RAISE EXCEPTION 'Recurso o ambito de auditoria no autorizado'
             USING ERRCODE = '42501';

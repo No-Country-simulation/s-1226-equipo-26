@@ -1,13 +1,13 @@
 ---
 estado: aprobado
-version: 1.0
+version: 1.1
 fecha: 2026-12-31
 ---
 
 # PLAN — TICKETS · cómo se construye
 
 > **Fuente de comportamiento:** `docs/04-specs/tickets/spec.md` (v1.0, aprobado). Este documento cita `R-TIC-nn`, `RF-xx`, `RN-xx` y `UC-xx`; no los reescribe.
-> **Premisa:** redactado y contrastado contra el código real del repositorio. Aprobado el 2026-12-31 tras ejecutar `T-00` y corregir los diagnósticos técnicos; permite iniciar desde `T-01`.
+> **Premisa:** redactado y contrastado contra el código real del repositorio. La v1.0 se aprobó el 2026-12-31 tras ejecutar `T-00`; la v1.1 se aprobó el mismo día y solo precisa `RN-27` y organiza la salida por checkpoints.
 
 ## 1. Resumen
 
@@ -15,7 +15,7 @@ fecha: 2026-12-31
 | :--- | :--- |
 | Feature | ED-212 · Tickets unificado (issue #56), con alcance de portería alineado a ED-217 (#91) y eventos de comentarios (ED-213) |
 | Spec de referencia | `docs/04-specs/tickets/spec.md` (v1.0, aprobado) |
-| Estado | `aprobado` (2026-12-31) |
+| Estado | `aprobado` (v1.1, 2026-12-31) |
 | Fuera de esta entrega | Adjuntos (Storage, `multer`, `attachments`), listado/seguimiento de portería, edición/borrado de tickets y comentarios, UI |
 
 ## 2. Contraste con el código actual
@@ -104,7 +104,7 @@ Seguimos la convención actual `controllers/` · `services/` · `models/` (sin c
      | `created` | `resident` | `created_by = actor` + `can_access_unit` | `created_by = actor` + `can_access_building` | `tickets` existe; deriva `{ type, priority }` |
      | `created` | `porter` | `created_by = actor` + `can_access_unit` | `created_by = actor` + `can_access_building` | `tickets` existe; deriva `{ type, priority }` |
      | `assigned` | `admin` | `can_access_building` | `can_access_building` | `assigned_to_person_id IS NOT NULL` y coincide con `p_payload->>'assignedToPersonId'`; deriva `{ assignedToPersonId }` |
-     | `status_changed` | `admin` | `can_access_building` | `can_access_building` | `p_payload->>'toStatus' = tickets.status`; `fromStatus` válido y `<> toStatus`; deriva `{ fromStatus, toStatus }` |
+     | `status_changed` | `admin` | `can_access_building` | `can_access_building` | `p_payload->>'toStatus' = tickets.status`; `(fromStatus, toStatus)` pertenece a las cuatro transiciones de `RN-27` (implica catálogo válido y estados distintos); deriva `{ fromStatus, toStatus }` |
      | `commented` | `admin`, `resident` | `admin` o (`can_access_unit` / `created_by = actor`) | `admin` o `created_by = actor` | `p_payload->>'commentId'` UUID existente en `ticket_comments` del mismo ticket y `author_person_id = actor`; deriva `{ commentId }` |
 
    - **`REVOKE`/`GRANT EXECUTE`** se mantienen intactos sobre `emit_operational_event` (solo `ediflow_app`).
