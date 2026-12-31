@@ -50,7 +50,7 @@ Subdivisión del edificio; nombre único por edificio.
 
 ### `units` — Unit
 
-Una unidad pertenece a un edificio; torre opcional. Unicidad propuesta por torre y código, pendiente PM.
+Una unidad pertenece a un edificio; torre opcional. Su código es único dentro del edificio.
 
 | Atributo | Tipo | Nullable | Clave |
 | --- | --- | --- | --- |

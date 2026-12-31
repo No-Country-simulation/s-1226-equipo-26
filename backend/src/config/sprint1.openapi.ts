@@ -123,6 +123,13 @@ const schemas: Schemas = {
     code: {"type": "string", "minLength": 1},
     isActive: {"type": "boolean"},
   } },
+  MyUnit: { type: 'object', required: ["id", "code", "buildingId", "buildingName", "towerName"], properties: {
+    id: {"type": "string", "format": "uuid"},
+    code: {"type": "string", "minLength": 1},
+    buildingId: {"type": "string", "format": "uuid"},
+    buildingName: {"type": "string", "minLength": 1},
+    towerName: {"type": "string", "nullable": true},
+  } },
   UnitCreate: { type: 'object', required: ["buildingId", "code"], properties: {
     buildingId: {"type": "string", "format": "uuid"},
     towerId: {"type": "string", "format": "uuid", "nullable": true},
@@ -192,12 +199,13 @@ const schemas: Schemas = {
     }
   },
 
-  MembershipClose: {
+  MembershipUpdate: {
     type: 'object',
     additionalProperties: false,
-    required: ["validTo"],
+    minProperties: 1,
     properties: {
-      validTo: {"type": "string", "format": "date"},
+      validFrom: {"type": "string", "format": "date"},
+      validTo: {"type": "string", "format": "date", "nullable": true},
     }
   },
   Staff: {
@@ -467,16 +475,16 @@ const paths: Paths = {
   "/units/{id}/memberships/{membershipId}": {
     patch: operation(
       "/units/{id}/memberships/{membershipId}",
-      "closeMembership",
+      "updateMembership",
       "Memberships",
-      "Modificar la fecha de fin de vigencia",
+      "Modificar las fechas de vigencia",
       {
         "code": 200,
         "response": "Membership",
         "roles": "admin",
-        "body": "MembershipClose",
+        "body": "MembershipUpdate",
         "extraErrors": [409],
-        "notes": "Permite cerrar, reducir o extender la vigencia sin superponer otras membresias de la misma persona en la misma unidad, independientemente del rol. Conserva el historial."
+        "notes": "Permite corregir el inicio, cerrar, reducir o extender la vigencia sin superponer otras membresias de la misma persona en la misma unidad, independientemente del rol. Conserva el historial."
       }
     ),
   },
@@ -486,6 +494,9 @@ const paths: Paths = {
   },
   "/staff/{id}/shifts/{shiftId}": {
     patch: operation("/staff/{id}/shifts/{shiftId}", "updateShift", "Staff", "Editar turno", {"code": 200, "response": "Shift", "roles": "admin", "body": "ShiftUpdate"}),
+  },
+  "/me/units": {
+    get: operation("/me/units", "listMyUnits", "Me", "Listar mis unidades vigentes", {"code": 200, "response": "MyUnit[]", "roles": "resident", "excludeErrors": [400, 404], "implemented": true, "notes": "Unidades activas, en edificios activos, donde la persona tiene una membresía vigente hoy, ordenadas por edificio y código. Lista vacía si no tiene ninguna. El id es el unitId que pide POST /visits. towerName es null si la unidad no tiene torre activa."}),
   },
   "/visits": {
     get: operation("/visits", "listVisits", "Visits", "Consultar visitas propias", {"code": 200, "response": "VisitPage", "roles": "resident", "query": ["page", "pageSize", "unitId"]}),
