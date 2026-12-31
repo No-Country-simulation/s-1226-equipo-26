@@ -2,8 +2,9 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { ArrowLeft, Info, QrCode, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, Info, LoaderCircle, QrCode, X } from 'lucide-react';
 import {
   Drawer,
   DrawerContent,
@@ -11,15 +12,24 @@ import {
   DrawerTitle,
 } from '@/shared/components/ui/drawer';
 import { cn } from '@/shared/lib/utils';
-import { useResidentDemo } from '../context/resident-demo-context';
+import {
+  buildCreateVisitRequest,
+  createResidentVisit,
+  MAX_VISIT_OCCURRENCES,
+  residentVisitQueryKeys,
+} from '../services/resident-visits';
 import type { CreateResidentPreauthorization } from '../types/resident-pass';
+import {
+  getResidentUnitLabel,
+  useResidentUnit,
+} from './resident-unit-context';
 
 type FormMode = 'single' | 'recurring';
 
 const fieldClass =
   'h-11 w-full rounded-xl border border-[#D8D8D0] bg-white px-3 text-sm text-[#0C0C09] outline-none transition focus:border-[#CA3500] focus:ring-2 focus:ring-[#CA3500]/20';
 const labelClass = 'text-sm font-medium text-[#0C0C09]';
-const maxRecurringPasses = 30;
+const maxRecurringPasses = MAX_VISIT_OCCURRENCES;
 
 const weekdays = [
   { label: 'L', full: 'Lunes', selected: true },
@@ -109,8 +119,14 @@ function useIsMobile() {
 export function ResidentPreauthorizationForm({ mode }: { mode: FormMode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { createPreauthorization } = useResidentDemo();
+  const queryClient = useQueryClient();
   const isMobile = useIsMobile();
+  const {
+    selectedUnit,
+    isLoading: isUnitsLoading,
+    isError: isUnitsError,
+    error: unitsError,
+  } = useResidentUnit();
   const isPreauthorizationRoute = pathname.startsWith('/resident/visits/new');
   const isRecurring = mode === 'recurring';
   const [visitorName, setVisitorName] = useState('');
@@ -124,7 +140,9 @@ export function ResidentPreauthorizationForm({ mode }: { mode: FormMode }) {
   const [fromDate, setFromDate] = useState(todayValue);
   const [untilDate, setUntilDate] = useState(() => addDays(todayValue(), 14));
   const [feedback, setFeedback] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<FormErrors>({});
+  const submittingRef = useRef(false);
   const today = todayValue();
   const recurringDates = useMemo(
     () => getRecurringDates(fromDate, untilDate, selectedDays),
@@ -176,19 +194,42 @@ export function ResidentPreauthorizationForm({ mode }: { mode: FormMode }) {
           nextErrors.days = 'El rango no contiene fechas para los días seleccionados.';
         } else if (matchingDates.length > maxRecurringPasses) {
           nextErrors.days = `La recurrencia puede generar hasta ${maxRecurringPasses} pases.`;
+        } else if (
+          startTime &&
+          matchingDates.some(
+            (matchingDate) =>
+              new Date(`${matchingDate}T${startTime}:00`).getTime() <= Date.now(),
+          )
+        ) {
+          nextErrors.startTime = 'La primera fecha y hora de inicio debe estar en el futuro.';
         }
       }
     } else if (!date) {
       nextErrors.date = 'Selecciona la fecha de la visita.';
     } else if (date < today) {
       nextErrors.date = 'La fecha no puede ser pasada.';
+    } else if (
+      startTime &&
+      new Date(`${date}T${startTime}:00`).getTime() <= Date.now()
+    ) {
+      nextErrors.startTime = 'La fecha y hora de inicio debe estar en el futuro.';
     }
 
     return nextErrors;
   }
 
-  function generatePass(event: FormEvent<HTMLFormElement>) {
+  async function generatePass(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submittingRef.current) return;
+    if (!selectedUnit) {
+      setFeedback(
+        isUnitsError
+          ? 'No se pudo cargar tu unidad. Reintenta la consulta antes de crear una visita.'
+          : 'Necesitas una unidad asociada para crear una visita.',
+      );
+      return;
+    }
+
     const validationErrors = validateForm();
     setErrors(validationErrors);
 
@@ -219,8 +260,30 @@ export function ResidentPreauthorizationForm({ mode }: { mode: FormMode }) {
         label: visitDateLabel(passDate, today),
       })),
     };
-    const visit = createPreauthorization(input);
-    router.push(`/resident/passes/${visit.code}`);
+
+    submittingRef.current = true;
+    setIsSubmitting(true);
+    try {
+      const response = await createResidentVisit(
+        buildCreateVisitRequest(input, selectedUnit.id),
+      );
+      if (response.items.length !== input.passDates.length) {
+        throw new Error('La API devolvió una cantidad inesperada de pases.');
+      }
+      await queryClient.invalidateQueries({
+        queryKey: residentVisitQueryKeys.all,
+      });
+      router.push('/resident/visits?created=1');
+    } catch (error) {
+      setFeedback(
+        error instanceof Error && error.message
+          ? error.message
+          : 'No se pudo crear la preautorización. Inténtalo nuevamente.',
+      );
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
+    }
   }
 
   function handleOpenChange(nextOpen: boolean) {
@@ -250,7 +313,11 @@ export function ResidentPreauthorizationForm({ mode }: { mode: FormMode }) {
                   Nueva preautorización
                 </DrawerTitle>
                 <DrawerDescription className="truncate text-xs text-[#5C5C4C]">
-                  Torre Andes · Unidad 402
+                  {selectedUnit
+                    ? getResidentUnitLabel(selectedUnit)
+                    : isUnitsLoading
+                      ? 'Cargando unidad...'
+                      : 'Unidad no disponible'}
                 </DrawerDescription>
               </div>
             </div>
@@ -265,6 +332,22 @@ export function ResidentPreauthorizationForm({ mode }: { mode: FormMode }) {
           </header>
           <form onSubmit={generatePass} noValidate className="flex min-h-0 flex-1 flex-col">
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+          {!selectedUnit && (
+            <p
+              role={isUnitsError ? 'alert' : 'status'}
+              className={`rounded-xl px-3 py-2 text-sm ${
+                isUnitsError
+                  ? 'bg-[#FEE2E2] text-[#991B1B]'
+                  : 'bg-[#FEF3C7] text-[#92400E]'
+              }`}
+            >
+              {isUnitsLoading
+                ? 'Cargando tus unidades...'
+                : isUnitsError && unitsError instanceof Error
+                  ? unitsError.message
+                  : 'No tienes una unidad asociada para crear visitas.'}
+            </p>
+          )}
           <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#F4F4F0] p-1">
             <Link
               href="/resident/visits/new"
@@ -549,10 +632,19 @@ export function ResidentPreauthorizationForm({ mode }: { mode: FormMode }) {
             <footer className="shrink-0 border-t border-[#E8E8E3] bg-[#FBFBF9] p-4 pb-[max(env(safe-area-inset-bottom),16px)]">
               <button
                 type="submit"
-                className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#CA3500] text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#9F2D00]"
+                disabled={isSubmitting || !selectedUnit}
+                className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#CA3500] text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#9F2D00] disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <QrCode aria-hidden="true" size={19} />
-                {isRecurring ? `Generar ${recurringDates.length} pases` : 'Generar Pase QR'}
+                {isSubmitting ? (
+                  <LoaderCircle aria-hidden="true" className="animate-spin" size={19} />
+                ) : (
+                  <QrCode aria-hidden="true" size={19} />
+                )}
+                {isSubmitting
+                  ? 'Creando pase...'
+                  : isRecurring
+                    ? `Generar ${recurringDates.length} pases`
+                    : 'Generar Pase QR'}
               </button>
             </footer>
           </form>
