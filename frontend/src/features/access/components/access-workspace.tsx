@@ -120,9 +120,9 @@ function BuildingAccess({ buildingId, onBusy }: { buildingId: string; onBusy: (b
     if (!selected || locked.current || !fresh || !board?.inside.some((visitor) => visitor.entry.id === selected.entry.id)) return;
     locked.current = true; setBusy(true); onBusy(true); setScanning(false); setActionError(''); setNotice('');
     try {
-      await accessApi.checkOut(selected.entry.id);
+      const result = await accessApi.checkOut(selected.entry.id);
       if (!mounted.current) return;
-      setNotice(`Salida registrada · ${selected.visitorName} · Unidad ${unitLabel(selected.entry.unitId)}`);
+      setNotice(`Salida registrada · ${selected.visitorName} · Unidad ${unitLabel(selected.entry.unitId)} · ${new Date(result.exit.occurredAt).toLocaleTimeString('es-CO')}`);
       dialog.current?.close(); setSelected(null);
       await loadBoard();
     } catch (cause) {
@@ -156,8 +156,8 @@ function BuildingAccess({ buildingId, onBusy }: { buildingId: string; onBusy: (b
     {actionError && !selected && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800">{actionError}</p>}
     {busy && <p role="status" className="text-[#5C5C4C]">Registrando operación…</p>}
     <nav aria-label="Vistas de accesos" className="flex gap-2 border-b border-[#E8E8E3] pb-3">
-      <Button variant={tab === 'entry' ? 'default' : 'outline'} aria-pressed={tab === 'entry'} className={tab === 'entry' ? primaryClass : secondaryClass} disabled={busy} onClick={() => setTab('entry')}><LogIn />Entrada</Button>
-      <Button variant={tab === 'inside' ? 'default' : 'outline'} aria-pressed={tab === 'inside'} className={tab === 'inside' ? primaryClass : secondaryClass} disabled={busy} onClick={() => { setTab('inside'); setScanning(false); void loadBoard(); }}><Users />Personas dentro</Button>
+      <Button variant={tab === 'entry' ? 'default' : 'outline'} aria-pressed={tab === 'entry'} className={tab === 'entry' ? primaryClass : secondaryClass} disabled={busy} onClick={() => { setTab('entry'); setActionError(''); }}><LogIn />Entrada</Button>
+      <Button variant={tab === 'inside' ? 'default' : 'outline'} aria-pressed={tab === 'inside'} className={tab === 'inside' ? primaryClass : secondaryClass} disabled={busy} onClick={() => { setTab('inside'); setScanning(false); setActionError(''); void loadBoard(); }}><Users />Personas dentro</Button>
     </nav>
     <div className={`grid gap-5 ${tab === 'entry' ? 'lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]' : ''}`}>
       {tab === 'entry' && <section aria-label="Validar acceso" className="space-y-5 rounded-2xl border border-[#E8E8E3] bg-white p-5 sm:p-6">

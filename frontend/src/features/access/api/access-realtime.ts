@@ -12,7 +12,9 @@ export function watchBuildingAccess(
   let active = true;
   const filter = `building_id=eq.${buildingId}`;
   const changed = () => { if (active) onChange(); };
-  const channel = client.channel(`porteria-board:${buildingId}`)
+  const channel = client.channel(`porteria-board:${buildingId}`, {
+    config: { postgres_changes_options: { wait: true } },
+  })
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'access_events', filter }, changed)
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'access_events', filter }, changed)
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'events', filter }, changed)
