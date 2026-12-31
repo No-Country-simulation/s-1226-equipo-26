@@ -9,11 +9,11 @@ import { UserSessionBar } from '@/features/auth/components/user-session-bar';
 export default function PorteriaLayout({ children }: { children: React.ReactNode }) {
   return (
     <RoleGuard allowedRoles={['porter']}>
-      <div className="min-h-screen flex flex-col bg-zinc-50/50">
+      <div className="min-h-screen flex flex-col bg-[#FBFBF9]" style={{ fontFamily: 'var(--font-geist-sans), Arial, sans-serif' }}>
         <header className="bg-white border-b border-zinc-200 px-6 py-3 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <Link href="/porteria" className="flex items-center gap-2 text-zinc-950 font-semibold text-base">
-              <div className="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl bg-[#CA3500] text-white flex items-center justify-center">
                 <Tablet className="w-4 h-4" />
               </div>
               <span>Ediflow Portería</span>

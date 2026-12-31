@@ -20,6 +20,18 @@ export class PorteriaController {
     private readonly porteria: PorteriaService,
   ) {}
 
+  @Get('board')
+  @Roles('porter')
+  async getBoard(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: unknown,
+  ) {
+    const { buildingId } = parseTodayVisitsQuery(query);
+    const result = await this.porteria.getBoard(user, buildingId);
+    if (result.kind === 'forbidden') throw new ForbiddenException();
+    return result.board;
+  }
+
   @Get('visits/today')
   @Roles('porter')
   async getTodayVisits(
