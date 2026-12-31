@@ -8,7 +8,7 @@ const messages: Record<string, string> = {
   expired: 'Pase vencido. Solicita al residente una nueva autorización.',
   not_yet_valid: 'El pase todavía no está vigente. Espera al inicio de su ventana de acceso.',
   revoked: 'Pase cancelado. El residente debe emitir una nueva autorización.',
-  used: 'Este pase ya se utilizó. No se puede registrar otro ingreso.',
+  used: 'Este pase ya se utilizó. No se puede registrar otro ingreso. Revisa Personas dentro para registrar su salida, si corresponde.',
 };
 
 export function accessErrorMessage(status: number | undefined, data: unknown, action: 'entry' | 'exit' | 'load'): string {
@@ -18,7 +18,8 @@ export function accessErrorMessage(status: number | undefined, data: unknown, ac
   const code = typeof payload.code === 'string' ? payload.code : payload.message;
   if (typeof code === 'string' && messages[code]) {
     if (code === 'used' && typeof payload.usedAt === 'string' && !Number.isNaN(Date.parse(payload.usedAt))) {
-      return `${messages.used} Ingreso anterior: ${new Date(payload.usedAt).toLocaleString('es-CO')}.`;
+      const usedAt = new Date(payload.usedAt).toLocaleString('es-CO').replace(/[.\s]+$/u, '');
+      return `${messages.used} Ingreso anterior: ${usedAt}.`;
     }
     return messages[code];
   }
