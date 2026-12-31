@@ -119,7 +119,7 @@ npx tsc --noEmit --incremental false --pretty false
 npx prisma validate
 ```
 
-Resultado registrado en `C-2`: **127/127** focused de tickets (74 de `C-1` + 53 nuevos: 30 en `tickets-create-read.e2e-spec.ts` y 23 en `tickets-assign-status.e2e-spec.ts`), **28/28** de preservación y **359/359** unitarios (299 previos + 60 de `ticket.model.spec.ts`); build, `tsc`, lint (0 errores; 1 warning pre-existente en `test/visits-read.e2e-spec.ts`, archivo no tocado) y Prisma válidos. Rojo causal verificado contra `HEAD` (copia `git archive` fuera del repo): **53/53** y **23/23** fallan por `expected 404 to be …` (ruta inexistente), cero imports rotos; el rojo de `T-04` se ejecutó con stub de firmas (60/60 por aserción «T-04 pendiente»), evidencia transitoria del ciclo. Auditoría `ETAPA=D` (modo directo) del checkpoint: **CERTIFICADO**, sin hallazgos abiertos tras dos rondas de corrección (tests change-blind de rollback/404 fijados con código y origen exactos; cobertura añadida de filtros `status`/`priority`/`unitId`/`assignedToPersonId`, paginación y rollback de `assign`).
+Resultado registrado en `C-2`: **127/127** focused de tickets (74 de `C-1` + 53 nuevos: 30 en `tickets-create-read.e2e-spec.ts` y 23 en `tickets-assign-status.e2e-spec.ts`), **28/28** de preservación y **359/359** unitarios (299 previos + 60 de `ticket.model.spec.ts`), sin tests focused omitidos; build, `tsc`, lint (0 errores; 1 warning pre-existente en `test/visits-read.e2e-spec.ts`, archivo no tocado) y Prisma válidos. Rojo causal de los tests nuevos verificado contra `HEAD`: todos fallan por ruta inexistente (`expected 404 to be …`), cero imports rotos.
 
 Decisiones de implementación registradas en `C-2` (detalle en la cabecera de `test/tickets-create-read.e2e-spec.ts`):
 
