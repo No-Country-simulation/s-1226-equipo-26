@@ -14,7 +14,7 @@ Una RN es una verdad del dominio que se cumple siempre, incluso si nadie la pidi
 | --- | --- | --- |
 | RN-01 | Toda entidad operativa pertenece a un edificio, y todo edificio a una organización. No hay datos huérfanos de tenant | FK `NOT NULL` + RLS + guard en el endpoint |
 | RN-02 | Una unidad pertenece a un solo edificio y su código es único dentro del edificio | `UNIQUE (building_id, code)` |
-| RN-03 | Un usuario ve solo datos de los edificios donde tiene rol. El edificio activo no se elige por URL, se resuelve por sesión | Guard de tenant en cada endpoint |
+| RN-03 | Un usuario opera solo sobre datos de su ámbito autorizado: organización para administración (filtrable por edificio), edificios con turno vigente para portería y unidades con membresía vigente para residentes (salvo tickets propios de `RN-29`). El ámbito nunca se amplía mediante parámetros de URL o query | Guard de tenant + RLS + contexto de sesión |
 | RN-04 | Ninguna entidad con historia se borra físicamente. La desactivación lógica se admite en las entidades que la contemplan; los edificios no pueden desactivarse | Restricciones de PostgreSQL y validaciones de los servicios |
 
 ## Personas y membresías
@@ -37,7 +37,7 @@ Una RN es una verdad del dominio que se cumple siempre, incluso si nadie la pidi
 | RN-13 | Un pase pertenece a una visita y a una unidad. Un pase de la unidad A presentado en el edificio B se rechaza aunque la firma sea válida | Validación de tenant en el check-in |
 | RN-14 | La validación del pase es siempre server-side. El QR del celular es una representación, no la autoridad | Endpoint `check-in` |
 | RN-15 | El código de respaldo (sin cámara) identifica al pase y sigue las mismas reglas que el QR | Mismo servicio de consumo |
-| RN-16 | Solo el personal de portería con staff activo y turno vigente en el edificio puede validar pases o registrar ingreso/egreso, y queda registrado quién lo hizo | Guard de rol + ámbito de turno + `staff_id` en `access_events` |
+| RN-16 | Solo el personal de portería con staff activo y turno vigente en el edificio puede validar pases, registrar ingreso/egreso (quedando registrado quién lo hizo) o crear tickets de su edificio (unidad o área común); no lista, consulta ni comenta tickets | Guard de rol + ámbito de turno + `staff_id` en `access_events` + RLS de `tickets` |
 | RN-17 | Una salida cierra el acceso abierto de esa visita. No puede haber dos ingresos abiertos del mismo pase | Verificación de acceso abierto antes de insertar |
 | RN-30 | Solo el residente que creó una visita o la administración de su organización puede cancelarla; otro residente de la misma unidad no tiene ese permiso | Política RLS + servicio de visitas |
 | RN-31 | Un pase se revoca únicamente como efecto de cancelar su visita; no existe revocación individual. La cancelación revoca todos sus pases `emitido` en el mismo acto | Transición de `visits` + actualización transaccional de `qr_passes` |
@@ -46,7 +46,7 @@ Una RN es una verdad del dominio que se cumple siempre, incluso si nadie la pidi
 
 | ID | Regla | Dónde se hace cumplir |
 | --- | --- | --- |
-| RN-18 | Toda transición relevante de dominio y todo rechazo que identifica un pase emiten un evento con edificio, unidad, actor, tipo de entidad, identificador y fecha. Una presentación irreconocible no emite evento de dominio: deja solo traza técnica sin datos personales (RNF-25) | Servicio de auditoría + registro técnico |
+| RN-18 | Toda transición relevante de dominio y todo rechazo que identifica un pase emiten un evento con edificio, unidad (nula si aplica, como tickets de área común), actor, tipo de entidad, identificador y fecha. Una presentación irreconocible no emite evento de dominio: deja solo traza técnica sin datos personales (RNF-25) | Servicio de auditoría + registro técnico |
 | RN-19 | `events` es append-only: no admite `UPDATE` ni `DELETE` | Permisos de rol en Postgres + trigger que rechaza la operación |
 | RN-20 | Corregir un hecho no es editar el evento, es emitir uno nuevo que lo compensa | Diseño de los tipos de evento |
 | RN-21 | Un evento siempre tiene actor. Los procesos automáticos usan un actor de sistema explícito, nunca `NULL` | `NOT NULL` + valor de sistema |
@@ -60,9 +60,9 @@ Una RN es una verdad del dominio que se cumple siempre, incluso si nadie la pidi
 | RN-24 | No puede haber dos reservas del mismo espacio con horarios que se solapen | Constraint de exclusión `btree_gist` sobre `(space_id, tsrange)` |
 | RN-25 | Las reglas del espacio se validan en el servidor: capacidad, anticipación mínima, duración máxima y plazo de cancelación | Servicio de reservas; el cliente no es autoridad |
 | RN-26 | El ticket es uno solo, con tipo incidente, mantenimiento o solicitud. El tipo no cambia después de creado | Enum inmutable + validación de transición |
-| RN-27 | Solo hay transiciones de estado válidas en el ticket; un salto inválido se rechaza | Máquina de estados en dominio |
-| RN-28 | El SLA se cuenta desde la creación, según prioridad, y se detiene al pasar a resuelto | Cálculo en dominio + vista de aging |
-| RN-29 | Un residente ve sus tickets y los de su unidad; no ve los de otra unidad del mismo edificio | Filtro por membresía vigente |
+| RN-27 | Solo hay cuatro transiciones de estado válidas en el ticket (`abierto → en_curso`, `abierto → resuelto`, `en_curso → resuelto`, `resuelto → en_curso`); un salto inválido se rechaza. Solo administración asigna responsable (`staff` y persona activos del mismo edificio, sin desasignación) y cambia estado | Máquina de estados en servicio + trigger `BEFORE UPDATE` |
+| RN-28 | El SLA se calcula desde la creación según prioridad (24 h alta, 72 h media, 120 h baja), se detiene al pasar a `resuelto` y se reinicia con plazo completo desde la reapertura. Al consultar deriva sin persistir `en_plazo`/`vencido` (`now == sla_due_at` sigue `en_plazo`; vence con `now > sla_due_at`) y, para tickets resueltos, `resuelto_en_plazo`/`resuelto_fuera_de_plazo` comparando `resolved_at` con `sla_due_at` | Cálculo en dominio + respuesta de lectura (sin persistir estado) |
+| RN-29 | Un residente ve los tickets de sus unidades con membresía vigente y siempre los que él mismo creó (incluidos los de área común y aunque su membresía venza después); no ve tickets de otras unidades del mismo edificio | RLS + servicio de tickets |
 
 ## Conflictos entre reglas
 

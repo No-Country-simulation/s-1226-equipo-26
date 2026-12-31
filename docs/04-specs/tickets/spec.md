@@ -1,12 +1,12 @@
 ---
 estado: aprobado
 version: 1.0
-fecha: 2026-12-30
+fecha: 2026-12-31
 ---
 
 # SPEC — TICKETS · especificación de dominio
 
-> **Fuente interina de alcance (ED-212):** aprobada el 2026-12-30 tomando la issue #56 como autoridad de alcance, alineada con ED-217 (#91), ED-213 y la excepción de adjuntos para G2 (dueño/fecha de follow-up por registrar en la issue #56).
+> **Fuente interina de alcance (ED-212):** aprobada el 2026-12-31 tras ejecutar `T-00` (alineación de `RF-18`, `RF-22`, `RN-03`, `RN-16`, `RN-18`, `RN-27..29`, `UC-16` y `02-dominio/*`) y la revisión final; toma la issue #56 como autoridad de alcance, alineada con ED-217 (#91), ED-213 y la excepción de adjuntos para G2 (dueño/fecha de follow-up por registrar en la issue #56).
 
 ## 1. Recorte del área
 
@@ -85,7 +85,7 @@ Solo IDs y por qué aplican. El texto completo vive en `docs/01-requerimientos/0
   - Dado un ticket en `abierto` · Cuando administración lo pasa directamente a `resuelto` · Entonces queda resuelto con hora de resolución, SLA detenido y evento registrado de forma atómica (no queda a medias).
   - Dado un ticket en `en_curso` o `resuelto` · Cuando se intenta volver a `abierto` · Entonces se rechaza sin modificar el ticket ni emitir evento.
   - Dado un ticket en cualquier estado · Cuando se intenta cambiarlo al mismo estado en que ya está · Entonces se rechaza sin emitir evento duplicado.
-  - Dado un ticket creado con prioridad `alta`, `media` o `baja` · Cuando se calcula el vencimiento y el estado del SLA · Entonces el plazo propuesto es 24 h (alta), 72 h (media) o 120 h (baja) desde la creación (o plazo completo nuevo desde la reapertura), y el estado derivado distingue `en_plazo` / `vencido` (solo si ya pasó el vencimiento; en el instante exacto sigue `en_plazo`) y `resuelto_en_plazo` / `resuelto_fuera_de_plazo` (evaluado contra la hora de resolución).
+  - Dado un ticket creado con prioridad `alta`, `media` o `baja` · Cuando se calcula el vencimiento y el estado del SLA · Entonces el plazo es 24 h (alta), 72 h (media) o 120 h (baja) desde la creación (o plazo completo nuevo desde la reapertura), y el estado derivado al consultar (sin persistirlo) distingue `en_plazo` / `vencido` (solo si ya pasó el vencimiento; en el instante exacto sigue `en_plazo`) y `resuelto_en_plazo` / `resuelto_fuera_de_plazo` (evaluado contra la hora de resolución).
 
 ### P2 · Comentar en un ticket visible
 
@@ -115,9 +115,9 @@ Solo IDs y por qué aplican. El texto completo vive en `docs/01-requerimientos/0
 | R-TIC-02 | Un ticket admite unidad opcional: si no tiene unidad representa un área común del edificio; si tiene unidad debe pertenecer al mismo edificio y organización | RF-18 · RN-01, RN-06 · UC-16 | P1 | vigente |
 | R-TIC-03 | La visibilidad respeta ámbitos: administración ve los de su organización (filtrable por edificio); residente ve los de sus unidades vigentes y siempre los que creó (incluso si su membresía venció); portería no lista ni consulta tickets | RF-18, RF-02 · RN-03, RN-06, RN-29 · RNF-02 · UC-16 | P1 | vigente |
 | R-TIC-04 | Portería con personal activo y turno vigente puede crear tickets para su edificio (unidad o área común); fuera de turno o en otro edificio se rechaza | RF-18, RF-02, RF-07 · RN-03, RN-16 · UC-16 | P1 | vigente |
-| R-TIC-05 | Solo administración asigna responsable, y este debe ser personal y persona activos del mismo edificio del ticket; asignar no cambia el estado y no existe desasignación en el MVP | RF-18, RF-07 · RN-03 · UC-16 | P1 | vigente |
+| R-TIC-05 | Solo administración asigna responsable, y este debe ser personal y persona activos del mismo edificio del ticket; asignar no cambia el estado y no existe desasignación en el MVP | RF-18, RF-07 · RN-03, RN-27 · UC-16 | P1 | vigente |
 | R-TIC-06 | Solo administración cambia el estado mediante las cuatro transiciones válidas (`abierto → en_curso`, `abierto → resuelto`, `en_curso → resuelto`, `resuelto → en_curso`); cualquier otra se rechaza por transición prohibida y la reapertura exige actor registrado | RF-18 · RN-19, RN-27 · RNF-21 · UC-16 | P1 | vigente |
-| R-TIC-07 | El SLA se calcula según prioridad (propuesta: 24 h alta, 72 h media, 120 h baja), se detiene al resolver, reinicia con plazo completo al reabrir y deriva estado (`en_plazo`, `vencido` si `ahora > vencimiento`, `resuelto_en_plazo`, `resuelto_fuera_de_plazo`) | RF-18 · RN-28 · UC-16 | P1 | vigente |
+| R-TIC-07 | El SLA se calcula según prioridad (24 h alta, 72 h media, 120 h baja), se detiene al resolver, reinicia con plazo completo al reabrir y deriva estado al consultar sin persistirlo (`en_plazo`, `vencido` si `ahora > vencimiento`, `resuelto_en_plazo`, `resuelto_fuera_de_plazo`) | RF-18 · RN-28 · UC-16 | P1 | vigente |
 | R-TIC-08 | Administración y residentes con visibilidad sobre el ticket pueden agregar comentarios no vacíos con identificador del autor de sesión y fecha (sin exponer nombres de terceros), ordenados cronológicamente; no se editan ni borran; portería no comenta | RF-18 · RN-04, RN-29 · UC-16 | P2 | vigente |
 | R-TIC-09 | Creación, asignación, cambio de estado y comentario emiten cada uno su evento auditable de solo agregado (con unidad vacía en área común) en la misma operación atómica (si falla el evento, no persiste el cambio) | RF-22 · RN-18, RN-19, RN-21 · UC-16 | P1 | vigente |
 | R-TIC-10 | Toda entrada mal formada o fuera de catálogo en creación, filtros, asignación, transición o comentario se rechaza indicando el campo afectado (distinto de una transición prohibida sobre un estado válido) | RF-18 · RNF-19 | P1 | vigente |
@@ -142,4 +142,5 @@ Solo IDs y por qué aplican. El texto completo vive en `docs/01-requerimientos/0
 | 2026-12-30 | §7 (`1`, `2`, `3`, `5`) | Pendiente → acordadas | Confirmación de PM: Portería solo crea (B), Admin por organización, `staff` y persona activos en el mismo edificio, y evento `commented` | `835bec1` |
 | 2026-12-30 | `R-TIC-03`, `05`, `07`, `08`, `09`, `10`, §7 | Precisiones tras revisión técnica | Membresía vencida conserva propios, solo identificador de autor (sin nombre), sin desasignación, `slaState` y borde `now > slaDueAt`, área común con evento sin unidad | pendiente |
 | 2026-12-30 | §7 (`6`) | Pendiente → acordada | Confirmación de SLA: 24/72/120 h según prioridad, reapertura reinicia plazo completo, `now == slaDueAt` es `en_plazo` y `slaState` derivado | pendiente |
-| 2026-12-30 | `R-TIC-01` a `R-TIC-10` | `borrador` → `vigente` (spec v1.0 `aprobado`) | Aprobación explícita de Kevin para iniciar implementación desde `T-01` | este commit |
+| 2026-12-30 | `R-TIC-01` a `R-TIC-10` | `borrador` → `vigente` (spec v1.0 `aprobado`) | Aprobación explícita de Kevin para iniciar implementación desde `T-01` | `2c7a412` |
+| 2026-12-31 | `R-TIC-05`, `R-TIC-07` y `T-00` | Fuentes y trazabilidad alineadas; estado: `revisión` → `aprobado` | Corrección de bloqueos, ajustes finales de `RF-22`/`RN-28`/ERD y visto bueno del revisor para iniciar `T-01` | este commit |

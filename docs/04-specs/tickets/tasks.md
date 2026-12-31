@@ -1,12 +1,12 @@
 ---
 estado: aprobado
 version: 1.0
-fecha: 2026-12-30
+fecha: 2026-12-31
 ---
 
 # TASKS — TICKETS
 
-> **Orden:** ejecutar de arriba abajo; una tarea a la vez. Aprobado el 2026-12-30 para iniciar desde `T-01`.
+> **Orden:** ejecutar de arriba abajo; una tarea a la vez. `T-00` dejó alineadas las fuentes y la revisión final quedó aprobada el 2026-12-31 para iniciar desde `T-01`.
 > **Regla:** test primero (`P-04`) en toda tarea que cambia comportamiento. Los cambios en BD se verifican en base desechable antes de tocar la base local principal.
 > **Regla anti-mocks superficiales:** en los E2E (`T-02`, `T-03`, `T-05`, `T-06`, `T-07`) **solo se simula `SUPABASE_CLIENT`**. Prohibido mockear `PrismaService`, `RlsContextService`, `AuditService`, `AuthGuard` o `RolesGuard`, y prohibido usar datos hardcodeados que sustituyan consultas reales. Todo E2E corre contra PostgreSQL desechable con toda la cadena de migraciones y conectando como `ediflow_app` (sin `BYPASSRLS`).
 
@@ -18,15 +18,21 @@ fecha: 2026-12-30
 | Spec de referencia | `docs/04-specs/tickets/spec.md` (v1.0, aprobado) |
 | Plan de referencia | `docs/04-specs/tickets/plan.md` (v1.0, aprobado) |
 | Excepción G2 | **Adjuntos fuera de esta entrega** (follow-up con dueño y fecha a registrar en issue #56) |
-| Estado | `aprobado` — 0 de 9 tareas iniciadas |
+| Estado | `aprobado` — 1 de 10 tareas cerrada (`T-00`) |
 
 ## 2. Fases
+
+### Fase 0 · Alineación documental previa
+
+| ID | Tarea | Requisito | Qué cambia | Cómo se comprueba | Depende de | Estado |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `T-00` | Alinear fuentes de requisitos y dominio | R-TIC-01 a R-TIC-10 | Editar `docs/01-requerimientos/04-rf.md` (`RF-18`, `RF-22`), `06-reglas-negocio.md` (`RN-03`, `RN-16`, `RN-18`, `RN-27..29`), `07-casos-uso.md` (`UC-16`) y `docs/02-dominio/02-entidades.md`, `03-modelo-datos.md`, `04-estados.md`, `05-rls-permisos.md` para que coincidan con `spec.md` (3 estados, sin `closed_at`, `unit_id` nullable, Portería solo crea, SLA 24/72/120 h derivado, membresía vencida conserva propios, `commented`, `authorPersonId`) | Búsqueda estática sin contradicciones (`nuevo`/`asignado`/`en_progreso`/`cerrado`/`closed_at`/`vista de aging`/`propuesta` en secciones de tickets) | — | cerrada |
 
 ### Fase 1 · Fundaciones (esquema, RLS y auditoría operativa)
 
 | ID | Tarea | Requisito | Qué cambia | Cómo se comprueba | Depende de | Estado |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `T-01` | Migración 1 (parte A): esquema de tickets y comentarios | R-TIC-01, R-TIC-02 · P-02, P-03 | `backend/prisma/schema.prisma` + migración 1: precheck de tabla vacía + enum `ticket_status` (`abierto`, `en_curso`, `resuelto`, default `abierto`), drop `closed_at`, `unit_id` nullable en `tickets` y `ticket_comments`, **FK directa `tickets(org_id, building_id) → buildings(org_id, id)`**, nuevo `UNIQUE (org_id, building_id, id)` en `tickets` (**manteniendo** el `UNIQUE` de 4 columnas para no tocar `attachments`), FK de `ticket_comments` a 3 columnas + trigger de coherencia de `unit_id` con el padre | Helper de base desechable aplica toda la cadena de migraciones sin error; `db:drift` limpio contra la base configurada al desplegar; insertar ticket sin `unit_id` con edificio inválido falla; comentario con `unit_id` distinto falla; `attachments` sigue intacta | — | pendiente |
+| `T-01` | Migración 1 (parte A): esquema de tickets y comentarios | R-TIC-01, R-TIC-02 · P-02, P-03 | `backend/prisma/schema.prisma` + migración 1: precheck de tabla vacía + enum `ticket_status` (`abierto`, `en_curso`, `resuelto`, default `abierto`), drop `closed_at`, `unit_id` nullable en `tickets` y `ticket_comments`, **FK directa `tickets(org_id, building_id) → buildings(org_id, id)`**, nuevo `UNIQUE (org_id, building_id, id)` en `tickets` (**manteniendo** el `UNIQUE` de 4 columnas para no tocar `attachments`), FK de `ticket_comments` a 3 columnas + trigger de coherencia de `unit_id` con el padre | Crear una base temporal `ediflow_verify_tickets` en el Postgres de Supabase CLI (`127.0.0.1:54322`, mismo motor de `.github/workflows/ci.yml` — **sin tocar la base `postgres` principal**); correr `DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:54322/ediflow_verify_tickets npm run db:deploy` y `npm run db:drift` con esa misma `DIRECT_URL`, y al final `DROP DATABASE`. Probar ticket sin `unit_id` con edificio inválido (falla), comentario con `unit_id` distinto (falla) y `attachments` intacta | T-00 | pendiente |
 | `T-02` | Migración 1 (parte B): grants, RLS y trigger de tickets/comentarios | R-TIC-02, R-TIC-03, R-TIC-04, R-TIC-05, R-TIC-06, R-TIC-08 · P-01, P-02 | En la misma migración 1: grants de `INSERT` (**incluyendo `created_at` y `updated_at`**) y `UPDATE` por columna a `ediflow_app`; `app_tickets_select`/`insert`/`update`; `app_ticket_comments_select`/`insert`; trigger `tickets_app_update_guard` (**default-deny** para roles `<> 'ediflow_app'`, transiciones válidas, `resolved_at` consistente siempre, **desasignación a `NULL` prohibida**, `staff.is_active` y `people.is_active` del mismo edificio solo cuando cambia `assigned_to_person_id`) | E2E SQL con `ediflow_app`: `porter` inserta en su edificio con turno pero no lee ni comenta; `resident` lee propios (incl. membresía vencida) + unidades vigentes y no otra unidad; `admin` asigna solo staff y persona activos; desasignar a `NULL` rechazado; cambio de estado en ticket cuyo staff se desactivó después sí pasa; transición inválida, cambio de `type` y `UPDATE`/`DELETE` de comentario rechazados | T-01 | pendiente |
 | `T-03` | Migración 2 + TypeScript: auditoría operativa de `ticket` | R-TIC-09 · P-01, P-02 | `backend/src/models/audit-event.model.ts` (agregar `'commented'` y mover `ticket` a `OperationalAuditEventKind`), `backend/src/services/audit.service.ts` (rutear `'ticket'` a `emit_operational_event`), y migración 2 extendiendo `ediflow_operational_audit_writer`, `audit_writer_operational_events_insert` y `emit_operational_event` según la matriz exacta rol × acción × `unit_id` (`plan.md` §4.3) | unit de `AuditService` + E2E en base desechable: las 4 acciones persisten y devuelven `{ id }` sin `findUniqueOrThrow` para `admin`, `resident` (`created` unidad/área común, `commented`) y `porter` (`created` unidad/área común con turno); `porter` rechazado en `commented`/`assigned`/`status_changed` y sin turno; `resident` rechazado en `assigned`/`status_changed`; comentario inexistente/ajeno rechazado; rollback forzado en cada una de las 4 acciones | T-02 | pendiente |
 
@@ -49,4 +55,4 @@ fecha: 2026-12-30
 | ID | Tarea | Requisito | Qué cambia | Cómo se comprueba | Depende de | Estado |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `T-08` | Contrato OpenAPI de tickets | R-TIC-01 a R-TIC-10 · P-06 | `backend/src/config/tickets.openapi.ts` + anotaciones Swagger en `tickets.controller.ts` | Swagger servido en runtime coincide con DTOs, roles y códigos (`400`, `401`, `403`, `404`, `409`) | T-06, T-07 | pendiente |
-| `T-09` | Alinear fuentes de requisitos/dominio + verificación de cierre y hand-off QA | R-TIC-01 a R-TIC-10 | Actualizar en el mismo PR las líneas afectadas de `docs/01-requerimientos/04-rf.md` (`RF-18`, `RF-22`), `06-reglas-negocio.md` (`RN-03`, `RN-16`, `RN-18`, `RN-28` sin vista aging, `RN-29`), `07-casos-uso.md` (`UC-16`) y `docs/02-dominio/02-entidades.md`, `03-modelo-datos.md`, `04-estados.md`, `05-rls-permisos.md`; actualizar `spec.md` (`Estado` e historial); enlazar casos `TC-xx` en `ED-215` (sin adjuntos) | `npm run lint`, `npm run build`, `npm test`, E2E focused de tickets en base desechable y `npm run db:drift` tras aplicar en la base local principal pasan; fuentes consistentes con `spec.md`; QA recibe commit y tabla de transiciones | T-08 | pendiente |
+| `T-09` | Verificación de cierre, historial y hand-off QA | R-TIC-01 a R-TIC-10 | Actualizar `spec.md` (`Estado` e historial) con commits y evidencia; enlazar casos `TC-xx` en `ED-215` (sin adjuntos). Aplicar migraciones en la base local principal **solo con autorización explícita** | `npm run lint`, `npm run build`, `npm test`, E2E focused de tickets en base desechable y `db:drift` contra la base temporal `ediflow_verify_tickets` (o la principal si se autorizó) pasan; QA recibe commit y tabla de transiciones | T-08 | pendiente |

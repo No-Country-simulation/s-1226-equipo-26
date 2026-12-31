@@ -28,7 +28,7 @@ Formato: actor, precondición, flujo principal, excepciones, postcondición y tr
 | UC-13 | Recibir y retirar un delivery | Portería, Residente | S2 |
 | UC-14 | Consultar la disponibilidad de un espacio | Residente, Portería | S2 |
 | UC-15 | Reservar un espacio común | Residente | S2 |
-| UC-16 | Crear y seguir un ticket | Residente, Administración | S2 |
+| UC-16 | Crear, asignar, comentar y resolver/reabrir un ticket | Residente, Portería (solo crear), Administración | S2 |
 
 ---
 
@@ -229,7 +229,7 @@ Se detallan al inicio del sprint que los implementa. Declararlos ahora fija el a
 | UC-13 | Recibir un delivery en portería y retirarlo en la unidad | Portería, Residente | RF-15, RF-22, RN-23 · ED-204, ED-205, ED-209 |
 | UC-14 | Consultar la disponibilidad de un espacio común por slots | Residente, Portería | RF-16, RN-24 · ED-206, ED-210 |
 | UC-15 | Crear y cancelar una reserva respetando las reglas del espacio | Residente | RF-17, RF-22, RN-24, RN-25 · ED-208, ED-211, ED-214 |
-| UC-16 | Crear un ticket y seguirlo hasta el cierre | Residente, Administración | RF-18, RF-22, RN-26 a RN-29 · ED-207, ED-212, ED-215 |
+| UC-16 | Crear un ticket (unidad o área común), asignarlo, comentarlo y seguirlo hasta resolución/reapertura | Residente, Portería (solo crear), Administración | RF-18, RF-22, RN-26 a RN-29 · ED-207, ED-212, ED-215, ED-217 |
 
 ## Por qué no hay UC de auditoría ni de notificaciones
 

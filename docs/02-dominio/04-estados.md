@@ -93,17 +93,14 @@ No existe `pendiente` en el alcance v1: la reserva se valida en el momento contr
 
 ```mermaid
 stateDiagram-v2
-    [*] --> nuevo
-    nuevo --> asignado : administración asigna responsable
-    asignado --> en_progreso : el responsable toma el ticket
-    en_progreso --> resuelto : se resuelve
-    nuevo --> resuelto : resolución directa
-    resuelto --> cerrado : el residente conforme o plazo de cierre
-    resuelto --> en_progreso : reapertura
-    cerrado --> [*]
+    [*] --> abierto
+    abierto --> en_curso : administración inicia gestión
+    abierto --> resuelto : resolución directa
+    en_curso --> resuelto : se resuelve
+    resuelto --> en_curso : reapertura (admin, con actor en events)
 ```
 
-Transiciones inválidas: `nuevo → cerrado`, cualquier salto que evite `resuelto`, y volver a `nuevo`. El ticket no se cancela: se resuelve y se cierra, porque un ticket cancelado es un incidente que la administración decidió no ver. Se verifican con `ED-215`.
+Estados válidos: `abierto`, `en_curso`, `resuelto`. Asignar responsable no cambia el estado; no existen `asignado` ni `cerrado`. Transiciones inválidas: cualquier vuelta a `abierto`, cualquier transición al mismo estado y desasignar un responsable ya asignado. Se verifican con `ED-215`.
 
 ## Cómo se emiten los eventos de cada transición
 
@@ -114,7 +111,7 @@ Transiciones inválidas: `nuevo → cerrado`, cualquier salto que evite `resuelt
 | `access` | `checked_in`, `checked_out` | UC-09, UC-10 |
 | `delivery` | `created`, `notified`, `picked_up` | UC-13 |
 | `reservation` | `created`, `cancelled` | UC-15 |
-| `ticket` | `created`, `assigned`, `status_changed` | UC-16 |
+| `ticket` | `created`, `assigned`, `status_changed`, `commented` | UC-16 |
 
 Los rechazos que identifican un pase existente emiten `qr_pass: rejected` con actor y motivo. Una presentación manipulada o inexistente no emite evento de dominio —no hay `entity_id` que asignar— y queda solo en el registro técnico sin datos personales (RN-18, RNF-25).
 

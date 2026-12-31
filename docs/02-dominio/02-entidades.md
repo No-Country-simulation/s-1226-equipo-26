@@ -296,7 +296,7 @@ Tipo inmutable; prioridad, SLA y transiciones conforme a RN-26–29.
 | `id` | uuid | No | PK |
 | `org_id` | uuid | No | FK |
 | `building_id` | uuid | No | FK |
-| `unit_id` | uuid | No | FK |
+| `unit_id` | uuid | Sí | FK |
 | `created_by_person_id` | uuid | No | FK |
 | `assigned_to_person_id` | uuid | Sí | FK |
 | `type` | TicketType | No | — |
@@ -308,18 +308,17 @@ Tipo inmutable; prioridad, SLA y transiciones conforme a RN-26–29.
 | `updated_at` | timestamptz | No | — |
 | `sla_due_at` | timestamptz | Sí | — |
 | `resolved_at` | timestamptz | Sí | — |
-| `closed_at` | timestamptz | Sí | — |
 
 ### `ticket_comments` — TicketComment
 
-Comentario con autor y fecha.
+Comentario con autor (`author_person_id`) y fecha.
 
 | Atributo | Tipo | Nullable | Clave |
 | --- | --- | --- | --- |
 | `id` | uuid | No | PK |
 | `org_id` | uuid | No | FK |
 | `building_id` | uuid | No | FK |
-| `unit_id` | uuid | No | FK |
+| `unit_id` | uuid | Sí | FK |
 | `ticket_id` | uuid | No | FK |
 | `author_person_id` | uuid | No | FK |
 | `content` | text | No | — |
@@ -359,7 +358,7 @@ Archivo privado de Storage; un único padre ticket o delivery.
 | `PickupMethod` | `code`, `signature` |
 | `TicketType` | `incidente`, `mantenimiento`, `solicitud` |
 | `TicketPriority` | `baja`, `media`, `alta` |
-| `TicketStatus` | `nuevo`, `asignado`, `en_progreso`, `resuelto`, `cerrado` |
+| `TicketStatus` | `abierto`, `en_curso`, `resuelto` |
 | `AttachmentKind` | `photo`, `signature`, `document` |
 | `ActorKind` | `user`, `system` |
 
