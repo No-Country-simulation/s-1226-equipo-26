@@ -272,7 +272,7 @@ export function ResidentHome() {
             )}
             {!isUnitsLoading && !isUnitsError && selectedUnit && (
               <Link
-                href="/resident/deliveries"
+                href="/app/deliveries"
                 className="mt-2 inline-block text-sm font-medium text-[#CA3500] underline underline-offset-2"
               >
                 Ver entregas
