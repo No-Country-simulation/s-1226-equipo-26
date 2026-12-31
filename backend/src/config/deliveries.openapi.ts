@@ -549,7 +549,7 @@ const routes: Route[] = [
     operationId: 'pickupDelivery',
     summary: 'Registrar retiro mediante codigo o firma',
     description:
-      'Rol: porter con turno vigente. La persona debe ser elegible. Codigo incorrecto: INVALID_PICKUP_CODE (400). Cinco intentos incorrectos: PICKUP_CODE_LOCKED (429). El bloqueo dura 15 minutos. Para firma, enviar multipart/form-data. Si falla Storage, no se completa el retiro.',
+      'Rol: porter con turno vigente. La persona debe ser elegible. Sin cuenta habilitada: PICKUP_SIGNATURE_REQUIRED (409), utilizar firma; no consume intentos de codigo. Codigo incorrecto: INVALID_PICKUP_CODE (400). Cinco intentos incorrectos: PICKUP_CODE_LOCKED (429). El bloqueo dura 15 minutos. Para firma, enviar multipart/form-data. Si falla Storage, no se completa el retiro.',
     response: 'Delivery',
     success: 200,
     errors: [404, 409, 413, 429, 503],
