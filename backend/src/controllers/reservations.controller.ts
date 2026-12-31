@@ -55,6 +55,7 @@ import {
   reservationCreateSchema,
   reservationPageSchema,
   reservationSchema,
+  reservationCreateErrorSchema,
 } from '../config/reservations.openapi.js';
 
 @ApiTags('Reservations')
@@ -196,6 +197,13 @@ export class ReservationsController {
 
   @ApiBody({
     schema: reservationCreateSchema,
+  })
+
+  @ApiBadRequestResponse({
+    description:
+      'Datos invalidos o incumplimiento de las reglas ' +
+      'configuradas para el espacio',
+    schema: reservationCreateErrorSchema,
   })
 
   @ApiCreatedResponse({

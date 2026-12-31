@@ -42,7 +42,9 @@ describe('PorteriaService', () => {
         _identity: unknown,
         operation: (tx: Prisma.TransactionClient) => Promise<unknown>,
       ) => {
-        const tx = { $queryRaw: queryRaw } as unknown as Prisma.TransactionClient;
+        const tx = {
+          $queryRaw: queryRaw,
+        } as unknown as Prisma.TransactionClient;
         return operation(tx);
       },
     ),
@@ -100,4 +102,52 @@ describe('PorteriaService', () => {
     expect(result).toEqual({ kind: 'ok', visits: [] });
   });
 
+  it('no consulta datos del tablero sin turno autorizado', async () => {
+    queryRaw.mockResolvedValueOnce([{ allowed: false }]);
+    expect(await service.getBoard(porter, BUILDING_ID)).toEqual({
+      kind: 'forbidden',
+    });
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it('separa esperadas e ingresos abiertos y conserva ingresos de días anteriores', async () => {
+    queryRaw.mockResolvedValueOnce([{ allowed: true }]);
+    queryRaw.mockResolvedValueOnce([
+      makeVisitRow(),
+      makeVisitRow({ id: 'cancelled', status: 'cancelada' }),
+      makeVisitRow({ id: 'started', status: 'en_curso' }),
+    ]);
+    queryRaw.mockResolvedValueOnce([
+      {
+        id: 'entry-1',
+        org_id: 'org-A',
+        building_id: BUILDING_ID,
+        unit_id: 'unit-1',
+        pass_id: 'pass-1',
+        staff_id: 'staff-1',
+        occurred_at: new Date('2026-12-20T01:00:00Z'),
+        visitor_name: 'Visita de ayer',
+      },
+    ]);
+    const result = await service.getBoard(porter, BUILDING_ID);
+    if (result.kind !== 'ok') throw new Error('Tablero no autorizado');
+    expect(result.board.expected.map((visit) => visit.id)).toEqual(['visit-1']);
+    expect(result.board.expectedCount).toBe(1);
+    expect(result.board.insideCount).toBe(1);
+    expect(result.board.inside[0]).toEqual({
+      visitorName: 'Visita de ayer',
+      entry: {
+        id: 'entry-1',
+        orgId: 'org-A',
+        buildingId: BUILDING_ID,
+        unitId: 'unit-1',
+        passId: 'pass-1',
+        staffId: 'staff-1',
+        direction: 'in',
+        closedAt: null,
+        occurredAt: '2026-12-20T01:00:00.000Z',
+      },
+    });
+    expect(queryRaw).toHaveBeenCalledTimes(3);
+  });
 });

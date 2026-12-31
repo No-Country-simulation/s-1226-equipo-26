@@ -141,6 +141,14 @@ import {
   PorteriaService,
 } from './services/porteria.service.js';
 
+import {
+  MeController,
+} from './controllers/me.controller.js';
+
+import {
+  MeService,
+} from './services/me.service.js';
+
 @Module({
   controllers: [
     HealthController,
@@ -156,6 +164,7 @@ import {
     DeliveriesController,
     AccessEventsController,
     PorteriaController,
+    MeController,
   ],
 
   providers: [
@@ -179,6 +188,7 @@ import {
     DeliveryStorageService,
     AccessEventsService,
     PorteriaService,
+    MeService,
 
     {
       provide: APP_GUARD,

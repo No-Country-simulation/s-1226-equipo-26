@@ -154,6 +154,7 @@ La prueba de integración debe forzar una colisión en el primer intento y compr
 | Ruta | Rol | Respuesta y errores |
 | :--- | :--- | :--- |
 | `POST /visits` | `resident` | `201` con `VisitCreated`; `400` con campo afectado por fecha igual o pasada, ventana invertida, `passWindow` fuera de la visita o más de 31 ocurrencias; `403` sin membresía vigente; `409` por colisión agotada o conflicto de integridad |
+| `GET /me/units` (ED-108) | `resident` | `200` con las unidades activas donde tiene membresía vigente hoy: `id`, `code`, `buildingId`, `buildingName` y `towerName`; lista vacía si no tiene. El `id` es el `unitId` de `POST /visits`; ambos usan `can_access_unit(..., 'resident')` |
 | `GET /visits` | `resident` | `200` paginado, solo visitas creadas por el residente autenticado; filtros `page`, `pageSize`, `unitId` |
 | `GET /visits/{id}` | `resident` | `200` con metadatos de una visita propia; `404` si no existe o no es accesible |
 | `POST /visits/{id}/cancel` | `resident`, `admin` | `200` con la visita cancelada; `403` si no es creador/admin de su org, `404` inaccesible, `409` estado terminal o carrera |
