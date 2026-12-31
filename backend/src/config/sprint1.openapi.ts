@@ -123,6 +123,13 @@ const schemas: Schemas = {
     code: {"type": "string", "minLength": 1},
     isActive: {"type": "boolean"},
   } },
+  MyUnit: { type: 'object', required: ["id", "code", "buildingId", "buildingName", "towerName"], properties: {
+    id: {"type": "string", "format": "uuid"},
+    code: {"type": "string", "minLength": 1},
+    buildingId: {"type": "string", "format": "uuid"},
+    buildingName: {"type": "string", "minLength": 1},
+    towerName: {"type": "string", "nullable": true},
+  } },
   UnitCreate: { type: 'object', required: ["buildingId", "code"], properties: {
     buildingId: {"type": "string", "format": "uuid"},
     towerId: {"type": "string", "format": "uuid", "nullable": true},
@@ -487,6 +494,9 @@ const paths: Paths = {
   },
   "/staff/{id}/shifts/{shiftId}": {
     patch: operation("/staff/{id}/shifts/{shiftId}", "updateShift", "Staff", "Editar turno", {"code": 200, "response": "Shift", "roles": "admin", "body": "ShiftUpdate"}),
+  },
+  "/me/units": {
+    get: operation("/me/units", "listMyUnits", "Me", "Listar mis unidades vigentes", {"code": 200, "response": "MyUnit[]", "roles": "resident", "excludeErrors": [400, 404], "implemented": true, "notes": "Unidades activas, en edificios activos, donde la persona tiene una membresía vigente hoy, ordenadas por edificio y código. Lista vacía si no tiene ninguna. El id es el unitId que pide POST /visits. towerName es null si la unidad no tiene torre activa."}),
   },
   "/visits": {
     get: operation("/visits", "listVisits", "Visits", "Consultar visitas propias", {"code": 200, "response": "VisitPage", "roles": "resident", "query": ["page", "pageSize", "unitId"]}),

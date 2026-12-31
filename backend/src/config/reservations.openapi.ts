@@ -24,6 +24,53 @@ const positiveInteger: Schema = {
   minimum: 1,
 };
 
+const spaceRuleProperties: Record<string, Schema> = {
+  capacity: {
+    type: 'integer',
+    minimum: 1,
+    maximum: 2147483647,
+  },
+  openingMinute: {
+    type: 'integer',
+    minimum: 0,
+    maximum: 1439,
+    description: 'Minutos desde la medianoche local',
+  },
+  closingMinute: {
+    type: 'integer',
+    minimum: 1,
+    maximum: 1440,
+    description:
+      'Minutos desde la medianoche local. ' +
+      'Un cierre inferior a la apertura indica ' +
+      'una franja nocturna.',
+  },
+  maxDurationMinutes: {
+    type: 'integer',
+    minimum: 1,
+    maximum: 2147483647,
+  },
+  minAdvanceMinutes: {
+    type: 'integer',
+    minimum: 0,
+    maximum: 2147483647,
+  },
+  maxAdvanceMinutes: {
+    type: 'integer',
+    minimum: 1,
+    maximum: 2147483647,
+    description:
+      'Debe ser mayor o igual a minAdvanceMinutes',
+  },
+};
+
+export const spaceRulesConfigSchema: Schema = {
+  type: 'object',
+  additionalProperties: false,
+  required: Object.keys(spaceRuleProperties),
+  properties: spaceRuleProperties,
+};
+
 export const spaceSchema: Schema = {
   type: 'object',
   additionalProperties: false,
@@ -34,9 +81,7 @@ export const spaceSchema: Schema = {
     'buildingId',
     'name',
     'description',
-    'capacity',
-    'minAdvanceMinutes',
-    'maxDurationMinutes',
+    ...Object.keys(spaceRuleProperties),
     'cancellationLimitMinutes',
     'isActive',
   ],
@@ -50,12 +95,7 @@ export const spaceSchema: Schema = {
       type: 'string',
       nullable: true,
     },
-    capacity: positiveInteger,
-    minAdvanceMinutes: {
-      type: 'integer',
-      minimum: 0,
-    },
-    maxDurationMinutes: positiveInteger,
+    ...spaceRuleProperties,
     cancellationLimitMinutes: {
       type: 'integer',
       minimum: 0,
@@ -174,6 +214,35 @@ export const apiErrorSchema: Schema = {
       type: 'string',
     },
   },
+};
+
+export const reservationCreateErrorSchema: Schema = {
+  oneOf: [
+    apiErrorSchema,
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: [
+        'code',
+        'message',
+      ],
+      properties: {
+        code: {
+          type: 'string',
+          enum: [
+            'SPACE_CAPACITY_EXCEEDED',
+            'SPACE_MAX_DURATION_EXCEEDED',
+            'SPACE_MIN_ADVANCE_NOT_MET',
+            'SPACE_MAX_ADVANCE_EXCEEDED',
+            'SPACE_OUTSIDE_ALLOWED_HOURS',
+          ],
+        },
+        message: {
+          type: 'string',
+        },
+      },
+    },
+  ],
 };
 
 export function conflictSchema(

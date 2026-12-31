@@ -4,7 +4,13 @@ import {
   Inject,
   Param,
   Query,
+  Body,
+  Put,
 } from '@nestjs/common';
+
+import {
+  parseSpaceRulesConfig,
+} from '../models/space-rules-config.model.js';
 
 import {
   ApiBearerAuth,
@@ -17,6 +23,8 @@ import {
   ApiUnauthorizedResponse,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
+  ApiBody,
+  ApiServiceUnavailableResponse,
 } from '@nestjs/swagger';
 
 import {
@@ -45,6 +53,7 @@ import {
   apiErrorSchema,
   availabilitySchema,
   spacePageSchema,
+  spaceRulesConfigSchema,
 } from '../config/reservations.openapi.js';
 
 @ApiTags('Spaces')
@@ -182,6 +191,83 @@ export class SpacesController {
       user,
       readReservationUuid(id, 'spaceId'),
       parseAvailability(query),
+    );
+  }
+
+  @Get(':id/rules')
+  @Roles('admin')
+  @ApiOperation({
+    summary: 'Consultar configuracion de reglas de un espacio',
+    description:
+      'Disponible exclusivamente para administradores ' +
+      'de la organizacion correspondiente.',
+  })
+  @ApiParam({
+    name: 'id',
+    schema: {
+      type: 'string',
+      format: 'uuid',
+    },
+  })
+  @ApiOkResponse({
+    description: 'Configuracion actual del espacio',
+    schema: spaceRulesConfigSchema,
+  })
+  @ApiNotFoundResponse({
+    description: 'Espacio inexistente o no accesible',
+    schema: apiErrorSchema,
+  })
+  getRules(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.reservations.getSpaceRules(
+      user,
+      readReservationUuid(id, 'spaceId'),
+    );
+  }
+
+  @Put(':id/rules')
+  @Roles('admin')
+  @ApiOperation({
+    summary: 'Actualizar reglas de un espacio',
+    description:
+      'Actualiza la configuracion completa y registra ' +
+      'el cambio sin modificar reservas existentes.',
+  })
+  @ApiParam({
+    name: 'id',
+    schema: {
+      type: 'string',
+      format: 'uuid',
+    },
+  })
+  @ApiBody({
+    required: true,
+    schema: spaceRulesConfigSchema,
+  })
+  @ApiOkResponse({
+    description: 'Configuracion actualizada',
+    schema: spaceRulesConfigSchema,
+  })
+  @ApiNotFoundResponse({
+    description: 'Espacio inexistente o no accesible',
+    schema: apiErrorSchema,
+  })
+  @ApiServiceUnavailableResponse({
+    description:
+      'Auditoria no disponible. El cambio se revierte.',
+    schema: apiErrorSchema,
+  })
+  updateRules(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.reservations.updateSpaceRules(
+      user,
+      readReservationUuid(id, 'spaceId'),
+      parseSpaceRulesConfig(body),
     );
   }
 }
