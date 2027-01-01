@@ -1,3 +1,65 @@
+/**
+ * Helper E2E para pruebas SQL/RLS y auditoría operativa de tickets contra
+ * PostgreSQL desechable (sin BYPASSRLS en `app`).
+ *
+ * Qué usar al escribir un test nuevo (API recomendada):
+ * 1. `createTicketsRlsTemplate` / `dropTicketsRlsTemplate` en `beforeAll`/`afterAll`
+ *    y `withDisposableDatabase(async (admin, app) => ...)` por test.
+ * 2. `seedTicketScenario(admin, opts)` para sembrar org, edificio, unidad
+ *    (o `unit: null` para área común), actor, ticket/comentario opcionales y
+ *    entidades extra. No repitas UUIDs ni llamadas manuales a `seedFixture`.
+ * 3. `withVerifiedActor(app, fx.actor, run)` para abrir transacción con claims
+ *    JWT y comprobar `ediflow_app`, `bypassrls = false`, RLS activo en
+ *    `tickets`/`ticket_comments` y `current_account()`.
+ * 4. `expectUnitAccess` / `expectBuildingAccess` para verificar ámbito y
+ *    `captureQueryError` para probar rechazos (`42501`, `P0001`, etc.).
+ *
+ * Notas para mantener el helper sano:
+ * - `actor.shift` crea automáticamente el `staff` activo en el edificio del
+ *   turno; pasa `actor.staff` explícito solo si pruebas `isActive: false` o
+ *   portería sin turno.
+ * - Pasa explícito en el test todo valor que define la regla bajo prueba (DAMP);
+ *   deja los defaults para ruido (UUIDs, nombres, fechas estándar).
+ * - Los `seed*` atómicos y `seedFixture` son piezas internas: úsalos solo
+ *   dentro de `extra(seed, ctx)` o en casos sin actor (p. ej. rol `postgres`).
+ *
+ * @example
+ * // 1) Residente con membresía vigente en unidad:
+ * const fx = await seedTicketScenario(admin, {
+ *   label: 'resident insert unidad',
+ *   actor: { role: 'resident', membership: VALID_MEMBERSHIP_WINDOW },
+ * });
+ * await withVerifiedActor(app, fx.actor, async () => {
+ *   await expectUnitAccess(app, fx.orgId, fx.buildingId, fx.unitId, 'resident', true);
+ *   // INSERT/SELECT con app...
+ * });
+ *
+ * @example
+ * // 2) Área común (`unit: null`, `fx.unitId` se tipa como `null`):
+ * const fx = await seedTicketScenario(admin, {
+ *   label: 'porter área común',
+ *   unit: null,
+ *   actor: { role: 'porter', shift: VALID_SHIFT_WINDOW },
+ *   ticket: true,
+ * });
+ * await withVerifiedActor(app, fx.actor, () =>
+ *   expectBuildingAccess(app, fx.orgId, fx.buildingId, 'porter', true),
+ * );
+ *
+ * @example
+ * // 3) Rechazo con entidades extra (otra unidad / otra persona):
+ * const otherUnitId = randomUUID();
+ * const fx = await seedTicketScenario(admin, {
+ *   label: 'resident sin acceso a otra unidad',
+ *   extraUnits: [{ id: otherUnitId, code: 'U-OTHER' }],
+ *   actor: { role: 'resident', membership: VALID_MEMBERSHIP_WINDOW },
+ * });
+ * const { error } = await captureQueryError(() =>
+ *   withVerifiedActor(app, fx.actor, () => app.query('INSERT ...', [otherUnitId])),
+ * );
+ * expect(error).toMatchObject({ code: '42501' });
+ */
+
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -622,6 +684,7 @@ export async function expectAppIdentity(
   ]);
 }
 
+/** Ejecuta `run` en transacción con JWT claims y verifica `ediflow_app`, `bypassrls = false`, RLS activo y `current_account()`. */
 export async function withVerifiedActor<T>(
   app: Client,
   actor: SeededActor,
@@ -675,6 +738,7 @@ export async function expectUnitAccess(
   expect(result.rows).toEqual([{ allowed: expected }]);
 }
 
+/** Captura errores esperados de PostgreSQL sin mezclar `try/catch` en el cuerpo del test. */
 export async function captureQueryError<T>(
   run: () => Promise<T>,
 ): Promise<{ error: unknown; value: T | null }> {
@@ -753,6 +817,11 @@ export interface SeededTicketScenario<TUnit extends string | null = string | nul
   commentId: string;
 }
 
+/**
+ * Siembra un escenario aislado en una sola transacción: org, edificio, unidad
+ * (omitida con `unit: null`), actor con rol/membresía/staff/turno, ticket y
+ * comentario opcionales, más `extra(seed, ctx)` para tablas/orgs adicionales.
+ */
 export async function seedTicketScenario(
   admin: Client,
   options: TicketScenarioOptions<null> & { unit: null },
