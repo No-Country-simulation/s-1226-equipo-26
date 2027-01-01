@@ -3,8 +3,41 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 
 import { Client } from 'pg';
+import { expect } from 'vitest';
 
 import { loadLocalDatabaseConfig } from './e2e-database.js';
+
+export type TicketAppRole = 'admin' | 'resident' | 'porter';
+
+export const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const DEFAULT_TICKET_DATES = {
+  createdAt: '2099-01-02T03:04:05.678Z',
+  updatedAt: '2099-01-02T04:05:06.789Z',
+  slaDueAt: '2099-01-03T03:04:05.678Z',
+  commentCreatedAt: '2099-01-02T04:05:06.789Z',
+} as const;
+
+export const VALID_SHIFT_WINDOW = {
+  startsAt: '2020-01-01T00:00:00Z',
+  endsAt: '2999-01-01T00:00:00Z',
+} as const;
+
+export const EXPIRED_SHIFT_WINDOW = {
+  startsAt: '2000-01-01T00:00:00Z',
+  endsAt: '2001-01-01T00:00:00Z',
+} as const;
+
+export const VALID_MEMBERSHIP_WINDOW = {
+  validFrom: '2000-01-01',
+  validTo: null as string | null,
+} as const;
+
+export const EXPIRED_MEMBERSHIP_WINDOW = {
+  validFrom: '2000-01-01',
+  validTo: '2001-01-01',
+} as const;
 
 export interface StoredTicket {
   id: string;
@@ -499,9 +532,428 @@ function createSeed(admin: Client) {
   };
 }
 
+export type SeedApi = ReturnType<typeof createSeed>;
+
 export async function seedFixture(
   admin: Client,
-  run: (seed: ReturnType<typeof createSeed>) => Promise<void>,
+  run: (seed: SeedApi) => Promise<void>,
 ): Promise<void> {
   await inTransaction(admin, () => run(createSeed(admin)));
+}
+
+export interface AppClaims {
+  sub: string;
+  orgId: string;
+  appRole: TicketAppRole;
+}
+
+export interface SeededActor {
+  role: TicketAppRole;
+  orgId: string;
+  personId: string;
+  accountId: string;
+  authUserId: string;
+  staffId?: string;
+  shiftId?: string;
+  membershipId?: string;
+}
+
+export async function withClaims<T>(
+  client: Client,
+  claims: AppClaims,
+  run: () => Promise<T>,
+): Promise<T> {
+  return inTransaction(client, async () => {
+    await client.query(
+      `SELECT pg_catalog.set_config('request.jwt.claims', $1, true)`,
+      [
+        JSON.stringify({
+          sub: claims.sub,
+          role: 'authenticated',
+          org_id: claims.orgId,
+          app_roles: [claims.appRole],
+        }),
+      ],
+    );
+    return run();
+  });
+}
+
+export async function expectAppIdentity(
+  app: Client,
+  expected: {
+    accountId?: string;
+    personId: string;
+    orgId: string;
+    appRole: TicketAppRole;
+  },
+): Promise<void> {
+  const result = await app.query<{
+    current_user: string;
+    session_user: string;
+    account_id: string;
+    person_id: string;
+    org_id: string;
+    app_roles: string[];
+    bypassrls: boolean;
+    tickets_rls: boolean;
+    comments_rls: boolean;
+  }>(
+    `SELECT current_user, session_user,
+            a.account_id, a.person_id, a.org_id, a.app_roles,
+            r.rolbypassrls AS bypassrls,
+            pg_catalog.row_security_active('public.tickets'::regclass) AS tickets_rls,
+            pg_catalog.row_security_active('public.ticket_comments'::regclass) AS comments_rls
+     FROM ediflow_private.current_account() a
+     JOIN pg_catalog.pg_roles r ON r.rolname = current_user`,
+  );
+  expect(result.rows).toEqual([
+    {
+      current_user: 'ediflow_app',
+      session_user: 'ediflow_app',
+      account_id: expected.accountId ?? expect.any(String),
+      person_id: expected.personId,
+      org_id: expected.orgId,
+      app_roles: [expected.appRole],
+      bypassrls: false,
+      tickets_rls: true,
+      comments_rls: true,
+    },
+  ]);
+}
+
+export async function withVerifiedActor<T>(
+  app: Client,
+  actor: SeededActor,
+  run: () => Promise<T>,
+): Promise<T> {
+  return withClaims(
+    app,
+    { sub: actor.authUserId, orgId: actor.orgId, appRole: actor.role },
+    async () => {
+      await expectAppIdentity(app, {
+        accountId: actor.accountId,
+        personId: actor.personId,
+        orgId: actor.orgId,
+        appRole: actor.role,
+      });
+      return run();
+    },
+  );
+}
+
+export async function expectBuildingAccess(
+  app: Client,
+  orgId: string,
+  buildingId: string,
+  role: TicketAppRole,
+  expected: boolean,
+): Promise<void> {
+  const result = await app.query<{ allowed: boolean }>(
+    `SELECT ediflow_private.can_access_building(
+       $1::uuid, $2::uuid, $3::text
+     ) AS allowed`,
+    [orgId, buildingId, role],
+  );
+  expect(result.rows).toEqual([{ allowed: expected }]);
+}
+
+export async function expectUnitAccess(
+  app: Client,
+  orgId: string,
+  buildingId: string,
+  unitId: string,
+  role: TicketAppRole,
+  expected: boolean,
+): Promise<void> {
+  const result = await app.query<{ allowed: boolean }>(
+    `SELECT ediflow_private.can_access_unit(
+       $1::uuid, $2::uuid, $3::uuid, $4::text
+     ) AS allowed`,
+    [orgId, buildingId, unitId, role],
+  );
+  expect(result.rows).toEqual([{ allowed: expected }]);
+}
+
+export async function captureQueryError<T>(
+  run: () => Promise<T>,
+): Promise<{ error: unknown; value: T | null }> {
+  try {
+    const value = await run();
+    return { error: null, value };
+  } catch (error) {
+    return { error, value: null };
+  }
+}
+
+export interface ScenarioActorInput {
+  role: TicketAppRole;
+  personId?: string;
+  accountId?: string;
+  authUserId?: string;
+  membership?: {
+    id?: string;
+    unitId?: string;
+    role?: string;
+    validFrom: string;
+    validTo: string | null;
+  };
+  staff?: {
+    id?: string;
+    buildingId?: string;
+    position?: string;
+    isActive?: boolean;
+  };
+  shift?: {
+    id?: string;
+    buildingId?: string;
+    startsAt: string;
+    endsAt: string;
+  };
+}
+
+export interface ScenarioExtraPerson {
+  id: string;
+  fullName?: string;
+  isActive?: boolean;
+  staff?: {
+    id?: string;
+    buildingId?: string;
+    position?: string;
+    isActive?: boolean;
+  };
+}
+
+export interface TicketScenarioOptions<TUnit extends string | null = string | null> {
+  label: string;
+  orgId?: string;
+  buildingId?: string;
+  buildingActive?: boolean;
+  unit?: TUnit extends null
+    ? null
+    : { id?: string; code?: string; isActive?: boolean };
+  extraBuildings?: Array<{ id: string; isActive?: boolean }>;
+  extraUnits?: Array<{ id: string; buildingId?: string; code?: string; isActive?: boolean }>;
+  extraPeople?: ScenarioExtraPerson[];
+  actor: ScenarioActorInput;
+  ticket?: boolean | Partial<Omit<TicketSeed, 'orgId' | 'buildingId'>>;
+  comment?: boolean | Partial<Omit<CommentSeed, 'orgId' | 'buildingId'>>;
+  extra?: (
+    seed: SeedApi,
+    ctx: SeededTicketScenario<string | null>,
+  ) => Promise<void>;
+}
+
+export interface SeededTicketScenario<TUnit extends string | null = string | null> {
+  orgId: string;
+  buildingId: string;
+  unitId: TUnit;
+  actor: SeededActor;
+  ticketId: string;
+  commentId: string;
+}
+
+export async function seedTicketScenario(
+  admin: Client,
+  options: TicketScenarioOptions<null> & { unit: null },
+): Promise<SeededTicketScenario<null>>;
+export async function seedTicketScenario(
+  admin: Client,
+  options: TicketScenarioOptions<string>,
+): Promise<SeededTicketScenario<string>>;
+export async function seedTicketScenario(
+  admin: Client,
+  options: TicketScenarioOptions<string | null>,
+): Promise<SeededTicketScenario<string | null>>;
+export async function seedTicketScenario(
+  admin: Client,
+  options: TicketScenarioOptions<string | null>,
+): Promise<SeededTicketScenario<string | null>> {
+  const orgId = options.orgId ?? randomUUID();
+  const buildingId = options.buildingId ?? randomUUID();
+  const unitOpt = options.unit;
+  const unitId = unitOpt === null ? null : (unitOpt?.id ?? randomUUID());
+  const personId = options.actor.personId ?? randomUUID();
+  const accountId = options.actor.accountId ?? randomUUID();
+  const authUserId = options.actor.authUserId ?? randomUUID();
+  const staffId =
+    options.actor.staff || options.actor.shift
+      ? (options.actor.staff?.id ?? randomUUID())
+      : undefined;
+  const shiftId = options.actor.shift
+    ? (options.actor.shift.id ?? randomUUID())
+    : undefined;
+  const membershipId = options.actor.membership
+    ? (options.actor.membership.id ?? randomUUID())
+    : undefined;
+
+  const ticketOpt = options.ticket === true ? {} : options.ticket || undefined;
+  const ticketId = ticketOpt?.id ?? randomUUID();
+  const commentOpt = options.comment === true ? {} : options.comment || undefined;
+  const commentId = commentOpt?.id ?? randomUUID();
+
+  const ctx: SeededTicketScenario<string | null> = {
+    orgId,
+    buildingId,
+    unitId,
+    actor: {
+      role: options.actor.role,
+      orgId,
+      personId,
+      accountId,
+      authUserId,
+      staffId,
+      shiftId,
+      membershipId,
+    },
+    ticketId,
+    commentId,
+  };
+
+  await seedFixture(admin, async (seed) => {
+    await seed.org(orgId, `${options.label} ${orgId}`);
+    await seed.role(options.actor.role, `${options.actor.role} ${options.label}`, true);
+    await seed.building(
+      buildingId,
+      orgId,
+      `Edificio ${options.label}`,
+      'Fixture real',
+      options.buildingActive ?? true,
+    );
+    for (const extraBuilding of options.extraBuildings ?? []) {
+      await seed.building(
+        extraBuilding.id,
+        orgId,
+        `Edificio extra ${extraBuilding.id}`,
+        'Fixture real',
+        extraBuilding.isActive ?? true,
+      );
+    }
+    if (unitId !== null) {
+      await seed.unit(
+        unitId,
+        orgId,
+        buildingId,
+        unitOpt?.code ?? 'U-01',
+        unitOpt?.isActive ?? true,
+      );
+    }
+    for (const [idx, extraUnit] of (options.extraUnits ?? []).entries()) {
+      await seed.unit(
+        extraUnit.id,
+        orgId,
+        extraUnit.buildingId ?? buildingId,
+        extraUnit.code ?? `U-EX-${idx + 1}`,
+        extraUnit.isActive ?? true,
+      );
+    }
+    await seed.person(personId, orgId, `Actor ${options.label}`, true);
+    await seed.account(accountId, orgId, personId, authUserId);
+    await seed.accountRole(orgId, accountId, options.actor.role);
+
+    for (const extraPerson of options.extraPeople ?? []) {
+      await seed.person(
+        extraPerson.id,
+        orgId,
+        extraPerson.fullName ?? `Persona ${extraPerson.id}`,
+        extraPerson.isActive ?? true,
+      );
+      if (extraPerson.staff) {
+        await seed.staff(
+          extraPerson.staff.id ?? randomUUID(),
+          orgId,
+          extraPerson.staff.buildingId ?? buildingId,
+          extraPerson.id,
+          extraPerson.staff.position ?? 'Tecnico',
+          extraPerson.staff.isActive ?? true,
+        );
+      }
+    }
+
+    if (options.actor.membership) {
+      const targetUnitId = options.actor.membership.unitId ?? unitId;
+      if (targetUnitId === null) {
+        throw new Error('Membresía requiere una unidad válida');
+      }
+      await seed.membership(
+        membershipId!,
+        orgId,
+        buildingId,
+        targetUnitId,
+        personId,
+        options.actor.membership.role ?? 'tenant',
+        options.actor.membership.validFrom,
+        options.actor.membership.validTo,
+      );
+    }
+
+    if (staffId) {
+      const staffBuildingId =
+        options.actor.staff?.buildingId ??
+        options.actor.shift?.buildingId ??
+        buildingId;
+      await seed.staff(
+        staffId,
+        orgId,
+        staffBuildingId,
+        personId,
+        options.actor.staff?.position ?? 'Portero',
+        options.actor.staff?.isActive ?? true,
+      );
+    }
+
+    if (options.actor.shift && shiftId && staffId) {
+      await seed.shift(
+        shiftId,
+        orgId,
+        options.actor.shift.buildingId ?? buildingId,
+        staffId,
+        options.actor.shift.startsAt,
+        options.actor.shift.endsAt,
+      );
+    }
+
+    if (ticketOpt) {
+      const createdAt = ticketOpt.createdAt ?? DEFAULT_TICKET_DATES.createdAt;
+      await seed.ticket({
+        id: ticketId,
+        orgId,
+        buildingId,
+        unitId: ticketOpt.unitId !== undefined ? ticketOpt.unitId : unitId,
+        createdByPersonId: ticketOpt.createdByPersonId ?? personId,
+        assignedToPersonId: ticketOpt.assignedToPersonId ?? null,
+        type: ticketOpt.type ?? 'incidente',
+        priority: ticketOpt.priority ?? 'alta',
+        status: ticketOpt.status ?? 'abierto',
+        title: ticketOpt.title ?? `Ticket ${options.label}`,
+        description: ticketOpt.description ?? `Fixture ${options.label}`,
+        createdAt,
+        updatedAt: ticketOpt.updatedAt ?? createdAt,
+        slaDueAt: ticketOpt.slaDueAt ?? DEFAULT_TICKET_DATES.slaDueAt,
+        resolvedAt: ticketOpt.resolvedAt ?? null,
+      });
+    }
+
+    if (commentOpt) {
+      await seed.comment({
+        id: commentId,
+        orgId,
+        buildingId,
+        unitId:
+          commentOpt.unitId !== undefined
+            ? commentOpt.unitId
+            : (ticketOpt?.unitId !== undefined ? ticketOpt.unitId : unitId),
+        ticketId: commentOpt.ticketId ?? ticketId,
+        authorPersonId: commentOpt.authorPersonId ?? personId,
+        content: commentOpt.content ?? `Comentario ${options.label}`,
+        createdAt: commentOpt.createdAt ?? DEFAULT_TICKET_DATES.commentCreatedAt,
+      });
+    }
+
+    if (options.extra) {
+      await options.extra(seed, ctx);
+    }
+  });
+
+  return ctx;
 }

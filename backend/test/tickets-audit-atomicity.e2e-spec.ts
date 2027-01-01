@@ -4,177 +4,19 @@ import { type Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
+  captureQueryError,
   createTicketsRlsTemplate,
+  DEFAULT_TICKET_DATES,
   dropTicketsRlsTemplate,
-  inTransaction,
-  seedFixture,
+  seedTicketScenario,
   withDisposableDatabase,
+  withVerifiedActor,
+  type SeededTicketScenario,
 } from './helpers/tickets-rls.js';
 
-const CREATED_AT = '2099-01-02T03:04:05.678Z';
-const UPDATED_AT = '2099-01-02T04:05:06.789Z';
-const SLA_DUE_AT = '2099-01-03T03:04:05.678Z';
+const { createdAt: CREATED_AT, updatedAt: UPDATED_AT, slaDueAt: SLA_DUE_AT } =
+  DEFAULT_TICKET_DATES;
 const COMMENT_CREATED_AT = '2099-01-02T05:06:07.890Z';
-
-interface AdminFixture {
-  orgId: string;
-  buildingId: string;
-  unitId: string;
-  personId: string;
-  accountId: string;
-  authUserId: string;
-  ticketId: string;
-}
-
-interface SeedOptions {
-  ticket?: boolean;
-  responsible?: {
-    personId: string;
-    staffId: string;
-  };
-}
-
-function createAdminFixture(): AdminFixture {
-  return {
-    orgId: randomUUID(),
-    buildingId: randomUUID(),
-    unitId: randomUUID(),
-    personId: randomUUID(),
-    accountId: randomUUID(),
-    authUserId: randomUUID(),
-    ticketId: randomUUID(),
-  };
-}
-
-async function seedAdminFixture(
-  admin: Client,
-  fixture: AdminFixture,
-  options: SeedOptions = {},
-): Promise<void> {
-  const responsible = options.responsible;
-  const withTicket = options.ticket ?? false;
-  await seedFixture(admin, async (seed) => {
-    await seed.org(fixture.orgId, `T-03 atomicity ${fixture.orgId}`);
-    await seed.role('admin', 'Admin atomicity T-03', true);
-    await seed.building(
-      fixture.buildingId,
-      fixture.orgId,
-      'Edificio T-03 atomicity',
-      'Fixture real',
-      true,
-    );
-    await seed.unit(
-      fixture.unitId,
-      fixture.orgId,
-      fixture.buildingId,
-      'T03-ATOMIC',
-      true,
-    );
-    await seed.person(
-      fixture.personId,
-      fixture.orgId,
-      'Admin atomicity T-03',
-      true,
-    );
-    await seed.account(
-      fixture.accountId,
-      fixture.orgId,
-      fixture.personId,
-      fixture.authUserId,
-    );
-    await seed.accountRole(fixture.orgId, fixture.accountId, 'admin');
-
-    if (responsible) {
-      await seed.person(
-        responsible.personId,
-        fixture.orgId,
-        'Responsable atomicity T-03',
-        true,
-      );
-      await seed.staff(
-        responsible.staffId,
-        fixture.orgId,
-        fixture.buildingId,
-        responsible.personId,
-        'Tecnico',
-        true,
-      );
-    }
-
-    if (withTicket) {
-      await seed.ticket({
-        id: fixture.ticketId,
-        orgId: fixture.orgId,
-        buildingId: fixture.buildingId,
-        unitId: fixture.unitId,
-        createdByPersonId: fixture.personId,
-        assignedToPersonId: null,
-        type: 'incidente',
-        priority: 'alta',
-        status: 'abierto',
-        title: 'Ticket atomicity T-03',
-        description: 'Fixture real para rollback de auditoría',
-        createdAt: CREATED_AT,
-        updatedAt: CREATED_AT,
-        slaDueAt: SLA_DUE_AT,
-        resolvedAt: null,
-      });
-    }
-  });
-}
-
-async function inAdminTransaction<T>(
-  app: Client,
-  fixture: AdminFixture,
-  run: () => Promise<T>,
-): Promise<T> {
-  return inTransaction(app, async () => {
-    await app.query(
-      `SELECT pg_catalog.set_config('request.jwt.claims', $1, true)`,
-      [
-        JSON.stringify({
-          sub: fixture.authUserId,
-          role: 'authenticated',
-          org_id: fixture.orgId,
-          app_roles: ['admin'],
-        }),
-      ],
-    );
-
-    const context = await app.query<{
-      current_user: string;
-      session_user: string;
-      person_id: string;
-      org_id: string;
-      app_roles: string[];
-      bypassrls: boolean;
-      tickets_rls: boolean;
-      comments_rls: boolean;
-    }>(
-      `SELECT current_user, session_user,
-              a.person_id, a.org_id, a.app_roles,
-              r.rolbypassrls AS bypassrls,
-              pg_catalog.row_security_active('public.tickets'::regclass) AS tickets_rls,
-              pg_catalog.row_security_active('public.ticket_comments'::regclass) AS comments_rls
-       FROM ediflow_private.current_account() a
-       JOIN pg_catalog.pg_roles r ON r.rolname = current_user`,
-    );
-    expect(context.rows).toEqual([
-      {
-        current_user: 'ediflow_app',
-        session_user: 'ediflow_app',
-        person_id: fixture.personId,
-        org_id: fixture.orgId,
-        app_roles: ['admin'],
-        bypassrls: false,
-        tickets_rls: true,
-        comments_rls: true,
-      },
-    ]);
-
-    return run();
-  });
-}
 
 function differentUnitId(realUnitId: string): string {
   let candidate = randomUUID();
@@ -186,12 +28,12 @@ function differentUnitId(realUnitId: string): string {
 
 async function emitWithFalseUnit(
   app: Client,
-  fixture: AdminFixture,
+  fx: SeededTicketScenario<string>,
   action: 'created' | 'assigned' | 'status_changed' | 'commented',
   payload: Record<string, unknown>,
 ): Promise<void> {
-  const falseUnitId = differentUnitId(fixture.unitId);
-  expect(falseUnitId).not.toBe(fixture.unitId);
+  const falseUnitId = differentUnitId(fx.unitId);
+  expect(falseUnitId).not.toBe(fx.unitId);
   await app.query(
     `SELECT ediflow_private.emit_operational_event(
        $1::uuid, $2::uuid, $3::uuid, $4::uuid,
@@ -199,64 +41,33 @@ async function emitWithFalseUnit(
        $7::jsonb, NULL::uuid, NULL::uuid
      ) AS id`,
     [
-      fixture.orgId,
-      fixture.buildingId,
+      fx.orgId,
+      fx.buildingId,
       falseUnitId,
-      fixture.personId,
-      fixture.ticketId,
+      fx.actor.personId,
+      fx.ticketId,
       action,
       JSON.stringify(payload),
     ],
   );
 }
 
-async function captureError(run: () => Promise<unknown>): Promise<unknown> {
-  try {
-    await run();
-  } catch (error) {
-    return error;
-  }
-  throw new Error('La emisión con unidad falsa no fue rechazada');
-}
-
 function expectScopeError(error: unknown, action: string): void {
-  expect(error).toMatchObject({
+  expect(error, `La emisión ${action} con unidad falsa no fue rechazada`).toMatchObject({
     code: '42501',
     message: 'Recurso o ambito de auditoria no autorizado',
   });
-  const sqlError = error as { code?: string; message?: string };
-  console.log(
-    `ATOMICITY_SCOPE ${action} ${JSON.stringify({
-      code: sqlError.code ?? null,
-      message: sqlError.message ?? null,
-    })}`,
-  );
 }
 
-async function expectTicketCount(
+async function expectRowCount(
   client: Client,
-  ticketId: string,
+  table: 'public.tickets' | 'public.ticket_comments',
+  id: string,
   expected: number,
 ): Promise<void> {
   const result = await client.query<{ count: number }>(
-    `SELECT count(*)::int AS count
-     FROM public.tickets
-     WHERE id = $1`,
-    [ticketId],
-  );
-  expect(result.rows).toEqual([{ count: expected }]);
-}
-
-async function expectCommentCount(
-  client: Client,
-  commentId: string,
-  expected: number,
-): Promise<void> {
-  const result = await client.query<{ count: number }>(
-    `SELECT count(*)::int AS count
-     FROM public.ticket_comments
-     WHERE id = $1`,
-    [commentId],
+    `SELECT count(*)::int AS count FROM ${table} WHERE id = $1`,
+    [id],
   );
   expect(result.rows).toEqual([{ count: expected }]);
 }
@@ -281,11 +92,13 @@ describe('T-03 · R-TIC-09 · atomicidad de escritura y auditoría', () => {
 
   it('R-TIC-09 · created hace ROLLBACK del ticket cuando falla el scope de auditoría', async () => {
     await withDisposableDatabase(async (admin, app) => {
-      const fixture = createAdminFixture();
-      await seedAdminFixture(admin, fixture);
+      const fx = await seedTicketScenario(admin, {
+        label: 'T-03 atomicity created',
+        actor: { role: 'admin' },
+      });
 
-      const error = await captureError(() =>
-        inAdminTransaction(app, fixture, async () => {
+      const { error } = await captureQueryError(() =>
+        withVerifiedActor(app, fx.actor, async () => {
           const inserted = await app.query(
             `INSERT INTO public.tickets (
                id, org_id, building_id, unit_id, created_by_person_id,
@@ -295,11 +108,11 @@ describe('T-03 · R-TIC-09 · atomicidad de escritura y auditoría', () => {
                $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13
              )`,
             [
-              fixture.ticketId,
-              fixture.orgId,
-              fixture.buildingId,
-              fixture.unitId,
-              fixture.personId,
+              fx.ticketId,
+              fx.orgId,
+              fx.buildingId,
+              fx.unitId,
+              fx.actor.personId,
               'incidente',
               'alta',
               'abierto',
@@ -311,39 +124,36 @@ describe('T-03 · R-TIC-09 · atomicidad de escritura y auditoría', () => {
             ],
           );
           expect(inserted.rowCount).toBe(1);
-          await expectTicketCount(app, fixture.ticketId, 1);
+          await expectRowCount(app, 'public.tickets', fx.ticketId, 1);
 
-          await emitWithFalseUnit(app, fixture, 'created', {});
+          await emitWithFalseUnit(app, fx, 'created', {});
         }),
       );
 
       expectScopeError(error, 'created');
-      await expectTicketCount(admin, fixture.ticketId, 0);
-      await expectNoTicketEvents(admin, fixture.ticketId);
+      await expectRowCount(admin, 'public.tickets', fx.ticketId, 0);
+      await expectNoTicketEvents(admin, fx.ticketId);
     });
   }, 180_000);
 
   it('R-TIC-09 · assigned hace ROLLBACK del responsable y updated_at cuando falla el scope', async () => {
     await withDisposableDatabase(async (admin, app) => {
-      const fixture = createAdminFixture();
       const responsiblePersonId = randomUUID();
-      const responsibleStaffId = randomUUID();
-      await seedAdminFixture(admin, fixture, {
+      const fx = await seedTicketScenario(admin, {
+        label: 'T-03 atomicity assigned',
+        actor: { role: 'admin' },
+        extraPeople: [{ id: responsiblePersonId, staff: { isActive: true } }],
         ticket: true,
-        responsible: {
-          personId: responsiblePersonId,
-          staffId: responsibleStaffId,
-        },
       });
 
-      const error = await captureError(() =>
-        inAdminTransaction(app, fixture, async () => {
+      const { error } = await captureQueryError(() =>
+        withVerifiedActor(app, fx.actor, async () => {
           const updated = await app.query(
             `UPDATE public.tickets
              SET assigned_to_person_id = $2,
                  updated_at = $3
              WHERE id = $1`,
-            [fixture.ticketId, responsiblePersonId, UPDATED_AT],
+            [fx.ticketId, responsiblePersonId, UPDATED_AT],
           );
           expect(updated.rowCount).toBe(1);
 
@@ -354,7 +164,7 @@ describe('T-03 · R-TIC-09 · atomicidad de escritura y auditoría', () => {
             `SELECT assigned_to_person_id::text, updated_at
              FROM public.tickets
              WHERE id = $1`,
-            [fixture.ticketId],
+            [fx.ticketId],
           );
           expect(visible.rows).toEqual([
             {
@@ -363,7 +173,7 @@ describe('T-03 · R-TIC-09 · atomicidad de escritura y auditoría', () => {
             },
           ]);
 
-          await emitWithFalseUnit(app, fixture, 'assigned', {
+          await emitWithFalseUnit(app, fx, 'assigned', {
             assignedToPersonId: responsiblePersonId,
           });
         }),
@@ -377,7 +187,7 @@ describe('T-03 · R-TIC-09 · atomicidad de escritura y auditoría', () => {
         `SELECT assigned_to_person_id::text, updated_at
          FROM public.tickets
          WHERE id = $1`,
-        [fixture.ticketId],
+        [fx.ticketId],
       );
       expect(stored.rows).toEqual([
         {
@@ -385,23 +195,26 @@ describe('T-03 · R-TIC-09 · atomicidad de escritura y auditoría', () => {
           updated_at: new Date(CREATED_AT),
         },
       ]);
-      await expectNoTicketEvents(admin, fixture.ticketId);
+      await expectNoTicketEvents(admin, fx.ticketId);
     });
   }, 180_000);
 
   it('R-TIC-09 · status_changed hace ROLLBACK del estado y timestamps cuando falla el scope', async () => {
     await withDisposableDatabase(async (admin, app) => {
-      const fixture = createAdminFixture();
-      await seedAdminFixture(admin, fixture, { ticket: true });
+      const fx = await seedTicketScenario(admin, {
+        label: 'T-03 atomicity status_changed',
+        actor: { role: 'admin' },
+        ticket: true,
+      });
 
-      const error = await captureError(() =>
-        inAdminTransaction(app, fixture, async () => {
+      const { error } = await captureQueryError(() =>
+        withVerifiedActor(app, fx.actor, async () => {
           const updated = await app.query(
             `UPDATE public.tickets
              SET status = 'en_curso',
                  updated_at = $2
              WHERE id = $1`,
-            [fixture.ticketId, UPDATED_AT],
+            [fx.ticketId, UPDATED_AT],
           );
           expect(updated.rowCount).toBe(1);
 
@@ -413,7 +226,7 @@ describe('T-03 · R-TIC-09 · atomicidad de escritura y auditoría', () => {
             `SELECT status::text, updated_at, resolved_at
              FROM public.tickets
              WHERE id = $1`,
-            [fixture.ticketId],
+            [fx.ticketId],
           );
           expect(visible.rows).toEqual([
             {
@@ -423,7 +236,7 @@ describe('T-03 · R-TIC-09 · atomicidad de escritura y auditoría', () => {
             },
           ]);
 
-          await emitWithFalseUnit(app, fixture, 'status_changed', {
+          await emitWithFalseUnit(app, fx, 'status_changed', {
             fromStatus: 'abierto',
             toStatus: 'en_curso',
           });
@@ -439,7 +252,7 @@ describe('T-03 · R-TIC-09 · atomicidad de escritura y auditoría', () => {
         `SELECT status::text, updated_at, resolved_at
          FROM public.tickets
          WHERE id = $1`,
-        [fixture.ticketId],
+        [fx.ticketId],
       );
       expect(stored.rows).toEqual([
         {
@@ -448,45 +261,49 @@ describe('T-03 · R-TIC-09 · atomicidad de escritura y auditoría', () => {
           resolved_at: null,
         },
       ]);
-      await expectNoTicketEvents(admin, fixture.ticketId);
+      await expectNoTicketEvents(admin, fx.ticketId);
     });
   }, 180_000);
 
   it('R-TIC-09 · commented hace ROLLBACK del comentario cuando falla el scope', async () => {
     await withDisposableDatabase(async (admin, app) => {
-      const fixture = createAdminFixture();
-      const commentId = randomUUID();
-      await seedAdminFixture(admin, fixture, { ticket: true });
+      const fx = await seedTicketScenario(admin, {
+        label: 'T-03 atomicity commented',
+        actor: { role: 'admin' },
+        ticket: true,
+      });
 
-      const error = await captureError(() =>
-        inAdminTransaction(app, fixture, async () => {
+      const { error } = await captureQueryError(() =>
+        withVerifiedActor(app, fx.actor, async () => {
           const inserted = await app.query(
             `INSERT INTO public.ticket_comments (
                id, org_id, building_id, unit_id, ticket_id,
                author_person_id, content, created_at
              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
             [
-              commentId,
-              fixture.orgId,
-              fixture.buildingId,
-              fixture.unitId,
-              fixture.ticketId,
-              fixture.personId,
+              fx.commentId,
+              fx.orgId,
+              fx.buildingId,
+              fx.unitId,
+              fx.ticketId,
+              fx.actor.personId,
               'Comentario válido antes de forzar el scope',
               COMMENT_CREATED_AT,
             ],
           );
           expect(inserted.rowCount).toBe(1);
-          await expectCommentCount(app, commentId, 1);
+          await expectRowCount(app, 'public.ticket_comments', fx.commentId, 1);
 
-          await emitWithFalseUnit(app, fixture, 'commented', { commentId });
+          await emitWithFalseUnit(app, fx, 'commented', {
+            commentId: fx.commentId,
+          });
         }),
       );
 
       expectScopeError(error, 'commented');
-      await expectTicketCount(admin, fixture.ticketId, 1);
-      await expectCommentCount(admin, commentId, 0);
-      await expectNoTicketEvents(admin, fixture.ticketId);
+      await expectRowCount(admin, 'public.tickets', fx.ticketId, 1);
+      await expectRowCount(admin, 'public.ticket_comments', fx.commentId, 0);
+      await expectNoTicketEvents(admin, fx.ticketId);
     });
   }, 180_000);
 });
