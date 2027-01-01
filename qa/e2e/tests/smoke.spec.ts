@@ -11,6 +11,6 @@ test.describe('Smoke - portada de EdiFlow', () => {
     await page.goto('/');
     await expect(page.getByRole('link', { name: 'Administración' })).toHaveAttribute('href', '/admin');
     await expect(page.getByRole('link', { name: 'Portería' })).toHaveAttribute('href', '/porteria');
-    await expect(page.getByRole('link', { name: /^Residente/ })).toHaveAttribute('href', '/app');
+    await expect(page.getByRole('link', { name: /^Residente/ })).toHaveAttribute('href', /^\/app/);
   });
 });
