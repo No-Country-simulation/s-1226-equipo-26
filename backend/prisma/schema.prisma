@@ -39,6 +39,7 @@ model Building {
   staff  Staff[]
   spaces Space[]
   events Event[]
+  tickets Ticket[]
 
   @@unique([orgId, id])
   @@unique([orgId, name])
@@ -391,11 +392,9 @@ enum TicketPriority {
 }
 
 enum TicketStatus {
-  NEW         @map("nuevo")
-  ASSIGNED    @map("asignado")
-  IN_PROGRESS @map("en_progreso")
-  RESOLVED    @map("resuelto")
-  CLOSED      @map("cerrado")
+  ABIERTO  @map("abierto")
+  EN_CURSO @map("en_curso")
+  RESUELTO @map("resuelto")
 
   @@map("ticket_status")
 }
@@ -404,21 +403,21 @@ model Ticket {
   id                 String         @id @default(uuid()) @db.Uuid
   orgId              String         @map("org_id") @db.Uuid
   buildingId         String         @map("building_id") @db.Uuid
-  unitId             String         @map("unit_id") @db.Uuid
+  unitId             String?        @map("unit_id") @db.Uuid
   createdByPersonId  String         @map("created_by_person_id") @db.Uuid
   assignedToPersonId String?        @map("assigned_to_person_id") @db.Uuid
   type               TicketType
   priority           TicketPriority
-  status             TicketStatus   @default(NEW)
+  status             TicketStatus   @default(ABIERTO)
   title              String
   description        String
   createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
   slaDueAt           DateTime?      @map("sla_due_at") @db.Timestamptz(3)
   resolvedAt         DateTime?      @map("resolved_at") @db.Timestamptz(3)
-  closedAt           DateTime?      @map("closed_at") @db.Timestamptz(3)
 
-  unit       Unit    @relation(fields: [orgId, buildingId, unitId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
+  building   Building @relation(fields: [orgId, buildingId], references: [orgId, id], onDelete: Restrict, onUpdate: Restrict)
+  unit       Unit?   @relation(fields: [orgId, buildingId, unitId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
   createdBy  Person  @relation("TicketCreatedBy", fields: [orgId, createdByPersonId], references: [orgId, id], onDelete: Restrict, onUpdate: Restrict)
   assignedTo Person? @relation("TicketAssignedTo", fields: [orgId, assignedToPersonId], references: [orgId, id], onDelete: Restrict, onUpdate: Restrict)
 
@@ -426,6 +425,7 @@ model Ticket {
   attachments Attachment[]
 
   @@unique([orgId, buildingId, unitId, id])
+  @@unique([orgId, buildingId, id])
   @@index([orgId, buildingId, status])
   @@index([unitId, createdAt])
   @@index([orgId, createdByPersonId])
@@ -438,13 +438,13 @@ model TicketComment {
   id             String   @id @default(uuid()) @db.Uuid
   orgId          String   @map("org_id") @db.Uuid
   buildingId     String   @map("building_id") @db.Uuid
-  unitId         String   @map("unit_id") @db.Uuid
+  unitId         String?  @map("unit_id") @db.Uuid
   ticketId       String   @map("ticket_id") @db.Uuid
   authorPersonId String   @map("author_person_id") @db.Uuid
   content        String
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  ticket Ticket @relation(fields: [orgId, buildingId, unitId, ticketId], references: [orgId, buildingId, unitId, id], onDelete: Restrict, onUpdate: Restrict)
+  ticket Ticket @relation(fields: [orgId, buildingId, ticketId], references: [orgId, buildingId, id], onDelete: Restrict, onUpdate: Restrict)
   author Person @relation(fields: [orgId, authorPersonId], references: [orgId, id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([ticketId, createdAt])

@@ -82,7 +82,7 @@ export async function applyMigrations(
 
 export interface DisposableDatabase {
   databaseName: string;
-  // Conexión admin al cluster local (base postgres): crea y borra la base
+  // Conexión admin al cluster local (base template1): crea y borra la base
   // desechable. Los specs la usan solo para operaciones de cluster.
   root: Client;
   // Conexión admin a la base desechable: siembra fixtures y lee tablas.
@@ -104,11 +104,13 @@ export async function createDisposableDatabase(
 ): Promise<DisposableDatabase> {
   const { directUrl, appPassword } = loadLocalDatabaseConfig();
 
-  const root = new Client({ connectionString: directUrl });
+  const maintenanceUrl = new URL(directUrl);
+  maintenanceUrl.pathname = '/template1';
+  const root = new Client({ connectionString: maintenanceUrl.toString() });
   await root.connect();
 
   const databaseName = `${options.prefix}_${randomUUID().replaceAll('-', '')}`;
-  await root.query(`CREATE DATABASE "${databaseName}"`);
+  await root.query(`CREATE DATABASE "${databaseName}" TEMPLATE template0`);
 
   const disposableUrl = new URL(directUrl);
   disposableUrl.pathname = `/${databaseName}`;

@@ -186,7 +186,8 @@ erDiagram
     units ||--o{ deliveries : unit
     staff ||--o{ deliveries : receivedBy
     staff |o--o{ deliveries : pickedUpBy
-    units ||--o{ tickets : unit
+    buildings ||--o{ tickets : building
+    units |o--o{ tickets : unit
     people ||--o{ tickets : createdBy
     people |o--o{ tickets : assignedTo
     tickets ||--o{ ticket_comments : ticket
@@ -241,7 +242,7 @@ erDiagram
         uuid id PK
         uuid org_id FK
         uuid building_id FK
-        uuid unit_id FK
+        uuid unit_id FK "nullable (área común)"
         uuid created_by_person_id FK
         uuid assigned_to_person_id FK "nullable"
         TicketType type
@@ -253,13 +254,12 @@ erDiagram
         timestamptz updated_at
         timestamptz sla_due_at "nullable"
         timestamptz resolved_at "nullable"
-        timestamptz closed_at "nullable"
     }
     ticket_comments {
         uuid id PK
         uuid org_id FK
         uuid building_id FK
-        uuid unit_id FK
+        uuid unit_id FK "nullable (hereda del ticket)"
         uuid ticket_id FK
         uuid author_person_id FK
         text content
@@ -312,7 +312,7 @@ erDiagram
 | access_events | Ingreso/egreso únicos por pase, salida solo tras entrada mediante transacción |
 | spaces, reservations | Capacidad, tiempos positivos, exclusión de solapamientos |
 | deliveries | Datos y evidencia de retiro coherentes; firma en adjunto cuando corresponde |
-| tickets | Tipo inmutable; transiciones y SLA en servicio |
+| tickets | Tipo inmutable (`tickets_type_immutable`), FK directa a `buildings`, `unit_id` nullable (área común), sin desasignación y transiciones/responsable/invariantes de `resolved_at` en `tickets_app_update_guard`; SLA 24/72/120 h calculado en servicio y derivado al consultar |
 | attachments | Un solo padre, tamaño válido |
 | events | Actor y ámbito coherentes, append-only, protección de TRUNCATE |
 

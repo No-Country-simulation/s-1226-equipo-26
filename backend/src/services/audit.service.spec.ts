@@ -115,6 +115,45 @@ describe('AuditService', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('R-TIC-09 rutea ticket created al emisor operativo sin releer events', async () => {
+    const queryRaw = vi.fn().mockResolvedValue([
+      { id: 'event-ticket-1' },
+    ]);
+    const findUniqueOrThrow = vi.fn().mockResolvedValue({
+      id: 'admin-event',
+      action: 'created',
+      payload: { source: 'admin' },
+    });
+    const create = vi.fn();
+
+    const tx = {
+      $queryRaw: queryRaw,
+      event: { create, findUniqueOrThrow },
+    } as unknown as Prisma.TransactionClient;
+
+    // Literal contextual: hoy selecciona la sobrecarga administrativa; al mover
+    // ticket al tipo operativo seleccionará la operativa, sin cambiar el test.
+    const result = await service.emit(tx, {
+      orgId: 'org-1',
+      buildingId: 'building-1',
+      unitId: 'unit-1',
+      actorKind: ActorKind.USER,
+      actorPersonId: 'person-1',
+      entityType: 'ticket',
+      entityId: 'ticket-1',
+      action: 'created',
+      payload: { source: 'resident' },
+    });
+
+    const sql = queryRaw.mock.calls[0]?.[0]?.join(' ') ?? '';
+
+    expect.soft(sql).toContain('emit_operational_event');
+    expect.soft(sql).not.toContain('emit_admin_event');
+    expect.soft(result).toEqual({ id: 'event-ticket-1' });
+    expect.soft(findUniqueOrThrow).not.toHaveBeenCalled();
+    expect.soft(create).not.toHaveBeenCalled();
+  });
+
   it('pasa el ámbito declarado separado para qr_pass rejected', async () => {
     const queryRaw = vi.fn().mockResolvedValue([
       { id: 'event-rejected-1' },

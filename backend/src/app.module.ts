@@ -34,6 +34,10 @@ import {
 } from './controllers/porteria.controller.js';
 
 import {
+  TicketsController,
+} from './controllers/tickets.controller.js';
+
+import {
   HealthService,
 } from './services/health.service.js';
 
@@ -142,6 +146,10 @@ import {
 } from './services/porteria.service.js';
 
 import {
+  TicketsService,
+} from './services/tickets.service.js';
+
+import {
   MeController,
 } from './controllers/me.controller.js';
 
@@ -164,6 +172,7 @@ import {
     DeliveriesController,
     AccessEventsController,
     PorteriaController,
+    TicketsController,
     MeController,
   ],
 
@@ -188,6 +197,7 @@ import {
     DeliveryStorageService,
     AccessEventsService,
     PorteriaService,
+    TicketsService,
     MeService,
 
     {

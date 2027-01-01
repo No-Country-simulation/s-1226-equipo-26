@@ -50,8 +50,8 @@ C crear, R leer, U actualizar, D desactivar; — denegado. Ámbitos anteriores o
 | deliveries | R | CRU | R (propias unidades) |
 | spaces | CRUD | R | R |
 | reservations | CRU | R | CRU (propias) |
-| tickets | CRU | — | CR (propias unidades) |
-| ticket_comments | CR | — | CR (tickets autorizados) |
+| tickets | CRU | C (edificio con turno vigente; unidad o área común) | CR (unidades vigentes + propios siempre, incluso con membresía vencida) |
+| ticket_comments | CR | — | CR (tickets visibles; solo `author_person_id`) |
 | attachments | R (según recurso) | CR (entregas autorizadas) | CR (tickets autorizados) |
 
 En `visits` y `qr_passes`, la lectura del residente también se limita a las visitas que creó y sus pases; la membresía sobre la unidad no basta (R-ACC-02/UC-08). El listado no expone hashes ni material; la reconsulta individual solo está disponible para el creador y mientras el pase esté vigente. El residente solo puede actualizar o cancelar las visitas que creó (RN-30). Los pases se revocan únicamente como efecto de cancelar su visita, nunca individualmente (RN-31).
